@@ -317,5 +317,86 @@ body {
 }
 #timeline-canvas { display: block; }
 
+/* ── Zones ── */
+.zone-add-row {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.zone-add-row input {
+  flex: 1;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  min-width: 0;
+}
+.zone-add-row input:focus { outline: none; border-color: var(--accent); }
+.zone-list { margin-top: 4px; }
+.zone-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  margin-bottom: 3px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.zone-item:hover { border-color: var(--text-dim); }
+.zone-item.active { border-color: var(--accent); background: var(--accent-dim); }
+.zone-item .zone-color, .zone-swatch {
+  width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0;
+}
+.zone-item .zone-name { flex: 1; font-weight: 600; }
+.zone-item .zone-count { color: var(--text-muted); font-size: 11px; }
+.zone-item .zone-del {
+  background: none; border: 0; color: var(--text-dim); cursor: pointer;
+  font-size: 14px; padding: 0 2px; line-height: 1;
+}
+.zone-item .zone-del:hover { color: var(--pink); }
+
+/* ── Map Mode / Serial ── */
+.serial-status {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-top: 6px;
+  padding: 6px 8px;
+  background: var(--bg);
+  border-radius: 4px;
+}
+.serial-status.connected { color: var(--green); }
+.serial-info { margin-top: 6px; }
+.serial-info .about-row {
+  font-size: 12px;
+  padding: 4px 0;
+}
+.identify-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.identify-row label { flex: 1; margin-bottom: 0; }
+.scan-status {
+  margin-top: 8px;
+  padding: 8px;
+  background: var(--accent-dim);
+  border: 1px solid rgba(0,212,255,.3);
+  border-radius: 6px;
+  font-size: 12px;
+  text-align: center;
+}
+.scan-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  justify-content: center;
+}
+
 /* ── Utility ── */
 .hidden { display: none !important; }

@@ -14,6 +14,7 @@
         <h1>LED Animation Studio</h1>
         <div class="mode-switch" id="mode-switch">
           <button class="mode-btn active" data-mode="layout">Layout</button>
+          <button class="mode-btn" data-mode="map">Map</button>
           <button class="mode-btn" data-mode="animate">Animate</button>
         </div>
       </div>
@@ -47,6 +48,66 @@
           <h3>Layout Mode</h3>
           <p class="prop-hint">Click cells to place LEDs. Drag to paint.</p>
           <p class="prop-hint">Arrange them to match your physical LED layout.</p>
+
+        </div>
+
+        <div id="prop-map" class="hidden">
+          <h3>Map Mode</h3>
+          <p class="prop-hint">Connect your ESP32 via USB to map grid positions to real LED addresses.</p>
+
+          <div class="prop-section">
+            <h4>Controller</h4>
+            <button class="tool-btn small full" id="btn-serial-connect">Connect via USB</button>
+            <div id="serial-status" class="serial-status">Not connected</div>
+            <div id="serial-info" class="serial-info hidden">
+              <div class="about-row"><span>Total LEDs</span><span id="serial-led-count">--</span></div>
+            </div>
+          </div>
+
+          <div class="prop-section">
+            <h4>Quick Number</h4>
+            <p class="prop-hint">Select LEDs on the grid, set a starting address, and they auto-number in order (left-to-right, top-to-bottom).</p>
+            <label>Start address <input type="number" id="quick-start" value="0" min="0" max="999"></label>
+            <button class="tool-btn small full" id="btn-quick-number">Number Selected LEDs</button>
+          </div>
+
+          <div class="prop-section">
+            <h4>Identify</h4>
+            <p class="prop-hint">Light up a physical LED to find it on your car.</p>
+            <div class="identify-row">
+              <label>Address <input type="number" id="identify-addr" value="0" min="0" max="999"></label>
+              <button class="tool-btn small" id="btn-identify">Light Up</button>
+            </div>
+            <button class="tool-btn small full" id="btn-all-off">All Off</button>
+          </div>
+
+          <div class="prop-section">
+            <h4>Scan &amp; Place</h4>
+            <p class="prop-hint">Walks through each LED on the chain. When one lights up, click where it is on the grid.</p>
+            <button class="tool-btn small full" id="btn-start-scan">Start Scan</button>
+            <div id="scan-status" class="scan-status hidden">
+              <span>LED <strong id="scan-current">0</strong> is lit</span>
+              <div class="scan-actions">
+                <button class="tool-btn small" id="btn-scan-skip">Skip</button>
+                <button class="tool-btn small danger" id="btn-scan-stop">Stop</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="prop-section">
+            <h4>Zones</h4>
+            <p class="prop-hint">Group LEDs into named zones (e.g. "Left Halo", "Strip").</p>
+            <div class="zone-add-row">
+              <input type="text" id="zone-name" placeholder="Zone name">
+              <button class="tool-btn small" id="btn-add-zone">Add</button>
+            </div>
+            <div id="zone-list" class="zone-list"></div>
+            <button class="tool-btn small full" id="btn-assign-zone">Assign Selected to Zone</button>
+          </div>
+
+          <div class="prop-section">
+            <label class="checkbox-row"><input type="checkbox" id="show-addresses" checked> Show addresses on grid</label>
+          </div>
         </div>
 
         <div id="prop-animate" class="hidden">

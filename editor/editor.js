@@ -7,9 +7,19 @@
   var S = {
     mode: "layout",
     gridW: 30, gridH: 4, cell: 24, gap: 2,
-    leds: {},         // "x,y" -> {id, x, y}
+    leds: {},         // "x,y" -> {id, x, y, address: -1, zone: ""}
     nextId: 0,
     selected: {},     // id -> true
+    zones: [],        // [{name, color}]
+    activeZone: -1,
+    showAddresses: true,
+    scanning: false,
+    scanAddr: 0,
+    serialPort: null,
+    serialWriter: null,
+    serialReader: null,
+    serialConnected: false,
+    serialLedCount: 0,
     tracks: [],       // [{name, ledIds:[], keyframes:[{time,color,easing}]}]
     activeTrack: -1,
     activeKF: -1,
@@ -25,7 +35,8 @@
     dragMode: null,    // "place", "erase", "select", "boxSelect", "playhead"
     boxStart: null,
     boxEnd: null,
-    trackColors: ["#00d4ff","#ff3366","#00e676","#ff8800","#7b2ff7","#ffee00","#ff00aa","#00ffaa"]
+    trackColors: ["#00d4ff","#ff3366","#00e676","#ff8800","#7b2ff7","#ffee00","#ff00aa","#00ffaa"],
+    zoneColors: ["#ff3366","#00e676","#ff8800","#00d4ff","#7b2ff7","#ffee00","#ff6644","#44ddff"]
   };
 
   // ══════════════════════════════════════
@@ -139,6 +150,13 @@
     return color;
   }
 
+  function getZoneColor(zoneName) {
+    for (var i = 0; i < S.zones.length; i++) {
+      if (S.zones[i].name === zoneName) return S.zoneColors[i % S.zoneColors.length];
+    }
+    return "#444455";
+  }
+
   function renderGrid() {
     var w = gridCanvas.width, h = gridCanvas.height;
     gridCtx.clearRect(0, 0, w, h);
@@ -149,24 +167,52 @@
         var key = ledKey(col, row);
         var led = S.leds[key];
         if (led) {
-          var c = S.mode === "animate" ? getLedColor(led.id) : "#444455";
+          var c;
+          if (S.mode === "animate") {
+            c = getLedColor(led.id);
+          } else if (S.mode === "map") {
+            // in scan mode, highlight the LED being scanned
+            if (S.scanning && led.address === S.scanAddr) {
+              c = "#ffffff";
+            } else if (led.address >= 0) {
+              c = led.zone ? getZoneColor(led.zone) : "#444455";
+            } else {
+              c = "#2a2a3a";
+            }
+          } else {
+            c = led.zone ? getZoneColor(led.zone) : "#444455";
+          }
           gridCtx.fillStyle = c;
           gridCtx.beginPath();
           gridCtx.roundRect(px, py, S.cell, S.cell, 3);
           gridCtx.fill();
-          // glow for bright colors in animate mode
           if (S.mode === "animate" && c !== "#333340") {
             gridCtx.shadowColor = c;
             gridCtx.shadowBlur = 8;
             gridCtx.fill();
             gridCtx.shadowBlur = 0;
           }
+          // address label
+          if (S.showAddresses && led.address >= 0 && S.mode !== "animate" && S.cell >= 18) {
+            gridCtx.fillStyle = "#000";
+            gridCtx.globalAlpha = 0.6;
+            gridCtx.fillRect(px, py, S.cell, S.cell);
+            gridCtx.globalAlpha = 1;
+            gridCtx.fillStyle = "#fff";
+            var fontSize = Math.max(8, Math.min(11, S.cell * 0.4));
+            gridCtx.font = "bold " + fontSize + "px system-ui";
+            gridCtx.textAlign = "center";
+            gridCtx.textBaseline = "middle";
+            gridCtx.fillText(String(led.address), px + S.cell / 2, py + S.cell / 2);
+            gridCtx.textAlign = "start";
+            gridCtx.textBaseline = "alphabetic";
+          }
         } else {
-          gridCtx.fillStyle = S.mode === "layout" ? "#1e1e2c" : "#16161e";
+          gridCtx.fillStyle = (S.mode === "layout" || S.mode === "map") ? "#1e1e2c" : "#16161e";
           gridCtx.beginPath();
           gridCtx.roundRect(px, py, S.cell, S.cell, 3);
           gridCtx.fill();
-          if (S.mode === "layout") {
+          if (S.mode === "layout" || S.mode === "map") {
             gridCtx.strokeStyle = "#2a2a3a";
             gridCtx.lineWidth = 1;
             gridCtx.stroke();
@@ -179,7 +225,7 @@
   function renderSelection() {
     var w = selCanvas.width, h = selCanvas.height;
     selCtx.clearRect(0, 0, w, h);
-    if (S.mode !== "animate") return;
+    if (S.mode !== "animate" && S.mode !== "map") return;
 
     // highlight selected LEDs
     var keys = Object.keys(S.leds);
@@ -221,12 +267,39 @@
         delete S.leds[key];
         S.dragMode = "erase";
       } else {
-        S.leds[key] = { id: S.nextId++, x: c.x, y: c.y };
+        S.leds[key] = { id: S.nextId++, x: c.x, y: c.y, address: -1, zone: "" };
         S.dragMode = "place";
       }
       S.dragging = true;
       countLeds();
       renderGrid();
+    } else if (S.mode === "map") {
+      var c = cellAt(e.clientX, e.clientY);
+      var rect = gridCanvas.getBoundingClientRect();
+      if (c) {
+        var key = ledKey(c.x, c.y);
+        var led = S.leds[key];
+        if (led) {
+          // during scan, assign current scan address to this LED
+          if (S.scanning) {
+            led.address = S.scanAddr;
+            renderGrid();
+            return;
+          }
+          if (!e.shiftKey) S.selected = {};
+          S.selected[led.id] = true;
+          renderSelection();
+          updateSelCount();
+          return;
+        }
+      }
+      if (!S.scanning) {
+        if (!e.shiftKey) S.selected = {};
+        S.dragging = true;
+        S.dragMode = "boxSelect";
+        S.boxStart = { px: e.clientX - rect.left, py: e.clientY - rect.top };
+        S.boxEnd = { px: e.clientX - rect.left, py: e.clientY - rect.top };
+      }
     } else {
       var c = cellAt(e.clientX, e.clientY);
       var rect = gridCanvas.getBoundingClientRect();
@@ -257,7 +330,7 @@
       if (!c) return;
       var key = ledKey(c.x, c.y);
       if (S.dragMode === "place" && !S.leds[key]) {
-        S.leds[key] = { id: S.nextId++, x: c.x, y: c.y };
+        S.leds[key] = { id: S.nextId++, x: c.x, y: c.y, address: -1, zone: "" };
         countLeds(); renderGrid();
       } else if (S.dragMode === "erase" && S.leds[key]) {
         delete S.leds[key];
@@ -310,8 +383,10 @@
       document.getElementById("layout-tools").classList.toggle("hidden", S.mode !== "layout");
       document.getElementById("prop-layout").classList.toggle("hidden", S.mode !== "layout");
       document.getElementById("prop-animate").classList.toggle("hidden", S.mode !== "animate");
+      document.getElementById("prop-map").classList.toggle("hidden", S.mode !== "map");
       document.getElementById("timeline-area").classList.toggle("hidden", S.mode !== "animate");
       S.selected = {};
+      if (S.mode === "map") renderZoneList();
       updateSelCount();
       renderGrid();
       renderSelection();
@@ -744,13 +819,14 @@
     var keys = Object.keys(S.leds);
     keys.forEach(function (k) {
       var l = S.leds[k];
-      ledList.push({ id: l.id, x: l.x, y: l.y });
+      ledList.push({ id: l.id, x: l.x, y: l.y, address: l.address, zone: l.zone });
     });
     ledList.sort(function (a, b) { return a.id - b.id; });
 
     var data = {
       version: 1,
       layout: { width: S.gridW, height: S.gridH, leds: ledList },
+      zones: S.zones.map(function (z) { return { name: z.name }; }),
       duration: S.duration,
       loop: S.loop,
       tracks: S.tracks.map(function (tr) {
@@ -797,10 +873,12 @@
       colsInput.value = S.gridW;
       rowsInput.value = S.gridH;
       (data.layout.leds || []).forEach(function (l) {
-        S.leds[ledKey(l.x, l.y)] = { id: l.id, x: l.x, y: l.y };
+        S.leds[ledKey(l.x, l.y)] = { id: l.id, x: l.x, y: l.y, address: l.address != null ? l.address : -1, zone: l.zone || "" };
         if (l.id >= S.nextId) S.nextId = l.id + 1;
       });
     }
+    S.zones = (data.zones || []).map(function (z) { return { name: z.name }; });
+    S.activeZone = S.zones.length > 0 ? 0 : -1;
     S.duration = data.duration || 2000;
     S.loop = data.loop !== false;
     durInput.value = S.duration;
@@ -830,9 +908,277 @@
       modeBtns.forEach(function (b) { b.classList.toggle("active", b.dataset.mode === "animate"); });
       document.getElementById("layout-tools").classList.add("hidden");
       document.getElementById("prop-layout").classList.add("hidden");
+      document.getElementById("prop-map").classList.add("hidden");
       document.getElementById("prop-animate").classList.remove("hidden");
       document.getElementById("timeline-area").classList.remove("hidden");
     }
+  }
+
+  // ══════════════════════════════════════
+  //  Zone management
+  // ══════════════════════════════════════
+  function renderZoneList() {
+    var list = document.getElementById("zone-list");
+    if (!list) return;
+    list.innerHTML = "";
+    S.zones.forEach(function (z, i) {
+      var item = document.createElement("div");
+      item.className = "zone-item" + (i === S.activeZone ? " active" : "");
+      var swatch = document.createElement("span");
+      swatch.className = "zone-swatch";
+      swatch.style.background = S.zoneColors[i % S.zoneColors.length];
+      var name = document.createElement("span");
+      name.textContent = z.name;
+      name.style.flex = "1";
+      var count = document.createElement("span");
+      count.style.opacity = "0.5";
+      count.style.fontSize = "11px";
+      var n = 0;
+      Object.keys(S.leds).forEach(function (k) { if (S.leds[k].zone === z.name) n++; });
+      count.textContent = n + " LEDs";
+      var del = document.createElement("button");
+      del.textContent = "x";
+      del.style.cssText = "background:none;border:none;color:#ff3366;cursor:pointer;padding:0 4px;font-size:12px;";
+      del.addEventListener("click", function (e) {
+        e.stopPropagation();
+        Object.keys(S.leds).forEach(function (k) {
+          if (S.leds[k].zone === z.name) S.leds[k].zone = "";
+        });
+        S.zones.splice(i, 1);
+        if (S.activeZone >= S.zones.length) S.activeZone = S.zones.length - 1;
+        renderZoneList();
+        renderGrid();
+      });
+      item.appendChild(swatch);
+      item.appendChild(name);
+      item.appendChild(count);
+      item.appendChild(del);
+      item.addEventListener("click", function () {
+        S.activeZone = i;
+        renderZoneList();
+      });
+      list.appendChild(item);
+    });
+  }
+
+  var addZoneBtn = document.getElementById("btn-add-zone");
+  var zoneNameInput = document.getElementById("zone-name");
+  if (addZoneBtn) {
+    addZoneBtn.addEventListener("click", function () {
+      var name = zoneNameInput.value.trim();
+      if (!name) return;
+      for (var i = 0; i < S.zones.length; i++) {
+        if (S.zones[i].name === name) return;
+      }
+      S.zones.push({ name: name });
+      S.activeZone = S.zones.length - 1;
+      zoneNameInput.value = "";
+      renderZoneList();
+    });
+  }
+
+  // Assign selected LEDs to active zone
+  var assignZoneBtn = document.getElementById("btn-assign-zone");
+  if (assignZoneBtn) {
+    assignZoneBtn.addEventListener("click", function () {
+      if (S.activeZone < 0 || S.activeZone >= S.zones.length) return;
+      var zoneName = S.zones[S.activeZone].name;
+      Object.keys(S.leds).forEach(function (k) {
+        if (S.selected[S.leds[k].id]) S.leds[k].zone = zoneName;
+      });
+      renderZoneList();
+      renderGrid();
+    });
+  }
+
+  // ══════════════════════════════════════
+  //  WebSerial connection
+  // ══════════════════════════════════════
+  function updateSerialUI() {
+    var btn = document.getElementById("btn-serial-connect");
+    var status = document.getElementById("serial-status");
+    if (!btn || !status) return;
+    if (S.serialConnected) {
+      btn.textContent = "Disconnect";
+      btn.style.background = "#ff3366";
+      status.textContent = "Connected — " + S.serialLedCount + " LEDs detected";
+      status.style.color = "#00e676";
+    } else {
+      btn.textContent = "Connect ESP32";
+      btn.style.background = "";
+      status.textContent = "Not connected";
+      status.style.color = "#888";
+    }
+  }
+
+  async function serialConnect() {
+    if (S.serialConnected) {
+      try {
+        if (S.serialReader) { await S.serialReader.cancel(); S.serialReader = null; }
+        if (S.serialWriter) { S.serialWriter.releaseLock(); S.serialWriter = null; }
+        if (S.serialPort) { await S.serialPort.close(); S.serialPort = null; }
+      } catch (e) { console.warn("Serial close:", e); }
+      S.serialConnected = false;
+      updateSerialUI();
+      return;
+    }
+    if (!("serial" in navigator)) {
+      alert("WebSerial not supported. Use Chrome or Edge.");
+      return;
+    }
+    try {
+      S.serialPort = await navigator.serial.requestPort();
+      await S.serialPort.open({ baudRate: 115200 });
+      S.serialWriter = S.serialPort.writable.getWriter();
+      S.serialConnected = true;
+      // ask the ESP32 how many LEDs it has
+      await serialSend("COUNT\n");
+      await serialReadResponse(function (line) {
+        var m = line.match(/^COUNT:(\d+)/);
+        if (m) S.serialLedCount = parseInt(m[1]);
+      });
+      updateSerialUI();
+    } catch (e) {
+      console.error("Serial connect failed:", e);
+      S.serialConnected = false;
+      updateSerialUI();
+    }
+  }
+
+  async function serialSend(msg) {
+    if (!S.serialWriter) return;
+    var encoder = new TextEncoder();
+    await S.serialWriter.write(encoder.encode(msg));
+  }
+
+  async function serialReadResponse(handler) {
+    if (!S.serialPort || !S.serialPort.readable) return;
+    var decoder = new TextDecoder();
+    var reader = S.serialPort.readable.getReader();
+    var buf = "";
+    try {
+      var timeout = setTimeout(function () { reader.cancel(); }, 2000);
+      while (true) {
+        var result = await reader.read();
+        if (result.done) break;
+        buf += decoder.decode(result.value, { stream: true });
+        var lines = buf.split("\n");
+        buf = lines.pop();
+        lines.forEach(function (l) { handler(l.trim()); });
+      }
+      clearTimeout(timeout);
+    } catch (e) { /* timeout or cancel */ }
+    reader.releaseLock();
+  }
+
+  var serialConnectBtn = document.getElementById("btn-serial-connect");
+  if (serialConnectBtn) {
+    serialConnectBtn.addEventListener("click", serialConnect);
+  }
+
+  // ══════════════════════════════════════
+  //  Quick Number tool
+  // ══════════════════════════════════════
+  var quickNumBtn = document.getElementById("btn-quick-number");
+  if (quickNumBtn) {
+    quickNumBtn.addEventListener("click", function () {
+      var startInput = document.getElementById("quick-start");
+      var start = parseInt(startInput ? startInput.value : "0") || 0;
+      var ids = Object.keys(S.selected);
+      if (ids.length === 0) { alert("Select LEDs first"); return; }
+      // collect selected LEDs and sort by y then x (top-left to bottom-right)
+      var arr = [];
+      Object.keys(S.leds).forEach(function (k) {
+        var led = S.leds[k];
+        if (S.selected[led.id]) arr.push(led);
+      });
+      arr.sort(function (a, b) { return a.y !== b.y ? a.y - b.y : a.x - b.x; });
+      arr.forEach(function (led, i) { led.address = start + i; });
+      renderGrid();
+    });
+  }
+
+  // ══════════════════════════════════════
+  //  Identify tool
+  // ══════════════════════════════════════
+  var identifyBtn = document.getElementById("btn-identify");
+  if (identifyBtn) {
+    identifyBtn.addEventListener("click", async function () {
+      var addrInput = document.getElementById("identify-addr");
+      var addr = parseInt(addrInput ? addrInput.value : "0") || 0;
+      if (!S.serialConnected) { alert("Connect ESP32 first"); return; }
+      await serialSend("IDENTIFY:" + addr + "\n");
+    });
+  }
+
+  // ══════════════════════════════════════
+  //  Scan & Place tool
+  // ══════════════════════════════════════
+  var scanBtn = document.getElementById("btn-start-scan");
+  var scanNextBtn = document.getElementById("btn-scan-skip");
+  var scanStopBtn = document.getElementById("btn-scan-stop");
+  var scanStatusEl = document.getElementById("scan-current");
+
+  if (scanBtn) {
+    scanBtn.addEventListener("click", async function () {
+      if (!S.serialConnected) { alert("Connect ESP32 first"); return; }
+      S.scanning = true;
+      S.scanAddr = 0;
+      updateScanUI();
+      await serialSend("IDENTIFY:" + S.scanAddr + "\n");
+      renderGrid();
+    });
+  }
+
+  if (scanNextBtn) {
+    scanNextBtn.addEventListener("click", async function () {
+      if (!S.scanning) return;
+      S.scanAddr++;
+      if (S.scanAddr >= S.serialLedCount && S.serialLedCount > 0) {
+        S.scanning = false;
+        updateScanUI();
+        await serialSend("OFF\n");
+        renderGrid();
+        return;
+      }
+      updateScanUI();
+      await serialSend("IDENTIFY:" + S.scanAddr + "\n");
+      renderGrid();
+    });
+  }
+
+  if (scanStopBtn) {
+    scanStopBtn.addEventListener("click", async function () {
+      S.scanning = false;
+      updateScanUI();
+      if (S.serialConnected) await serialSend("OFF\n");
+      renderGrid();
+    });
+  }
+
+  function updateScanUI() {
+    if (scanStatusEl) scanStatusEl.textContent = S.scanAddr;
+    var scanStatusDiv = document.getElementById("scan-status");
+    if (scanStatusDiv) scanStatusDiv.classList.toggle("hidden", !S.scanning);
+    if (scanBtn) scanBtn.classList.toggle("hidden", S.scanning);
+  }
+
+  // All Off button
+  var allOffBtn = document.getElementById("btn-all-off");
+  if (allOffBtn) {
+    allOffBtn.addEventListener("click", async function () {
+      if (S.serialConnected) await serialSend("OFF\n");
+    });
+  }
+
+  // Show Addresses checkbox
+  var showAddrCheck = document.getElementById("show-addresses");
+  if (showAddrCheck) {
+    showAddrCheck.checked = S.showAddresses;
+    showAddrCheck.addEventListener("change", function () {
+      S.showAddresses = showAddrCheck.checked;
+      renderGrid();
+    });
   }
 
   // ══════════════════════════════════════
@@ -849,7 +1195,7 @@
     }
     if (e.key === "a" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
-      if (S.mode === "animate") {
+      if (S.mode === "animate" || S.mode === "map") {
         S.selected = {};
         Object.keys(S.leds).forEach(function (k) { S.selected[S.leds[k].id] = true; });
         updateSelCount();
@@ -863,6 +1209,7 @@
   // ══════════════════════════════════════
   document.getElementById("timeline-area").classList.add("hidden");
   document.getElementById("prop-animate").classList.add("hidden");
+  document.getElementById("prop-map").classList.add("hidden");
   resizeGrid();
   countLeds();
   drawEasingPreview();
