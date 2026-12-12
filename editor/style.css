@@ -99,14 +99,34 @@ body {
   border-right: 1px solid var(--border);
   min-width: 0;
 }
+
+/* ── Canvas Toolbar (placement tools) ── */
 .canvas-toolbar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   padding: 6px 12px;
   background: var(--bg2);
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
+}
+.tool-group {
+  display: flex;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.tool-group .tool-btn {
+  border: 0;
+  border-radius: 0;
+  border-right: 1px solid var(--border);
+}
+.tool-group .tool-btn:last-child { border-right: 0; }
+.tool-group .tool-btn.active { background: var(--accent); color: #000; }
+.tool-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--border);
 }
 .canvas-toolbar label {
   display: flex;
@@ -128,24 +148,24 @@ body {
 }
 .canvas-toolbar input:focus { outline: none; border-color: var(--accent); }
 
+/* ── Canvas ── */
 .canvas-container {
   flex: 1;
   position: relative;
-  overflow: auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  overflow: hidden;
+  cursor: crosshair;
   background:
     radial-gradient(circle at 50% 50%, rgba(0,212,255,.03) 0%, transparent 70%),
     var(--bg);
 }
 .canvas-container canvas {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
 }
-#select-canvas { pointer-events: none; }
+#overlay-canvas { pointer-events: none; }
 
 .canvas-status {
   display: flex;
@@ -349,16 +369,9 @@ body {
 }
 .zone-item:hover { border-color: var(--text-dim); }
 .zone-item.active { border-color: var(--accent); background: var(--accent-dim); }
-.zone-item .zone-color, .zone-swatch {
+.zone-item .zone-swatch {
   width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0;
 }
-.zone-item .zone-name { flex: 1; font-weight: 600; }
-.zone-item .zone-count { color: var(--text-muted); font-size: 11px; }
-.zone-item .zone-del {
-  background: none; border: 0; color: var(--text-dim); cursor: pointer;
-  font-size: 14px; padding: 0 2px; line-height: 1;
-}
-.zone-item .zone-del:hover { color: var(--pink); }
 
 /* ── Map Mode / Serial ── */
 .serial-status {
@@ -368,12 +381,6 @@ body {
   padding: 6px 8px;
   background: var(--bg);
   border-radius: 4px;
-}
-.serial-status.connected { color: var(--green); }
-.serial-info { margin-top: 6px; }
-.serial-info .about-row {
-  font-size: 12px;
-  padding: 4px 0;
 }
 .identify-row {
   display: flex;

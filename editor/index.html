@@ -28,17 +28,24 @@
     <div class="main-area">
       <div class="canvas-wrap">
         <div class="canvas-toolbar" id="layout-tools">
-          <label>Columns <input type="number" id="grid-cols" value="30" min="1" max="100" step="1"></label>
-          <label>Rows <input type="number" id="grid-rows" value="4" min="1" max="32" step="1"></label>
-          <label>Cell <input type="number" id="cell-size" value="24" min="10" max="60" step="2">px</label>
-          <button class="tool-btn small" id="btn-clear-grid">Clear Grid</button>
+          <div class="tool-group">
+            <button class="tool-btn small active" id="tool-select" data-tool="select" title="Select / Move (V)">Select</button>
+            <button class="tool-btn small" id="tool-add" data-tool="add" title="Add Node (A)">+ Add</button>
+            <button class="tool-btn small" id="tool-line" data-tool="line" title="Line Tool (L)">Line</button>
+            <button class="tool-btn small" id="tool-arc" data-tool="arc" title="Arc Tool (C)">Arc</button>
+          </div>
+          <span class="tool-sep"></span>
+          <label>Size <input type="number" id="node-radius" value="12" min="4" max="40" step="1">px</label>
+          <label>Line/Arc Count <input type="number" id="multi-count" value="10" min="2" max="200" step="1"></label>
+          <button class="tool-btn small danger" id="btn-delete-sel" title="Delete Selected (Del)">Delete</button>
         </div>
         <div class="canvas-container" id="canvas-container">
-          <canvas id="grid-canvas"></canvas>
-          <canvas id="select-canvas"></canvas>
+          <canvas id="main-canvas"></canvas>
+          <canvas id="overlay-canvas"></canvas>
         </div>
         <div class="canvas-status">
-          <span id="led-count">0 LEDs placed</span>
+          <span id="led-count">0 LEDs</span>
+          <span id="zoom-level">100%</span>
           <span id="selection-count"></span>
         </div>
       </div>
@@ -46,36 +53,37 @@
       <div class="properties" id="properties">
         <div id="prop-layout">
           <h3>Layout Mode</h3>
-          <p class="prop-hint">Click cells to place LEDs. Drag to paint.</p>
-          <p class="prop-hint">Arrange them to match your physical LED layout.</p>
-
+          <p class="prop-hint">Place LEDs freely on the canvas to match your physical setup.</p>
+          <p class="prop-hint"><strong>Select</strong> — click to pick, drag to move, box-select on empty space. <strong>Add</strong> — click to place a node. <strong>Line / Arc</strong> — click start, click end.</p>
+          <div class="prop-section">
+            <label class="checkbox-row"><input type="checkbox" id="show-chain" checked> Show chain order</label>
+            <label class="checkbox-row"><input type="checkbox" id="snap-grid"> Snap to grid</label>
+            <label>Grid spacing <input type="number" id="snap-size" value="20" min="5" max="100" step="5">px</label>
+          </div>
         </div>
 
         <div id="prop-map" class="hidden">
           <h3>Map Mode</h3>
-          <p class="prop-hint">Connect your ESP32 via USB to map grid positions to real LED addresses.</p>
+          <p class="prop-hint">Connect your ESP32 via USB to map nodes to real LED addresses.</p>
 
           <div class="prop-section">
             <h4>Controller</h4>
             <button class="tool-btn small full" id="btn-serial-connect">Connect via USB</button>
             <div id="serial-status" class="serial-status">Not connected</div>
-            <div id="serial-info" class="serial-info hidden">
-              <div class="about-row"><span>Total LEDs</span><span id="serial-led-count">--</span></div>
-            </div>
           </div>
 
           <div class="prop-section">
             <h4>Quick Number</h4>
-            <p class="prop-hint">Select LEDs on the grid, set a starting address, and they auto-number in order (left-to-right, top-to-bottom).</p>
-            <label>Start address <input type="number" id="quick-start" value="0" min="0" max="999"></label>
-            <button class="tool-btn small full" id="btn-quick-number">Number Selected LEDs</button>
+            <p class="prop-hint">Select nodes, set a start address. Numbers left-to-right, top-to-bottom.</p>
+            <label>Start address <input type="number" id="quick-start" value="0" min="0" max="9999"></label>
+            <button class="tool-btn small full" id="btn-quick-number">Number Selected</button>
           </div>
 
           <div class="prop-section">
             <h4>Identify</h4>
-            <p class="prop-hint">Light up a physical LED to find it on your car.</p>
+            <p class="prop-hint">Light up a physical LED to find it.</p>
             <div class="identify-row">
-              <label>Address <input type="number" id="identify-addr" value="0" min="0" max="999"></label>
+              <label>Address <input type="number" id="identify-addr" value="0" min="0" max="9999"></label>
               <button class="tool-btn small" id="btn-identify">Light Up</button>
             </div>
             <button class="tool-btn small full" id="btn-all-off">All Off</button>
@@ -83,10 +91,10 @@
 
           <div class="prop-section">
             <h4>Scan &amp; Place</h4>
-            <p class="prop-hint">Walks through each LED on the chain. When one lights up, click where it is on the grid.</p>
+            <p class="prop-hint">Walks through each LED on the chain. When one lights up, click the node it belongs to.</p>
             <button class="tool-btn small full" id="btn-start-scan">Start Scan</button>
             <div id="scan-status" class="scan-status hidden">
-              <span>LED <strong id="scan-current">0</strong> is lit</span>
+              <span>LED <strong id="scan-current">0</strong> is lit — click its node</span>
               <div class="scan-actions">
                 <button class="tool-btn small" id="btn-scan-skip">Skip</button>
                 <button class="tool-btn small danger" id="btn-scan-stop">Stop</button>
@@ -96,7 +104,7 @@
 
           <div class="prop-section">
             <h4>Zones</h4>
-            <p class="prop-hint">Group LEDs into named zones (e.g. "Left Halo", "Strip").</p>
+            <p class="prop-hint">Group LEDs into named zones.</p>
             <div class="zone-add-row">
               <input type="text" id="zone-name" placeholder="Zone name">
               <button class="tool-btn small" id="btn-add-zone">Add</button>
@@ -106,13 +114,13 @@
           </div>
 
           <div class="prop-section">
-            <label class="checkbox-row"><input type="checkbox" id="show-addresses" checked> Show addresses on grid</label>
+            <label class="checkbox-row"><input type="checkbox" id="show-addresses" checked> Show addresses</label>
           </div>
         </div>
 
         <div id="prop-animate" class="hidden">
           <h3>Animate Mode</h3>
-          <p class="prop-hint">Select LEDs on the grid, then create tracks and keyframes.</p>
+          <p class="prop-hint">Select LEDs, then create tracks and keyframes.</p>
 
           <div class="prop-section">
             <h4>Color</h4>
