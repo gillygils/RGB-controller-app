@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>RGB Controller</title>
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#0d0d14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+</head>
+<body>
+  <div id="app">
+
+    <header class="app-header">
+      <h1>RGB Controller</h1>
+      <button class="conn-badge" id="conn-badge" aria-label="Connection status">
+        <span class="conn-dot" id="conn-dot"></span>
+        <span id="conn-label">Disconnected</span>
+      </button>
+    </header>
+
+    <!-- ===== SCENES TAB ===== -->
+    <section class="tab-content active" id="tab-scenes">
+      <div class="tab-scroll">
+        <div class="section-head">
+          <h2>Scenes</h2>
+          <p class="hint">Tap an animation to play it</p>
+        </div>
+
+        <div class="scene-grid" id="scene-grid"></div>
+
+        <div class="card controls-card">
+          <div class="control-row">
+            <label for="brightness">Brightness</label>
+            <input type="range" id="brightness" min="0" max="100" value="80">
+            <span class="range-val" id="brightness-val">80%</span>
+          </div>
+          <div class="control-row">
+            <label for="speed">Speed</label>
+            <input type="range" id="speed" min="1" max="10" value="5">
+            <span class="range-val" id="speed-val">5</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Custom Color</h3>
+          <div class="color-picker-wrap">
+            <input type="color" id="custom-color" value="#00d4ff">
+            <button class="btn btn-accent" id="apply-color">Apply Solid Color</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== DRIVING TAB ===== -->
+    <section class="tab-content" id="tab-driving">
+      <div class="tab-scroll">
+        <div class="section-head">
+          <h2>Driving Lights</h2>
+          <p class="hint">Configure lights for the road</p>
+        </div>
+
+        <div class="card">
+          <h3>DRL &amp; Startup</h3>
+          <div class="field">
+            <label for="startup-anim">Startup Animation</label>
+            <select id="startup-anim">
+              <option value="none">None</option>
+              <option value="fade">Fade In</option>
+              <option value="sequential" selected>Sequential Fill</option>
+              <option value="flash">Flash Intro</option>
+              <option value="rainbow">Rainbow Sweep</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="drl-style">DRL Style</label>
+            <select id="drl-style">
+              <option value="solid" selected>Solid</option>
+              <option value="breathing">Breathing</option>
+              <option value="off">Off</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="drl-color">DRL Color</label>
+            <div class="color-row">
+              <input type="color" id="drl-color" value="#ffffff">
+              <span class="color-label" id="drl-color-label">#FFFFFF</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Blinkers</h3>
+          <div class="field">
+            <label for="blinker-style">Blinker Animation</label>
+            <select id="blinker-style">
+              <option value="sequential" selected>Sequential Sweep</option>
+              <option value="standard">Standard Flash</option>
+              <option value="chase">Chase</option>
+            </select>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <span class="toggle-label">1-Touch Blinker</span>
+              <span class="toggle-desc">Tap once for automatic cycles</span>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="one-touch-blinker" checked>
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+          <div class="field" id="blinker-cycles-wrap">
+            <label for="blinker-cycles">Auto Blinker Cycles</label>
+            <div class="segment-btns" id="blinker-cycles">
+              <button class="seg-btn active" data-val="3">3</button>
+              <button class="seg-btn" data-val="4">4</button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="blinker-color">Blinker Color</label>
+            <div class="color-row">
+              <input type="color" id="blinker-color" value="#ff8800">
+              <span class="color-label" id="blinker-color-label">#FF8800</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Brake Lights</h3>
+          <div class="toggle-row">
+            <div>
+              <span class="toggle-label">Triple Brake Flash</span>
+              <span class="toggle-desc">3 rapid flashes when braking, then solid</span>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="brake-flash" checked>
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+          <div class="field">
+            <label for="brake-color">Brake Color</label>
+            <div class="color-row">
+              <input type="color" id="brake-color" value="#ff0000">
+              <span class="color-label" id="brake-color-label">#FF0000</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== SETTINGS TAB ===== -->
+    <section class="tab-content" id="tab-settings">
+      <div class="tab-scroll">
+        <div class="section-head">
+          <h2>Settings</h2>
+        </div>
+
+        <div class="card">
+          <h3>Controller Connection</h3>
+          <div class="conn-status-box" id="conn-status-box">
+            <div class="conn-status-row">
+              <span class="conn-dot-lg" id="conn-dot-lg"></span>
+              <div>
+                <div class="conn-device" id="conn-device">No controller connected</div>
+                <div class="conn-info" id="conn-info">Tap scan to find nearby controllers</div>
+              </div>
+            </div>
+          </div>
+          <button class="btn btn-primary btn-full" id="scan-btn">Scan for Controllers</button>
+          <div id="device-list" class="device-list"></div>
+        </div>
+
+        <div class="card">
+          <h3>Friend Sync</h3>
+          <div class="toggle-row">
+            <div>
+              <span class="toggle-label">Sync with Friends</span>
+              <span class="toggle-desc">Play animations on paired cars simultaneously</span>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="friend-sync">
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+          <div id="friend-panel" class="friend-panel hidden">
+            <div class="friend-actions">
+              <button class="btn btn-outline" id="share-code-btn">Share My Code</button>
+              <button class="btn btn-outline" id="enter-code-btn">Enter Friend Code</button>
+            </div>
+            <div id="share-code-display" class="code-display hidden">
+              <p class="code-label">Your pairing code</p>
+              <div class="code-value" id="my-code"></div>
+              <p class="code-hint">Share this code with your friend</p>
+            </div>
+            <div id="enter-code-form" class="hidden">
+              <div class="code-input-row">
+                <input type="text" id="friend-code-input" maxlength="6" placeholder="000000" inputmode="numeric" pattern="[0-9]*">
+                <button class="btn btn-accent" id="pair-btn">Pair</button>
+              </div>
+            </div>
+            <div id="friends-list" class="friends-list"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>About</h3>
+          <div class="about-row"><span>App Version</span><span>1.0.0</span></div>
+          <div class="about-row"><span>Firmware</span><span id="firmware-ver">--</span></div>
+          <div class="about-row"><span>Controller</span><span id="hw-name">--</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== BOTTOM NAV ===== -->
+    <nav class="bottom-nav" id="bottom-nav">
+      <button class="nav-btn active" data-tab="scenes" aria-label="Scenes">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+        </svg>
+        <span>Scenes</span>
+      </button>
+      <button class="nav-btn" data-tab="driving" aria-label="Driving">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 17h14M5 17a2 2 0 01-2-2V9a2 2 0 012-2h14a2 2 0 012 2v6a2 2 0 01-2 2M7 21v-4M17 21v-4M9 7L7 3h10l-2 4"/>
+        </svg>
+        <span>Driving</span>
+      </button>
+      <button class="nav-btn" data-tab="settings" aria-label="Settings">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+          <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/>
+        </svg>
+        <span>Settings</span>
+      </button>
+    </nav>
+
+  </div>
+
+<script src="app.js"></script>
+</body>
+</html>
