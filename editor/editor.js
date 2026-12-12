@@ -50,8 +50,8 @@
     boxStart: null,
     boxEnd: null,
     // colors
-    trackColors: ["#00d4ff","#ff3366","#00e676","#ff8800","#7b2ff7","#ffee00","#ff00aa","#00ffaa"],
-    zoneColors: ["#ff3366","#00e676","#ff8800","#00d4ff","#7b2ff7","#ffee00","#ff6644","#44ddff"]
+    trackColors: ["#2d9cdb","#e8912d","#59b84c","#d4453a","#9b59b6","#e6c833","#e06090","#3dc8a0"],
+    zoneColors: ["#d4453a","#59b84c","#e8912d","#2d9cdb","#9b59b6","#e6c833","#e06090","#3dc8a0"]
   };
 
   // ══════════════════════════════════════
@@ -179,13 +179,13 @@
     for (var i = 0; i < S.zones.length; i++) {
       if (S.zones[i].name === zoneName) return S.zoneColors[i % S.zoneColors.length];
     }
-    return "#444455";
+    return "#484848";
   }
 
   function getLedColor(id) {
-    if (!S.playing && S.activeTrack < 0) return "#333340";
+    if (!S.playing && S.activeTrack < 0) return "#383838";
     var t = S.playhead;
-    var color = "#333340";
+    var color = "#383838";
     for (var i = 0; i < S.tracks.length; i++) {
       var tr = S.tracks[i];
       if (tr.ledIds.indexOf(id) < 0) continue;
@@ -220,7 +220,7 @@
 
     // dot grid background
     if (S.mode === "layout" && S.snapGrid) {
-      mainCtx.fillStyle = "#1e1e2c";
+      mainCtx.fillStyle = "#2a2a2a";
       var step = S.snapSize * S.zoom;
       if (step > 6) {
         var offX = (-S.viewX * S.zoom) % step;
@@ -237,7 +237,7 @@
     if (S.showChain && S.mode !== "animate") {
       var sorted = getSortedByAddress();
       if (sorted.length > 1) {
-        mainCtx.strokeStyle = "rgba(255,255,255,.08)";
+        mainCtx.strokeStyle = "rgba(255,255,255,.06)";
         mainCtx.lineWidth = 1;
         mainCtx.setLineDash([4, 4]);
         mainCtx.beginPath();
@@ -267,14 +267,14 @@
         } else if (led.address >= 0) {
           c = led.zone ? getZoneColor(led.zone) : "#444455";
         } else {
-          c = "#2a2a3a";
+          c = "#333";
         }
       } else {
         c = led.zone ? getZoneColor(led.zone) : "#444455";
       }
 
       // glow
-      if (S.mode === "animate" && c !== "#333340") {
+      if (S.mode === "animate" && c !== "#383838") {
         mainCtx.shadowColor = c;
         mainCtx.shadowBlur = 12 * S.zoom;
       }
@@ -286,8 +286,8 @@
       mainCtx.shadowBlur = 0;
 
       // border
-      mainCtx.strokeStyle = S.selected[led.id] ? "#00d4ff" : "rgba(255,255,255,.15)";
-      mainCtx.lineWidth = S.selected[led.id] ? 2.5 : 1;
+      mainCtx.strokeStyle = S.selected[led.id] ? "#2d9cdb" : "rgba(255,255,255,.1)";
+      mainCtx.lineWidth = S.selected[led.id] ? 2 : 1;
       mainCtx.stroke();
 
       // address label
@@ -306,7 +306,7 @@
     // line/arc tool preview
     if (S.lineStart && (S.tool === "line" || S.tool === "arc")) {
       var sp = worldToScreen(S.lineStart.x, S.lineStart.y);
-      mainCtx.fillStyle = "rgba(0,212,255,.4)";
+      mainCtx.fillStyle = "rgba(45,156,219,.5)";
       mainCtx.beginPath();
       mainCtx.arc(sp.x, sp.y, 5, 0, Math.PI * 2);
       mainCtx.fill();
@@ -323,8 +323,8 @@
       var by = Math.min(S.boxStart.y, S.boxEnd.y);
       var bw = Math.abs(S.boxEnd.x - S.boxStart.x);
       var bh = Math.abs(S.boxEnd.y - S.boxStart.y);
-      overCtx.fillStyle = "rgba(0, 212, 255, .08)";
-      overCtx.strokeStyle = "rgba(0, 212, 255, .4)";
+      overCtx.fillStyle = "rgba(45, 156, 219, .1)";
+      overCtx.strokeStyle = "rgba(45, 156, 219, .5)";
       overCtx.lineWidth = 1;
       overCtx.fillRect(bx, by, bw, bh);
       overCtx.strokeRect(bx, by, bw, bh);
@@ -658,12 +658,12 @@
     c.clearRect(0, 0, w, h);
     var fn = EASE[S.easing] || EASE.linear;
     var pad = 10;
-    c.strokeStyle = "#2a2a3e"; c.lineWidth = 1;
+    c.strokeStyle = "#3a3a3a"; c.lineWidth = 1;
     c.beginPath();
     c.moveTo(pad, h - pad); c.lineTo(w - pad, h - pad);
     c.moveTo(pad, h - pad); c.lineTo(pad, pad);
     c.stroke();
-    c.strokeStyle = "#00d4ff"; c.lineWidth = 2;
+    c.strokeStyle = "#2d9cdb"; c.lineWidth = 2;
     c.beginPath();
     for (var i = 0; i <= 100; i++) {
       var t = i / 100, v = fn(t);
@@ -738,9 +738,9 @@
     tlCanvas.width = w; tlCanvas.height = h;
     tlCtx.clearRect(0, 0, w, h);
 
-    tlCtx.fillStyle = "#16161e";
+    tlCtx.fillStyle = "#2d2d2d";
     tlCtx.fillRect(0, 0, w, TL.headerH);
-    tlCtx.fillStyle = "#3d3d52";
+    tlCtx.fillStyle = "#666";
     tlCtx.font = "10px system-ui";
     var step = S.duration > 10000 ? 2000 : S.duration > 5000 ? 1000 : 500;
     for (var t = 0; t <= S.duration; t += step) {
@@ -753,9 +753,9 @@
       var tr = S.tracks[i];
       var ty = TL.headerH + i * TL.trackH;
       var tc = S.trackColors[i % S.trackColors.length];
-      tlCtx.fillStyle = i === S.activeTrack ? "rgba(0,212,255,.06)" : (i % 2 ? "#1a1a26" : "#18182200");
+      tlCtx.fillStyle = i === S.activeTrack ? "rgba(45,156,219,.08)" : (i % 2 ? "#262626" : "transparent");
       tlCtx.fillRect(0, ty, w, TL.trackH);
-      tlCtx.fillStyle = i === S.activeTrack ? "#00d4ff" : "#8888aa";
+      tlCtx.fillStyle = i === S.activeTrack ? "#2d9cdb" : "#8a8a8a";
       tlCtx.font = "bold 11px system-ui";
       tlCtx.fillText(tr.name, 8, ty + TL.trackH / 2 + 4);
 
@@ -785,9 +785,9 @@
     }
 
     var px = TL.labelW + S.playhead * TL.pxPerMs;
-    tlCtx.strokeStyle = "#ff3366"; tlCtx.lineWidth = 1.5;
+    tlCtx.strokeStyle = "#2d9cdb"; tlCtx.lineWidth = 1.5;
     tlCtx.beginPath(); tlCtx.moveTo(px, 0); tlCtx.lineTo(px, h); tlCtx.stroke();
-    tlCtx.fillStyle = "#ff3366"; tlCtx.beginPath();
+    tlCtx.fillStyle = "#2d9cdb"; tlCtx.beginPath();
     tlCtx.moveTo(px - 5, 0); tlCtx.lineTo(px + 5, 0); tlCtx.lineTo(px, 7); tlCtx.fill();
     timeEl.textContent = formatTime(S.playhead) + " / " + formatTime(S.duration);
   }
@@ -1019,7 +1019,7 @@
       count.textContent = n + " LEDs";
       var del = document.createElement("button");
       del.textContent = "x";
-      del.style.cssText = "background:none;border:none;color:#ff3366;cursor:pointer;padding:0 4px;font-size:12px";
+      del.style.cssText = "background:none;border:none;color:#d4453a;cursor:pointer;padding:0 4px;font-size:11px";
       del.addEventListener("click", function (ev) {
         ev.stopPropagation();
         Object.keys(S.leds).forEach(function (k) { if (S.leds[k].zone === z.name) S.leds[k].zone = ""; });
@@ -1066,8 +1066,8 @@
     var status = document.getElementById("serial-status");
     if (!btn || !status) return;
     if (S.serialConnected) {
-      btn.textContent = "Disconnect"; btn.style.background = "#ff3366";
-      status.textContent = "Connected — " + S.serialLedCount + " LEDs"; status.style.color = "#00e676";
+      btn.textContent = "Disconnect"; btn.style.background = "#d4453a";
+      status.textContent = "Connected — " + S.serialLedCount + " LEDs"; status.style.color = "#59b84c";
     } else {
       btn.textContent = "Connect via USB"; btn.style.background = "";
       status.textContent = "Not connected"; status.style.color = "#888";
