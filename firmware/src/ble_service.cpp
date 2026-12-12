@@ -15,11 +15,11 @@ static size_t animBufferPos = 0;
 static bool animReceiving = false;
 
 class ServerCallbacks : public NimBLEServerCallbacks {
-    void onConnect(NimBLEServer* s, ble_gap_conn_desc* desc) override {
+    void onConnect(NimBLEServer* s, NimBLEConnInfo& connInfo) override {
         deviceConnected = true;
         Serial.println("BLE client connected");
     }
-    void onDisconnect(NimBLEServer* s, ble_gap_conn_desc* desc) override {
+    void onDisconnect(NimBLEServer* s, NimBLEConnInfo& connInfo, int reason) override {
         deviceConnected = false;
         Serial.println("BLE client disconnected");
         NimBLEDevice::startAdvertising();
@@ -27,7 +27,7 @@ class ServerCallbacks : public NimBLEServerCallbacks {
 };
 
 class SceneCallback : public NimBLECharacteristicCallbacks {
-    void onWrite(NimBLECharacteristic* pChar, ble_gap_conn_desc* desc) override {
+    void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
         const uint8_t* data = pChar->getValue().data();
         size_t len = pChar->getValue().length();
         if (len >= 1) {
@@ -37,7 +37,7 @@ class SceneCallback : public NimBLECharacteristicCallbacks {
 };
 
 class BrightnessCallback : public NimBLECharacteristicCallbacks {
-    void onWrite(NimBLECharacteristic* pChar, ble_gap_conn_desc* desc) override {
+    void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
         const uint8_t* data = pChar->getValue().data();
         size_t len = pChar->getValue().length();
         if (len >= 1) {
@@ -48,7 +48,7 @@ class BrightnessCallback : public NimBLECharacteristicCallbacks {
 };
 
 class SpeedCallback : public NimBLECharacteristicCallbacks {
-    void onWrite(NimBLECharacteristic* pChar, ble_gap_conn_desc* desc) override {
+    void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
         const uint8_t* data = pChar->getValue().data();
         size_t len = pChar->getValue().length();
         if (len >= 1) {
@@ -59,7 +59,7 @@ class SpeedCallback : public NimBLECharacteristicCallbacks {
 };
 
 class ColorCallback : public NimBLECharacteristicCallbacks {
-    void onWrite(NimBLECharacteristic* pChar, ble_gap_conn_desc* desc) override {
+    void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
         const uint8_t* data = pChar->getValue().data();
         size_t len = pChar->getValue().length();
         if (len >= 3) {
@@ -75,7 +75,7 @@ static CRGB parseHexColor(const char* hex) {
 }
 
 class DrivingCallback : public NimBLECharacteristicCallbacks {
-    void onWrite(NimBLECharacteristic* pChar, ble_gap_conn_desc* desc) override {
+    void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
         std::string val = pChar->getValue();
         JsonDocument doc;
         DeserializationError err = deserializeJson(doc, val.c_str(), val.length());
@@ -116,15 +116,11 @@ class DrivingCallback : public NimBLECharacteristicCallbacks {
 };
 
 class AnimationCallback : public NimBLECharacteristicCallbacks {
-    void onWrite(NimBLECharacteristic* pChar, ble_gap_conn_desc* desc) override {
+    void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
         const uint8_t* data = pChar->getValue().data();
         size_t len = pChar->getValue().length();
         if (len == 0) return;
 
-        // Protocol: first byte is chunk type
-        // 0x01 = start (reset buffer)
-        // 0x02 = data chunk
-        // 0x03 = end (process buffer)
         uint8_t chunkType = data[0];
         const uint8_t* payload = data + 1;
         size_t payloadLen = len - 1;
@@ -154,12 +150,11 @@ class AnimationCallback : public NimBLECharacteristicCallbacks {
 };
 
 class FriendCallback : public NimBLECharacteristicCallbacks {
-    void onWrite(NimBLECharacteristic* pChar, ble_gap_conn_desc* desc) override {
+    void onWrite(NimBLECharacteristic* pChar, NimBLEConnInfo& connInfo) override {
         const uint8_t* data = pChar->getValue().data();
         size_t len = pChar->getValue().length();
         if (len == 0) return;
 
-        // First byte: 0x01 = set pair code (next 4 bytes), 0x02 = enable, 0x03 = disable
         switch (data[0]) {
             case 0x01:
                 if (len >= 5) {
@@ -188,73 +183,44 @@ void ble_init(const char* deviceName) {
 
     NimBLEService* pService = pServer->createService(BLE_SERVICE_UUID);
 
-    // Scene selection
     NimBLECharacteristic* pScene = pService->createCharacteristic(
-        BLE_CHAR_SCENE_UUID,
-        NIMBLE_PROPERTY::WRITE
-    );
+        BLE_CHAR_SCENE_UUID, NIMBLE_PROPERTY::WRITE);
     pScene->setCallbacks(new SceneCallback());
 
-    // Brightness
     NimBLECharacteristic* pBrightness = pService->createCharacteristic(
-        BLE_CHAR_BRIGHTNESS_UUID,
-        NIMBLE_PROPERTY::WRITE
-    );
+        BLE_CHAR_BRIGHTNESS_UUID, NIMBLE_PROPERTY::WRITE);
     pBrightness->setCallbacks(new BrightnessCallback());
 
-    // Speed
     NimBLECharacteristic* pSpeed = pService->createCharacteristic(
-        BLE_CHAR_SPEED_UUID,
-        NIMBLE_PROPERTY::WRITE
-    );
+        BLE_CHAR_SPEED_UUID, NIMBLE_PROPERTY::WRITE);
     pSpeed->setCallbacks(new SpeedCallback());
 
-    // Custom color (3 bytes RGB)
     NimBLECharacteristic* pColor = pService->createCharacteristic(
-        BLE_CHAR_COLOR_UUID,
-        NIMBLE_PROPERTY::WRITE
-    );
+        BLE_CHAR_COLOR_UUID, NIMBLE_PROPERTY::WRITE);
     pColor->setCallbacks(new ColorCallback());
 
-    // Driving config (JSON)
     NimBLECharacteristic* pDriving = pService->createCharacteristic(
-        BLE_CHAR_DRIVING_UUID,
-        NIMBLE_PROPERTY::WRITE
-    );
+        BLE_CHAR_DRIVING_UUID, NIMBLE_PROPERTY::WRITE);
     pDriving->setCallbacks(new DrivingCallback());
 
-    // Animation data (chunked)
     NimBLECharacteristic* pAnim = pService->createCharacteristic(
-        BLE_CHAR_ANIMATION_UUID,
-        NIMBLE_PROPERTY::WRITE
-    );
+        BLE_CHAR_ANIMATION_UUID, NIMBLE_PROPERTY::WRITE);
     pAnim->setCallbacks(new AnimationCallback());
 
-    // Connection status (notify)
     pStatusChar = pService->createCharacteristic(
-        BLE_CHAR_STATUS_UUID,
-        NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY
-    );
+        BLE_CHAR_STATUS_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
 
-    // Device name (read)
     pDeviceNameChar = pService->createCharacteristic(
-        BLE_CHAR_DEVICE_NAME_UUID,
-        NIMBLE_PROPERTY::READ
-    );
+        BLE_CHAR_DEVICE_NAME_UUID, NIMBLE_PROPERTY::READ);
     pDeviceNameChar->setValue((uint8_t*)devName, strlen(devName));
 
-    // Friend sync
     NimBLECharacteristic* pFriend = pService->createCharacteristic(
-        BLE_CHAR_FRIEND_UUID,
-        NIMBLE_PROPERTY::WRITE
-    );
+        BLE_CHAR_FRIEND_UUID, NIMBLE_PROPERTY::WRITE);
     pFriend->setCallbacks(new FriendCallback());
-
-    pService->start();
 
     NimBLEAdvertising* pAdvertising = NimBLEDevice::getAdvertising();
     pAdvertising->addServiceUUID(BLE_SERVICE_UUID);
-    pAdvertising->setScanResponse(true);
+    pAdvertising->enableScanResponse(true);
     pAdvertising->start();
 
     Serial.printf("BLE advertising as: %s\n", deviceName);
