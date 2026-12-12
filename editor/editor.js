@@ -140,12 +140,13 @@
   // ══════════════════════════════════════
   function ledAtScreen(sx, sy) {
     var w = screenToWorld(sx, sy);
+    var hitR = S.nodeR + 6 / S.zoom;
     var best = null, bestDist = Infinity;
     var ids = Object.keys(S.leds);
     for (var i = 0; i < ids.length; i++) {
       var led = S.leds[ids[i]];
       var d = dist(w.x, w.y, led.x, led.y);
-      if (d <= S.nodeR && d < bestDist) {
+      if (d <= hitR && d < bestDist) {
         best = led;
         bestDist = d;
       }
@@ -368,9 +369,10 @@
             S.selected = {};
             S.selected[hit.id] = true;
           }
-          // start move drag
           S.dragging = true;
           S.dragMode = "move";
+          S.clickedId = e.shiftKey ? null : hit.id;
+          S.moved = false;
           var wc = screenToWorld(sc.x, sc.y);
           S.dragOffset = {};
           var sids = Object.keys(S.selected);
@@ -391,6 +393,13 @@
         updateSelCount();
         render();
       } else if (S.tool === "add") {
+        if (hit) {
+          S.selected = {};
+          S.selected[hit.id] = true;
+          updateSelCount();
+          render();
+          return;
+        }
         var wc = screenToWorld(sc.x, sc.y);
         addLed(wc.x, wc.y);
         countLeds();
@@ -440,7 +449,7 @@
         if (e.shiftKey) {
           if (S.selected[hit.id]) delete S.selected[hit.id];
           else S.selected[hit.id] = true;
-        } else if (!S.selected[hit.id]) {
+        } else {
           S.selected = {};
           S.selected[hit.id] = true;
         }
@@ -462,7 +471,7 @@
         if (e.shiftKey) {
           if (S.selected[hit.id]) delete S.selected[hit.id];
           else S.selected[hit.id] = true;
-        } else if (!S.selected[hit.id]) {
+        } else {
           S.selected = {};
           S.selected[hit.id] = true;
         }
@@ -492,6 +501,7 @@
       S.dragStart = sc;
       render();
     } else if (S.dragMode === "move") {
+      S.moved = true;
       var wc = screenToWorld(sc.x, sc.y);
       var sids = Object.keys(S.selected);
       for (var i = 0; i < sids.length; i++) {
@@ -524,9 +534,15 @@
       }
       updateSelCount();
     }
+    if (S.dragMode === "move" && !S.moved && S.clickedId != null) {
+      S.selected = {};
+      S.selected[S.clickedId] = true;
+      updateSelCount();
+    }
     if (S.dragMode === "pan") {
       mainCanvas.style.cursor = "";
     }
+    S.clickedId = null;
     S.dragging = false;
     S.dragMode = null;
     S.boxStart = null;
@@ -1216,8 +1232,8 @@
   drawEasingPreview();
   updateZoom();
 
+  new ResizeObserver(resizeCanvases).observe(container);
   window.addEventListener("resize", function () {
-    resizeCanvases();
     if (S.mode === "animate") renderTimeline();
   });
 })();
