@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LED Animation Studio</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="editor">
+
+    <header class="toolbar">
+      <div class="toolbar-left">
+        <h1>LED Animation Studio</h1>
+        <div class="mode-switch" id="mode-switch">
+          <button class="mode-btn active" data-mode="layout">Layout</button>
+          <button class="mode-btn" data-mode="animate">Animate</button>
+        </div>
+      </div>
+      <div class="toolbar-right">
+        <button class="tool-btn" id="btn-new">New</button>
+        <label class="tool-btn">Load<input type="file" id="file-input" accept=".json" hidden></label>
+        <button class="tool-btn accent" id="btn-export">Export .json</button>
+      </div>
+    </header>
+
+    <div class="main-area">
+      <div class="canvas-wrap">
+        <div class="canvas-toolbar" id="layout-tools">
+          <label>Columns <input type="number" id="grid-cols" value="30" min="1" max="100" step="1"></label>
+          <label>Rows <input type="number" id="grid-rows" value="4" min="1" max="32" step="1"></label>
+          <label>Cell <input type="number" id="cell-size" value="24" min="10" max="60" step="2">px</label>
+          <button class="tool-btn small" id="btn-clear-grid">Clear Grid</button>
+        </div>
+        <div class="canvas-container" id="canvas-container">
+          <canvas id="grid-canvas"></canvas>
+          <canvas id="select-canvas"></canvas>
+        </div>
+        <div class="canvas-status">
+          <span id="led-count">0 LEDs placed</span>
+          <span id="selection-count"></span>
+        </div>
+      </div>
+
+      <div class="properties" id="properties">
+        <div id="prop-layout">
+          <h3>Layout Mode</h3>
+          <p class="prop-hint">Click cells to place LEDs. Drag to paint.</p>
+          <p class="prop-hint">Arrange them to match your physical LED layout.</p>
+        </div>
+
+        <div id="prop-animate" class="hidden">
+          <h3>Animate Mode</h3>
+          <p class="prop-hint">Select LEDs on the grid, then create tracks and keyframes.</p>
+
+          <div class="prop-section">
+            <h4>Color</h4>
+            <div class="color-row">
+              <input type="color" id="prop-color" value="#ff0000">
+              <span class="color-hex" id="prop-color-hex">#FF0000</span>
+            </div>
+          </div>
+
+          <div class="prop-section">
+            <h4>Easing</h4>
+            <select id="prop-easing">
+              <option value="linear">Linear</option>
+              <option value="easeIn">Ease In</option>
+              <option value="easeOut">Ease Out</option>
+              <option value="easeInOut" selected>Easy Ease (In-Out)</option>
+              <option value="cubicIn">Cubic In</option>
+              <option value="cubicOut">Cubic Out</option>
+            </select>
+            <canvas id="easing-preview" width="160" height="80"></canvas>
+          </div>
+
+          <div class="prop-section">
+            <h4>Tracks</h4>
+            <button class="tool-btn small full" id="btn-new-track">+ New Track from Selection</button>
+            <div id="track-list" class="track-list"></div>
+          </div>
+
+          <div class="prop-section">
+            <h4>Animation</h4>
+            <label>Duration <input type="number" id="anim-duration" value="2000" min="100" max="60000" step="100">ms</label>
+            <label class="checkbox-row"><input type="checkbox" id="anim-loop" checked> Loop</label>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="timeline-area" id="timeline-area">
+      <div class="timeline-controls">
+        <button class="tl-btn" id="btn-play" title="Play/Pause">
+          <svg id="play-icon" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
+          <svg id="pause-icon" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" class="hidden"><rect x="5" y="3" width="4" height="18"/><rect x="15" y="3" width="4" height="18"/></svg>
+        </button>
+        <button class="tl-btn" id="btn-stop" title="Stop">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>
+        </button>
+        <span class="time-display" id="time-display">0.00s / 2.00s</span>
+        <span class="tl-spacer"></span>
+        <button class="tool-btn small" id="btn-add-kf">+ Keyframe</button>
+        <button class="tool-btn small danger" id="btn-del-kf">Delete Keyframe</button>
+      </div>
+      <div class="timeline-scroll" id="timeline-scroll">
+        <canvas id="timeline-canvas"></canvas>
+      </div>
+    </div>
+
+  </div>
+
+<script src="editor.js"></script>
+</body>
+</html>
