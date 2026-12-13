@@ -184,7 +184,6 @@
   }
 
   function getLedColor(id) {
-    if (!S.playing && S.activeTrack < 0) return "#383838";
     var t = S.playhead;
     var color = "#383838";
     for (var i = 0; i < S.tracks.length; i++) {
@@ -476,6 +475,7 @@
           S.selected[hit.id] = true;
         }
         updateSelCount();
+        syncTrackToSelection();
         render();
         return;
       }
@@ -533,6 +533,7 @@
         }
       }
       updateSelCount();
+      if (S.mode === "animate") syncTrackToSelection();
     }
     if (S.dragMode === "move" && !S.moved && S.clickedId != null) {
       S.selected = {};
@@ -620,8 +621,8 @@
       S.lineStart = null;
       if (S.mode === "map") renderZoneList();
       updateSelCount();
+      if (S.mode === "animate") syncTrackToSelection();
       render();
-      if (S.mode === "animate") renderTimeline();
     });
   });
 
@@ -647,11 +648,26 @@
   colorInput.addEventListener("input", function () {
     S.color = colorInput.value;
     colorHexEl.textContent = S.color.toUpperCase();
-    if (S.activeTrack >= 0 && S.activeKF >= 0) {
-      S.tracks[S.activeTrack].keyframes[S.activeKF].color = S.color;
-      renderTimeline();
-      render();
+    if (S.mode !== "animate") return;
+    var ids = selectedIds();
+    if (!ids.length) return;
+    if (S.activeTrack < 0 || !sameSet(S.tracks[S.activeTrack].ledIds, ids)) findTrackForSelection();
+    if (S.activeTrack < 0) {
+      S.tracks.push({ name: "Track " + (S.tracks.length + 1), ledIds: ids, keyframes: [] });
+      S.activeTrack = S.tracks.length - 1;
     }
+    var tr = S.tracks[S.activeTrack];
+    S.activeKF = kfAtPlayhead(tr);
+    if (S.activeKF < 0) {
+      var kf = { time: Math.round(S.playhead), color: S.color, easing: S.easing };
+      tr.keyframes.push(kf);
+      tr.keyframes.sort(function (a, b) { return a.time - b.time; });
+      S.activeKF = tr.keyframes.indexOf(kf);
+    }
+    tr.keyframes[S.activeKF].color = S.color;
+    renderTrackList();
+    renderTimeline();
+    render();
   });
   easingInput.addEventListener("change", function () {
     S.easing = easingInput.value;
@@ -693,6 +709,41 @@
   // ══════════════════════════════════════
   //  Tracks
   // ══════════════════════════════════════
+  function selectedIds() { return Object.keys(S.selected).map(Number); }
+  function sameSet(a, b) {
+    if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (b.indexOf(a[i]) < 0) return false;
+    return true;
+  }
+  function kfAtPlayhead(tr) {
+    for (var i = 0; i < tr.keyframes.length; i++) {
+      if (Math.abs(tr.keyframes[i].time - S.playhead) < 20) return i;
+    }
+    return -1;
+  }
+  // Later tracks win when rendering, so search from the end.
+  function findTrackForSelection() {
+    var ids = selectedIds();
+    S.activeTrack = -1; S.activeKF = -1;
+    if (!ids.length) return;
+    for (var i = S.tracks.length - 1; i >= 0; i--) {
+      if (sameSet(S.tracks[i].ledIds, ids)) {
+        S.activeTrack = i;
+        S.activeKF = kfAtPlayhead(S.tracks[i]);
+        return;
+      }
+    }
+  }
+  function loadKF(kf) {
+    S.color = kf.color; colorInput.value = kf.color; colorHexEl.textContent = kf.color.toUpperCase();
+    S.easing = kf.easing; easingInput.value = kf.easing; drawEasingPreview();
+  }
+  function syncTrackToSelection() {
+    findTrackForSelection();
+    if (S.activeKF >= 0) loadKF(S.tracks[S.activeTrack].keyframes[S.activeKF]);
+    renderTrackList();
+    renderTimeline();
+  }
   document.getElementById("btn-new-track").addEventListener("click", function () {
     var ids = Object.keys(S.selected).map(Number);
     if (ids.length === 0) { alert("Select LEDs first."); return; }
@@ -821,9 +872,8 @@
         var kx = TL.labelW + kfs[j].time * TL.pxPerMs;
         if (Math.abs(mx - kx) < 8 && Math.abs(my - (ty + TL.trackH / 2)) < 10) {
           S.activeTrack = i; S.activeKF = j;
-          colorInput.value = kfs[j].color; colorHexEl.textContent = kfs[j].color.toUpperCase();
-          S.color = kfs[j].color; easingInput.value = kfs[j].easing;
-          S.easing = kfs[j].easing; drawEasingPreview();
+          S.playhead = kfs[j].time;
+          loadKF(kfs[j]);
           renderTrackList(); renderTimeline();
           S.selected = {};
           S.tracks[i].ledIds.forEach(function (id) { S.selected[id] = true; });
@@ -835,6 +885,7 @@
     }
     if (mx >= TL.labelW) {
       S.playhead = Math.max(0, Math.min(S.duration, (mx - TL.labelW) / TL.pxPerMs));
+      if (S.activeTrack >= 0) S.activeKF = kfAtPlayhead(S.tracks[S.activeTrack]);
       S.dragging = true; S.dragMode = "playhead";
       renderTimeline(); render();
     }
@@ -844,10 +895,16 @@
     var rect = tlCanvas.getBoundingClientRect();
     var mx = e.clientX - rect.left;
     var newTime = Math.max(0, Math.min(S.duration, (mx - TL.labelW) / TL.pxPerMs));
-    if (S.dragMode === "playhead") { S.playhead = newTime; renderTimeline(); render(); }
+    if (S.dragMode === "playhead") {
+      S.playhead = newTime;
+      if (S.activeTrack >= 0) S.activeKF = kfAtPlayhead(S.tracks[S.activeTrack]);
+      renderTimeline(); render();
+    }
     else if (S.dragMode === "kfDrag" && S.activeTrack >= 0 && S.activeKF >= 0) {
       var kf = S.tracks[S.activeTrack].keyframes[S.activeKF];
       kf.time = Math.round(newTime / 10) * 10;
+      S.playhead = kf.time;
+      render();
       S.tracks[S.activeTrack].keyframes.sort(function (a, b) { return a.time - b.time; });
       S.activeKF = S.tracks[S.activeTrack].keyframes.indexOf(kf);
       renderTimeline();
@@ -1211,7 +1268,9 @@
       e.preventDefault();
       S.selected = {};
       Object.keys(S.leds).forEach(function (k) { S.selected[S.leds[k].id] = true; });
-      updateSelCount(); render();
+      updateSelCount();
+      if (S.mode === "animate") syncTrackToSelection();
+      render();
     }
     if (e.key === "v" || e.key === "V") { document.getElementById("tool-select").click(); }
     if (e.key === "a" && !e.ctrlKey && !e.metaKey && S.mode === "layout") { document.getElementById("tool-add").click(); }
