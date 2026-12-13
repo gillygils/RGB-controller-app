@@ -260,6 +260,22 @@ body {
 }
 .properties input[type="text"]:focus { outline: none; border-color: var(--accent); }
 
+.properties h4.sub { margin-top: 8px; }
+.properties input:disabled { opacity: .4; }
+.field-row { display: flex; gap: 8px; }
+.field-row input[type="number"] { width: 56px; }
+.ramp-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.properties .ramp-row select { flex: 1; width: auto; margin: 0; }
+.ramp-row input[type="number"] { width: 52px; }
+.btn-row { display: flex; gap: 4px; margin-top: 10px; }
+.btn-row .tool-btn { flex: 1; }
+
 /* ── Color popover ── */
 .color-pop {
   position: absolute;
@@ -323,6 +339,8 @@ body {
   cursor: pointer;
 }
 .cp-swatch:hover { border-color: #fff; }
+.cp-btns { display: flex; gap: 4px; }
+.cp-btns .tool-btn { flex: 1; text-align: center; }
 .cp-off { background: #111; }
 
 .properties select {

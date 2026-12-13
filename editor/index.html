@@ -57,7 +57,10 @@
               <input type="text" id="cp-hex" maxlength="7" spellcheck="false">
             </div>
             <div class="cp-swatches" id="cp-swatches"></div>
-            <button class="tool-btn small full cp-off" id="cp-off">LED Off</button>
+            <div class="cp-btns">
+              <button class="tool-btn small cp-off" id="cp-off" title="Force these LEDs black in this block">LED Off</button>
+              <button class="tool-btn small" id="cp-clear" title="Remove these LEDs from this block so lower blocks show through">Clear</button>
+            </div>
           </div>
         </div>
         <div class="canvas-status">
@@ -137,27 +140,46 @@
 
         <div id="prop-animate" class="hidden">
           <h3>Animate Mode</h3>
-          <p class="prop-hint">Each scene is a look for your LEDs. Click a node (or drag-select several) to set colors in the scene under the playhead. Scenes play in order and fade into each other.</p>
+          <p class="prop-hint">Blocks are like After Effects layers. Drag a block to move it, drag its edges to change its length. Click a node (or drag-select several) to set colors in the selected block. Higher rows cover lower ones.</p>
 
           <div class="prop-section">
-            <h4>Scenes</h4>
-            <button class="tool-btn small full" id="btn-new-scene">+ New Scene</button>
-            <div id="scene-list" class="track-list"></div>
+            <button class="tool-btn small full" id="btn-new-block">+ New Block</button>
           </div>
 
-          <div class="prop-section" id="scene-props">
-            <h4>Scene</h4>
-            <label>Name <input type="text" id="scene-name"></label>
-            <label>Fade in <input type="number" id="scene-fade" min="0" max="60000" step="50">ms</label>
-            <select id="prop-easing">
-              <option value="linear">Linear</option>
-              <option value="easeIn">Ease In</option>
-              <option value="easeOut">Ease Out</option>
-              <option value="easeInOut" selected>Easy Ease (In-Out)</option>
-              <option value="cubicIn">Cubic In</option>
-              <option value="cubicOut">Cubic Out</option>
-            </select>
-            <canvas id="easing-preview" width="160" height="80"></canvas>
+          <div class="prop-section" id="block-props">
+            <h4>Block</h4>
+            <label>Name <input type="text" id="block-name"></label>
+            <div class="field-row">
+              <label>Start <input type="number" id="block-start" min="0" step="50"></label>
+              <label>Length <input type="number" id="block-length" min="50" step="50"></label>
+            </div>
+            <h4 class="sub">Ramp in</h4>
+            <div class="ramp-row">
+              <select id="block-in-type">
+                <option value="hold">Immediate</option>
+                <option value="linear">Linear</option>
+                <option value="easeInOut">Easy Ease</option>
+                <option value="easeIn">Ease In</option>
+                <option value="easeOut">Ease Out</option>
+              </select>
+              <input type="number" id="block-in-dur" min="0" step="50"><span>ms</span>
+            </div>
+            <h4 class="sub">Ramp out</h4>
+            <div class="ramp-row">
+              <select id="block-out-type">
+                <option value="hold">Immediate</option>
+                <option value="linear">Linear</option>
+                <option value="easeInOut">Easy Ease</option>
+                <option value="easeIn">Ease In</option>
+                <option value="easeOut">Ease Out</option>
+              </select>
+              <input type="number" id="block-out-dur" min="0" step="50"><span>ms</span>
+            </div>
+            <div class="btn-row">
+              <button class="tool-btn small" id="btn-layer-up" title="Move this block up a row">&#9650; Up</button>
+              <button class="tool-btn small" id="btn-layer-down" title="Move this block down a row">&#9660; Down</button>
+              <button class="tool-btn small danger" id="btn-block-delete">Delete</button>
+            </div>
           </div>
 
           <div class="prop-section">
@@ -180,8 +202,8 @@
         </button>
         <span class="time-display" id="time-display">0.00s / 2.00s</span>
         <span class="tl-spacer"></span>
-        <button class="tool-btn small" id="btn-add-scene">+ Scene</button>
-        <button class="tool-btn small danger" id="btn-del-scene">Delete Scene</button>
+        <button class="tool-btn small" id="btn-add-block">+ Block</button>
+        <button class="tool-btn small danger" id="btn-del-block">Delete Block</button>
       </div>
       <div class="timeline-scroll" id="timeline-scroll">
         <canvas id="timeline-canvas"></canvas>

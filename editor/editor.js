@@ -32,18 +32,19 @@
     serialConnected: false,
     serialLedCount: 0,
     // animation
-    scenes: [],        // {name, time, fade, easing, colors: {ledId: "#rrggbb"}}; missing = off
-    activeScene: -1,
-    nextScene: 1,
+    // blocks: {name, start, length, inType, inDur, outType, outDur, colors: {ledId: "#rrggbb"}}
+    // index 0 is the top layer; LEDs a block doesn't set show through to lower blocks.
+    blocks: [],
+    activeBlock: -1,
+    nextBlock: 1,
     duration: 2000,
     loop: true,
-    loopCount: 0,
     playing: false,
     playhead: 0,
     startTime: 0,
     // drag
     dragging: false,
-    dragMode: null,    // "move", "boxSelect", "pan", "playhead", "sceneDrag"
+    dragMode: null,    // "move", "boxSelect", "pan", "playhead", "blockDrag"
     dragStart: null,
     dragOffset: {},    // id -> {dx, dy} offsets for multi-drag
     boxStart: null,
@@ -65,10 +66,8 @@
   var selCountEl = document.getElementById("selection-count");
   var zoomEl     = document.getElementById("zoom-level");
   var timeEl     = document.getElementById("time-display");
-  var easingInput = document.getElementById("prop-easing");
   var durInput   = document.getElementById("anim-duration");
   var loopInput  = document.getElementById("anim-loop");
-  var easingPreview = document.getElementById("easing-preview");
 
   // ══════════════════════════════════════
   //  Easing functions
@@ -177,27 +176,33 @@
     return "#484848";
   }
 
-  // Index of the scene playing at time t: the last one starting at or before t.
-  function sceneIndexAt(t) {
-    var idx = -1;
-    for (var i = 0; i < S.scenes.length; i++) if (S.scenes[i].time <= t + 0.5) idx = i;
-    return idx;
+  // 0..1 opacity of a block at time t from its ramp in/out.
+  function blockAlpha(b, t) {
+    if (t < b.start || t >= b.start + b.length) return 0;
+    var a = 1;
+    if (b.inType !== "hold" && b.inDur > 0) {
+      var p = (t - b.start) / b.inDur;
+      if (p < 1) a = Math.min(a, (EASE[b.inType] || EASE.linear)(p));
+    }
+    if (b.outType !== "hold" && b.outDur > 0) {
+      var q = (b.start + b.length - t) / b.outDur;
+      if (q < 1) a = Math.min(a, (EASE[b.outType] || EASE.linear)(q));
+    }
+    return a;
   }
 
-  function sceneColor(sc, id) { return sc.colors[id] || "#000000"; }
-
+  // Composite bottom row up; unset LEDs in a block are transparent, nothing below is off.
   function getLedColor(id) {
-    var n = S.scenes.length;
-    if (n === 0) return "#383838";
-    var t = S.playhead;
-    var k = sceneIndexAt(t);
-    if (k < 0) return S.loop ? sceneColor(S.scenes[n - 1], id) : "#000000";
-    var sc = S.scenes[k], prev = null;
-    if (k > 0) prev = S.scenes[k - 1];
-    else if (S.loop && S.playing && S.loopCount > 0) prev = S.scenes[n - 1];
-    if (!prev || sc.fade <= 0) return sceneColor(sc, id);
-    var local = Math.min(1, (t - sc.time) / sc.fade);
-    return lerpColor(sceneColor(prev, id), sceneColor(sc, id), (EASE[sc.easing] || EASE.linear)(local));
+    if (!S.blocks.length) return "#383838";
+    var c = "#000000";
+    for (var i = S.blocks.length - 1; i >= 0; i--) {
+      var b = S.blocks[i], col = b.colors[id];
+      if (!col) continue;
+      var a = blockAlpha(b, S.playhead);
+      if (a >= 1) c = col;
+      else if (a > 0) c = lerpColor(c, col, a);
+    }
+    return c;
   }
 
   // ══════════════════════════════════════
@@ -596,7 +601,7 @@
   document.getElementById("btn-delete-sel").addEventListener("click", function () {
     var sids = Object.keys(S.selected);
     sids.forEach(function (id) {
-      S.scenes.forEach(function (sc) { delete sc.colors[id]; });
+      S.blocks.forEach(function (b) { delete b.colors[id]; });
       delete S.leds[id];
     });
     S.selected = {};
@@ -621,7 +626,7 @@
     S.lineStart = null;
     closePop();
     if (mode === "map") renderZoneList();
-    if (mode === "animate") { syncActiveScene(true); renderTimeline(); }
+    if (mode === "animate") { renderBlockProps(); renderTimeline(); }
     updateSelCount();
     render();
   }
@@ -646,12 +651,17 @@
   });
 
   // ══════════════════════════════════════
-  //  Scenes
+  //  Blocks (AE-style layers; index 0 = top row)
   // ══════════════════════════════════════
-  var sceneListEl   = document.getElementById("scene-list");
-  var scenePropsEl  = document.getElementById("scene-props");
-  var sceneNameInput = document.getElementById("scene-name");
-  var sceneFadeInput = document.getElementById("scene-fade");
+  var blockPropsEl = document.getElementById("block-props");
+  var blockName    = document.getElementById("block-name");
+  var blockStart   = document.getElementById("block-start");
+  var blockLength  = document.getElementById("block-length");
+  var blockInType  = document.getElementById("block-in-type");
+  var blockInDur   = document.getElementById("block-in-dur");
+  var blockOutType = document.getElementById("block-out-type");
+  var blockOutDur  = document.getElementById("block-out-dur");
+  var MIN_LEN = 50;
 
   function selectedIds() { return Object.keys(S.selected).map(Number); }
 
@@ -660,185 +670,142 @@
     return l && l.address >= 0 ? "LED " + l.address : "Node " + id;
   }
 
-  function newScene(time, colors) {
-    return {
-      name: "Scene " + (S.nextScene++),
-      time: time,
-      fade: S.scenes.length ? 300 : 0,
-      easing: "easeInOut",
-      colors: colors
+  function blockEnd(b) { return b.start + b.length; }
+  function blockActiveAt(b, t) { return t >= b.start && t < blockEnd(b); }
+
+  function topBlockAt(t) {
+    for (var i = 0; i < S.blocks.length; i++) if (blockActiveAt(S.blocks[i], t)) return i;
+    return -1;
+  }
+
+  // Block that color edits go to: the selected one, else the top one under the playhead.
+  function targetBlockIndex() {
+    return S.activeBlock >= 0 ? S.activeBlock : topBlockAt(S.playhead);
+  }
+
+  function fitDuration(end) {
+    if (end > S.duration) { S.duration = end; durInput.value = S.duration; }
+  }
+
+  function refreshAnim() {
+    renderBlockProps();
+    renderTimeline();
+    render();
+  }
+
+  // atPlayhead: start a new empty block there; otherwise append after the last block
+  // ends, starting as a copy of it.
+  function addBlock(atPlayhead) {
+    var start = 0, src = null;
+    if (atPlayhead) start = Math.round(S.playhead / 10) * 10;
+    else S.blocks.forEach(function (b) { if (blockEnd(b) >= start) { start = blockEnd(b); src = b; } });
+    var b = {
+      name: "Block " + (S.nextBlock++),
+      start: start, length: 1000,
+      inType: "hold", inDur: 250, outType: "hold", outDur: 250,
+      colors: src ? Object.assign({}, src.colors) : {}
     };
+    S.blocks.unshift(b);
+    fitDuration(blockEnd(b));
+    S.activeBlock = 0;
+    S.playhead = start;
+    refreshAnim();
+    return 0;
   }
 
-  function sortScenes() {
-    var active = S.scenes[S.activeScene];
-    S.scenes.sort(function (a, b) { return a.time - b.time; });
-    S.activeScene = active ? S.scenes.indexOf(active) : -1;
-  }
-
-  // Where the playhead sits to show scene i fully (after its fade-in).
-  function viewTime(i) {
-    var sc = S.scenes[i];
-    var end = i + 1 < S.scenes.length ? S.scenes[i + 1].time - 1 : S.duration;
-    return Math.max(sc.time, Math.min(sc.time + sc.fade, end));
-  }
-
-  function syncActiveScene(force) {
-    var k = sceneIndexAt(S.playhead);
-    if (k === S.activeScene && !force) return;
-    S.activeScene = k;
-    renderSceneList();
-    renderSceneProps();
-  }
-
-  function setPlayhead(t) {
-    S.playhead = t;
-    syncActiveScene();
-    renderTimeline();
-    render();
-  }
-
-  function goToScene(i) {
-    S.playhead = viewTime(i);
-    syncActiveScene(true);
-    renderTimeline();
-    render();
-  }
-
-  // Scene that edits apply to: the one under the playhead (created if none exist).
-  function editSceneIndex() {
-    if (S.scenes.length === 0) {
-      S.scenes.push(newScene(0, {}));
-      S.playhead = 0;
-      syncActiveScene(true);
-      return 0;
+  function selectBlock(i) {
+    S.activeBlock = i;
+    var b = S.blocks[i];
+    if (b && !blockActiveAt(b, S.playhead)) {
+      S.playhead = b.start + (b.inType === "hold" ? 0 : Math.min(b.inDur, b.length / 2));
     }
-    var k = sceneIndexAt(S.playhead);
-    return k < 0 ? 0 : k;
+    refreshAnim();
   }
 
+  function deleteBlock(i) {
+    if (i < 0 || i >= S.blocks.length) return;
+    S.blocks.splice(i, 1);
+    S.activeBlock = -1;
+    refreshAnim();
+  }
+
+  function moveLayer(dir) {
+    var i = S.activeBlock, j = i + dir;
+    if (i < 0 || j < 0 || j >= S.blocks.length) return;
+    var tmp = S.blocks[i]; S.blocks[i] = S.blocks[j]; S.blocks[j] = tmp;
+    S.activeBlock = j;
+    refreshAnim();
+  }
+
+  function editBlockIndex() {
+    var i = targetBlockIndex();
+    if (i < 0) return addBlock(true);
+    if (i !== S.activeBlock || !blockActiveAt(S.blocks[i], S.playhead)) selectBlock(i);
+    return i;
+  }
+
+  // hex null = clear (LED shows through to lower rows)
   function setSelectionColor(hex) {
     var ids = selectedIds();
     if (!ids.length) return;
-    var sc = S.scenes[editSceneIndex()];
-    ids.forEach(function (id) { sc.colors[id] = hex; });
-    renderTimeline();
-    render();
-  }
-
-  function addScene() {
-    var last = S.scenes[S.scenes.length - 1];
-    var cur = S.scenes[sceneIndexAt(S.playhead)] || last;
-    var time = last ? last.time + 1000 : 0;
-    S.scenes.push(newScene(time, cur ? Object.assign({}, cur.colors) : {}));
-    if (time + 1000 > S.duration) {
-      S.duration = time + 1000;
-      durInput.value = S.duration;
-    }
-    goToScene(S.scenes.length - 1);
-  }
-
-  function deleteScene(i) {
-    if (i < 0 || i >= S.scenes.length) return;
-    S.scenes.splice(i, 1);
-    if (S.scenes.length) goToScene(Math.max(0, i - 1));
-    else { S.playhead = 0; syncActiveScene(true); renderTimeline(); render(); }
-  }
-
-  function renderSceneList() {
-    sceneListEl.innerHTML = "";
-    S.scenes.forEach(function (sc, i) {
-      var item = document.createElement("div");
-      item.className = "track-item" + (i === S.activeScene ? " active" : "");
-      var num = document.createElement("span");
-      num.className = "track-leds";
-      num.textContent = i + 1;
-      var name = document.createElement("span");
-      name.className = "track-name";
-      name.textContent = sc.name;
-      var time = document.createElement("span");
-      time.className = "track-leds";
-      time.textContent = formatTime(sc.time);
-      var del = document.createElement("button");
-      del.className = "track-del";
-      del.title = "Delete scene";
-      del.textContent = "×";
-      item.appendChild(num); item.appendChild(name); item.appendChild(time); item.appendChild(del);
-      item.addEventListener("click", function (ev) {
-        if (ev.target === del) deleteScene(i);
-        else goToScene(i);
-      });
-      sceneListEl.appendChild(item);
+    var b = S.blocks[editBlockIndex()];
+    ids.forEach(function (id) {
+      if (hex) b.colors[id] = hex;
+      else delete b.colors[id];
     });
+    refreshAnim();
   }
 
-  function renderSceneProps() {
-    var sc = S.scenes[S.activeScene];
-    scenePropsEl.classList.toggle("hidden", !sc);
-    if (!sc) return;
-    if (document.activeElement !== sceneNameInput) sceneNameInput.value = sc.name;
-    sceneFadeInput.value = sc.fade;
-    easingInput.value = sc.easing;
-    drawEasingPreview(sc.easing);
+  function renderBlockProps() {
+    var b = S.blocks[S.activeBlock];
+    blockPropsEl.classList.toggle("hidden", !b);
+    if (!b) return;
+    if (document.activeElement !== blockName) blockName.value = b.name;
+    blockStart.value = Math.round(b.start);
+    blockLength.value = Math.round(b.length);
+    blockInType.value = b.inType;
+    blockInDur.value = b.inDur;
+    blockInDur.disabled = b.inType === "hold";
+    blockOutType.value = b.outType;
+    blockOutDur.value = b.outDur;
+    blockOutDur.disabled = b.outType === "hold";
   }
 
-  document.getElementById("btn-new-scene").addEventListener("click", addScene);
-  document.getElementById("btn-add-scene").addEventListener("click", addScene);
-  document.getElementById("btn-del-scene").addEventListener("click", function () {
-    if (S.activeScene >= 0) deleteScene(S.activeScene);
-  });
+  function onBlock(fn) {
+    return function () {
+      var b = S.blocks[S.activeBlock];
+      if (!b) return;
+      fn(b);
+      refreshAnim();
+    };
+  }
+  blockName.addEventListener("input", onBlock(function (b) { b.name = blockName.value; }));
+  blockStart.addEventListener("change", onBlock(function (b) {
+    b.start = Math.max(0, parseInt(blockStart.value) || 0);
+    fitDuration(blockEnd(b));
+  }));
+  blockLength.addEventListener("change", onBlock(function (b) {
+    b.length = Math.max(MIN_LEN, parseInt(blockLength.value) || 1000);
+    fitDuration(blockEnd(b));
+  }));
+  blockInType.addEventListener("change", onBlock(function (b) { b.inType = blockInType.value; }));
+  blockInDur.addEventListener("change", onBlock(function (b) { b.inDur = Math.max(0, parseInt(blockInDur.value) || 0); }));
+  blockOutType.addEventListener("change", onBlock(function (b) { b.outType = blockOutType.value; }));
+  blockOutDur.addEventListener("change", onBlock(function (b) { b.outDur = Math.max(0, parseInt(blockOutDur.value) || 0); }));
 
-  sceneNameInput.addEventListener("input", function () {
-    var sc = S.scenes[S.activeScene];
-    if (!sc) return;
-    sc.name = sceneNameInput.value;
-    renderSceneList();
-    renderTimeline();
-  });
-  sceneFadeInput.addEventListener("change", function () {
-    var sc = S.scenes[S.activeScene];
-    if (!sc) return;
-    sc.fade = Math.max(0, parseInt(sceneFadeInput.value) || 0);
-    sceneFadeInput.value = sc.fade;
-    renderTimeline();
-    render();
-  });
-  easingInput.addEventListener("change", function () {
-    var sc = S.scenes[S.activeScene];
-    if (!sc) return;
-    sc.easing = easingInput.value;
-    drawEasingPreview(sc.easing);
-    renderTimeline();
-    render();
-  });
+  document.getElementById("btn-new-block").addEventListener("click", function () { addBlock(false); });
+  document.getElementById("btn-add-block").addEventListener("click", function () { addBlock(false); });
+  document.getElementById("btn-del-block").addEventListener("click", function () { deleteBlock(S.activeBlock); });
+  document.getElementById("btn-block-delete").addEventListener("click", function () { deleteBlock(S.activeBlock); });
+  document.getElementById("btn-layer-up").addEventListener("click", function () { moveLayer(-1); });
+  document.getElementById("btn-layer-down").addEventListener("click", function () { moveLayer(1); });
+
   durInput.addEventListener("change", function () {
     S.duration = Math.max(100, parseInt(durInput.value) || 2000);
     durInput.value = S.duration;
     renderTimeline();
   });
   loopInput.addEventListener("change", function () { S.loop = loopInput.checked; });
-
-  function drawEasingPreview(name) {
-    var c = easingPreview.getContext("2d");
-    var w = easingPreview.width, h = easingPreview.height;
-    c.clearRect(0, 0, w, h);
-    var fn = EASE[name] || EASE.easeInOut;
-    var pad = 10;
-    c.strokeStyle = "#3a3a3a"; c.lineWidth = 1;
-    c.beginPath();
-    c.moveTo(pad, h - pad); c.lineTo(w - pad, h - pad);
-    c.moveTo(pad, h - pad); c.lineTo(pad, pad);
-    c.stroke();
-    c.strokeStyle = "#2d9cdb"; c.lineWidth = 2;
-    c.beginPath();
-    for (var i = 0; i <= 100; i++) {
-      var t = i / 100, v = fn(t);
-      var px = pad + t * (w - 2 * pad);
-      var py = (h - pad) - v * (h - 2 * pad);
-      if (i === 0) c.moveTo(px, py); else c.lineTo(px, py);
-    }
-    c.stroke();
-  }
 
   // ══════════════════════════════════════
   //  Color popover
@@ -921,14 +888,16 @@
   function openPop(sx, sy) {
     var ids = selectedIds();
     if (!ids.length) { closePop(); return; }
-    var k = sceneIndexAt(S.playhead);
-    if (k >= 0) {
-      var hsv = hexToHsv(S.scenes[k].colors[ids[0]] || "#000000");
+    var k = targetBlockIndex();
+    var cur = k >= 0 ? S.blocks[k].colors[ids[0]] : null;
+    if (!cur && S.blocks.length) cur = getLedColor(ids[0]);
+    if (cur) {
+      var hsv = hexToHsv(cur);
       HSV.v = hsv.v;
       if (hsv.v > 0) { HSV.h = hsv.h; HSV.s = hsv.s; }
     }
     popTitle.textContent = (ids.length === 1 ? ledLabel(ids[0]) : ids.length + " LEDs") +
-      " · " + (k >= 0 ? S.scenes[k].name : "Scene 1");
+      " · " + (k >= 0 ? S.blocks[k].name : "new block");
     syncPopControls();
     pop.classList.remove("hidden");
     // Try right, left, below, above; take the spot that hides the fewest LEDs.
@@ -994,15 +963,19 @@
     HSV.v = 0;
     popApply();
   });
+  document.getElementById("cp-clear").addEventListener("click", function () { setSelectionColor(null); });
   document.getElementById("cp-close").addEventListener("click", closePop);
 
   // ══════════════════════════════════════
   //  Timeline
   // ══════════════════════════════════════
-  var TL = { headerH: 24, rowH: 48, labelW: 80, pxPerMs: 0.15 };
+  var TL = { headerH: 24, rowH: 30, labelW: 120, pxPerMs: 0.15, edge: 6 };
   function tlX(t) { return TL.labelW + t * TL.pxPerMs; }
   function tlTime(x) { return Math.max(0, Math.min(S.duration, (x - TL.labelW) / TL.pxPerMs)); }
-  function sceneEnd(i) { return i + 1 < S.scenes.length ? S.scenes[i + 1].time : S.duration; }
+  function tlPos(e) {
+    var rect = tlCanvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
 
   function ledsInChainOrder() {
     return Object.keys(S.leds).map(function (k) { return S.leds[k]; }).sort(function (a, b) {
@@ -1011,10 +984,29 @@
     });
   }
 
+  // Opacity ramp drawn like an AE opacity curve: shaded above, curve line on top.
+  function drawRamp(c, x, y, w, h, type, rising) {
+    var fn = EASE[type] || EASE.linear;
+    function curve() {
+      for (var s = 0; s <= 16; s++) {
+        var p = s / 16;
+        var px = rising ? x + p * w : x + w - p * w;
+        var py = y + h - fn(p) * h;
+        if (s === 0) c.moveTo(px, py); else c.lineTo(px, py);
+      }
+    }
+    c.beginPath(); curve();
+    c.lineTo(rising ? x : x + w, y);
+    c.closePath();
+    c.fillStyle = "rgba(0,0,0,.3)"; c.fill();
+    c.beginPath(); curve();
+    c.strokeStyle = "rgba(255,255,255,.45)"; c.lineWidth = 1; c.stroke();
+  }
+
   function renderTimeline() {
     var scroll = document.getElementById("timeline-scroll");
     var w = Math.max(200, scroll.clientWidth);
-    var h = Math.max(TL.headerH + TL.rowH + 8, scroll.clientHeight - 2);
+    var h = Math.max(TL.headerH + Math.max(1, S.blocks.length) * TL.rowH + 8, scroll.clientHeight - 2);
     TL.pxPerMs = Math.max(0.02, (w - TL.labelW - 30) / S.duration);
     tlCanvas.width = w; tlCanvas.height = h;
     var c = tlCtx;
@@ -1033,58 +1025,72 @@
       c.fillRect(x, TL.headerH - 6, 1, 6);
       c.fillText(formatTime(t), x + 3, TL.headerH - 8);
     }
-
-    // scene row
-    var top = TL.headerH, rowY = top + 4, rowH = TL.rowH - 8;
-    c.fillStyle = "#262626";
-    c.fillRect(0, top, w, TL.rowH);
-    c.fillStyle = "#8a8a8a";
-    c.font = "600 11px system-ui";
-    c.fillText("Scenes", 10, top + TL.rowH / 2 + 4);
-    c.fillStyle = "#1e1e1e";
-    c.fillRect(TL.labelW - 1, top, 1, TL.rowH);
+    // end-of-comp shade
+    c.fillStyle = "rgba(0,0,0,.25)";
+    c.fillRect(tlX(S.duration), TL.headerH, w, h);
 
     var chain = ledsInChainOrder();
-    S.scenes.forEach(function (sc, i) {
-      var x0 = tlX(sc.time), x1 = Math.max(x0 + 4, tlX(sceneEnd(i)) - 1);
-      var active = i === S.activeScene;
-      c.fillStyle = active ? "#3f5468" : "#363d45";
-      c.fillRect(x0, rowY, x1 - x0, rowH);
+    S.blocks.forEach(function (b, i) {
+      var y = TL.headerH + i * TL.rowH, active = i === S.activeBlock;
+      c.fillStyle = active ? "#2b3540" : (i % 2 ? "#242424" : "#272727");
+      c.fillRect(0, y, w, TL.rowH);
+
+      // layer label
       c.save();
-      c.beginPath(); c.rect(x0, rowY, x1 - x0, rowH); c.clip();
-      // fade-in ramp
-      var fw = Math.min(sc.fade * TL.pxPerMs, x1 - x0);
-      if (fw > 1) {
-        c.fillStyle = "rgba(0,0,0,.28)";
-        c.beginPath(); c.moveTo(x0, rowY); c.lineTo(x0 + fw, rowY); c.lineTo(x0, rowY + rowH); c.fill();
-        c.strokeStyle = "rgba(255,255,255,.3)"; c.lineWidth = 1;
-        c.beginPath(); c.moveTo(x0, rowY + rowH); c.lineTo(x0 + fw, rowY); c.stroke();
-      }
-      c.fillStyle = "#e0e0e0";
-      c.font = "600 11px system-ui";
-      c.fillText(sc.name, x0 + 6, rowY + 14);
-      // LED color strip in chain order
-      var max = Math.floor((x1 - x0 - 10) / 7);
-      for (var j = 0; j < chain.length && j < max; j++) {
-        var col = sc.colors[chain[j].id] || "#000000";
-        c.fillStyle = col;
-        c.fillRect(x0 + 6 + j * 7, rowY + rowH - 12, 6, 6);
-        if (col === "#000000") {
-          c.strokeStyle = "rgba(255,255,255,.18)"; c.lineWidth = 1;
-          c.strokeRect(x0 + 6.5 + j * 7, rowY + rowH - 11.5, 5, 5);
-        }
-      }
+      c.beginPath(); c.rect(0, y, TL.labelW - 8, TL.rowH); c.clip();
+      c.fillStyle = active ? "#e0e0e0" : "#9a9a9a";
+      c.font = (active ? "600 " : "") + "11px system-ui";
+      c.fillText((i + 1) + "  " + b.name, 10, y + TL.rowH / 2 + 4);
       c.restore();
-      c.strokeStyle = active ? "#2d9cdb" : "#4a525c";
+
+      // block bar
+      var x0 = tlX(b.start), x1 = Math.max(x0 + 4, tlX(blockEnd(b)));
+      var by = y + 4, bh = TL.rowH - 8;
+      c.fillStyle = active ? "#4a6a8a" : "#3d4a58";
+      c.fillRect(x0, by, x1 - x0, bh);
+      c.save();
+      c.beginPath(); c.rect(x0, by, x1 - x0, bh); c.clip();
+      if (b.inType !== "hold" && b.inDur > 0) {
+        drawRamp(c, x0, by, Math.min(b.inDur, b.length) * TL.pxPerMs, bh, b.inType, true);
+      }
+      if (b.outType !== "hold" && b.outDur > 0) {
+        var ow = Math.min(b.outDur, b.length) * TL.pxPerMs;
+        drawRamp(c, x1 - ow, by, ow, bh, b.outType, false);
+      }
+      c.fillStyle = "#eaeaea";
+      c.font = "600 10px system-ui";
+      c.fillText(b.name, x0 + 6, by + 15);
+      var sx = x0 + 12 + c.measureText(b.name).width;
+      chain.forEach(function (led) {
+        var col = b.colors[led.id];
+        if (!col) return;
+        c.fillStyle = col;
+        c.fillRect(sx, by + 8, 6, 6);
+        if (col === "#000000") {
+          c.strokeStyle = "rgba(255,255,255,.25)"; c.lineWidth = 1;
+          c.strokeRect(sx + 0.5, by + 8.5, 5, 5);
+        }
+        sx += 7;
+      });
+      c.restore();
+      c.strokeStyle = active ? "#2d9cdb" : "#56636f";
       c.lineWidth = 1;
-      c.strokeRect(x0 + 0.5, rowY + 0.5, x1 - x0 - 1, rowH - 1);
+      c.strokeRect(x0 + 0.5, by + 0.5, x1 - x0 - 1, bh - 1);
+      if (active) {
+        c.fillStyle = "#2d9cdb";
+        c.fillRect(x0, by, 3, bh);
+        c.fillRect(x1 - 3, by, 3, bh);
+      }
     });
 
-    if (!S.scenes.length) {
+    if (!S.blocks.length) {
       c.fillStyle = "#555";
       c.font = "11px system-ui";
-      c.fillText("No scenes yet — click a node to color it, or press + Scene", TL.labelW + 12, top + TL.rowH / 2 + 4);
+      c.fillText("No blocks yet — click a node to color it, or press + Block", TL.labelW + 12, TL.headerH + TL.rowH / 2 + 4);
     }
+
+    c.fillStyle = "#1a1a1a";
+    c.fillRect(TL.labelW - 1, TL.headerH, 1, h);
 
     // playhead
     var px = tlX(S.playhead);
@@ -1097,34 +1103,87 @@
 
   function formatTime(ms) { return (ms / 1000).toFixed(2) + "s"; }
 
-  tlCanvas.addEventListener("mousedown", function (e) {
-    var rect = tlCanvas.getBoundingClientRect();
-    var mx = e.clientX - rect.left, my = e.clientY - rect.top;
-    if (mx < TL.labelW) return;
-    var t = tlTime(mx);
-    var i = sceneIndexAt(t);
-    if (my >= TL.headerH && my <= TL.headerH + TL.rowH && i >= 0) {
-      S.dragScene = S.scenes[i];
-      S.dragGrab = t - S.dragScene.time;
-      goToScene(i);
-      S.dragging = true; S.dragMode = "sceneDrag";
-      return;
-    }
-    setPlayhead(t);
-    S.dragging = true; S.dragMode = "playhead";
-  });
-  window.addEventListener("mousemove", function (e) {
-    if (!S.dragging || (S.dragMode !== "playhead" && S.dragMode !== "sceneDrag")) return;
-    var rect = tlCanvas.getBoundingClientRect();
-    var t = tlTime(e.clientX - rect.left);
-    if (S.dragMode === "playhead") { setPlayhead(t); return; }
-    var sc = S.dragScene;
-    sc.time = Math.max(0, Math.min(S.duration - 10, Math.round((t - S.dragGrab) / 10) * 10));
-    sortScenes();
-    S.playhead = viewTime(S.scenes.indexOf(sc));
-    renderSceneList();
+  function setPlayhead(t) {
+    S.playhead = t;
     renderTimeline();
     render();
+  }
+
+  function tlHit(mx, my) {
+    if (my < TL.headerH || mx < TL.labelW) return null;
+    var i = Math.floor((my - TL.headerH) / TL.rowH);
+    var b = S.blocks[i];
+    if (!b) return null;
+    var x0 = tlX(b.start), x1 = tlX(blockEnd(b));
+    if (Math.abs(mx - x0) <= TL.edge) return { i: i, part: "start" };
+    if (Math.abs(mx - x1) <= TL.edge) return { i: i, part: "end" };
+    if (mx > x0 && mx < x1) return { i: i, part: "body" };
+    return null;
+  }
+
+  // Snap to 0, the playhead, the comp end and other blocks' edges within 8px; else 10ms grid.
+  function snapTime(t, self) {
+    var cands = [0, S.playhead, S.duration];
+    S.blocks.forEach(function (b) { if (b !== self) cands.push(b.start, blockEnd(b)); });
+    var best = null, bestD = 8 / TL.pxPerMs;
+    cands.forEach(function (cand) {
+      var d = Math.abs(cand - t);
+      if (d < bestD) { bestD = d; best = cand; }
+    });
+    return best === null ? { t: Math.round(t / 10) * 10, snapped: false } : { t: best, snapped: true };
+  }
+
+  tlCanvas.addEventListener("mousedown", function (e) {
+    var p = tlPos(e);
+    if (p.y >= TL.headerH && p.x < TL.labelW) {
+      var li = Math.floor((p.y - TL.headerH) / TL.rowH);
+      if (S.blocks[li]) selectBlock(li);
+      return;
+    }
+    var hit = tlHit(p.x, p.y);
+    if (hit) {
+      var b = S.blocks[hit.i];
+      selectBlock(hit.i);
+      S.tlDrag = { b: b, part: hit.part, grab: tlTime(p.x) - b.start, end: blockEnd(b) };
+      S.dragging = true; S.dragMode = "blockDrag";
+      if (hit.part === "body") tlCanvas.style.cursor = "grabbing";
+      return;
+    }
+    if (p.y >= TL.headerH && S.activeBlock >= 0) { S.activeBlock = -1; renderBlockProps(); }
+    setPlayhead(tlTime(p.x));
+    S.dragging = true; S.dragMode = "playhead";
+  });
+
+  window.addEventListener("mousemove", function (e) {
+    var p = tlPos(e);
+    if (S.dragging && S.dragMode === "playhead") { setPlayhead(tlTime(p.x)); return; }
+    if (S.dragging && S.dragMode === "blockDrag") {
+      // Unclamped on the right: blocks may go past the end; the timeline grows on release.
+      var d = S.tlDrag, b = d.b, t = Math.max(0, (p.x - TL.labelW) / TL.pxPerMs);
+      if (d.part === "body") {
+        var raw = t - d.grab;
+        var a = snapTime(raw, b), z = snapTime(raw + b.length, b);
+        b.start = Math.max(0, a.snapped ? a.t : z.snapped ? z.t - b.length : a.t);
+      } else if (d.part === "start") {
+        b.start = Math.max(0, Math.min(snapTime(t, b).t, d.end - MIN_LEN));
+        b.length = d.end - b.start;
+      } else {
+        b.length = Math.max(snapTime(t, b).t, b.start + MIN_LEN) - b.start;
+      }
+      refreshAnim();
+      return;
+    }
+    if (!S.dragging && e.target === tlCanvas) {
+      var h = tlHit(p.x, p.y);
+      tlCanvas.style.cursor = !h ? "default" : h.part === "body" ? "grab" : "ew-resize";
+    }
+  });
+  window.addEventListener("mouseup", function () {
+    if (!S.tlDrag) return;
+    fitDuration(blockEnd(S.tlDrag.b));
+    S.tlDrag = null;
+    tlCanvas.style.cursor = "default";
+    refreshAnim();
   });
 
   // ══════════════════════════════════════
@@ -1133,19 +1192,18 @@
   var playIcon = document.getElementById("play-icon");
   var pauseIcon = document.getElementById("pause-icon");
   document.getElementById("btn-play").addEventListener("click", function () {
-    if (S.scenes.length === 0) { alert("Add a scene first."); return; }
+    if (S.blocks.length === 0) { alert("Add a block first."); return; }
     S.playing = !S.playing;
     playIcon.classList.toggle("hidden", S.playing);
     pauseIcon.classList.toggle("hidden", !S.playing);
     if (S.playing) {
       if (S.playhead >= S.duration) S.playhead = 0;
-      S.loopCount = 0;
       S.startTime = performance.now() - S.playhead;
       requestAnimationFrame(tick);
     }
   });
   document.getElementById("btn-stop").addEventListener("click", function () {
-    S.playing = false; S.loopCount = 0;
+    S.playing = false;
     playIcon.classList.remove("hidden"); pauseIcon.classList.add("hidden");
     setPlayhead(0);
   });
@@ -1153,10 +1211,9 @@
     if (!S.playing) return;
     S.playhead = now - S.startTime;
     if (S.playhead >= S.duration) {
-      if (S.loop) { S.playhead %= S.duration; S.startTime = now - S.playhead; S.loopCount++; }
+      if (S.loop) { S.playhead %= S.duration; S.startTime = now - S.playhead; }
       else { S.playhead = S.duration; S.playing = false; playIcon.classList.remove("hidden"); pauseIcon.classList.add("hidden"); }
     }
-    syncActiveScene();
     render(); renderTimeline();
     if (S.playing) requestAnimationFrame(tick);
   }
@@ -1167,9 +1224,9 @@
   document.getElementById("btn-new").addEventListener("click", function () {
     if (!confirm("Start a new project?")) return;
     S.leds = {}; S.nextId = 0; S.selected = {}; S.zones = []; S.activeZone = -1;
-    S.scenes = []; S.activeScene = -1; S.nextScene = 1; S.playhead = 0; S.playing = false;
+    S.blocks = []; S.activeBlock = -1; S.nextBlock = 1; S.playhead = 0; S.playing = false;
     closePop();
-    countLeds(); updateSelCount(); render(); renderSceneList(); renderSceneProps(); renderTimeline();
+    countLeds(); updateSelCount(); refreshAnim();
   });
 
   document.getElementById("btn-export").addEventListener("click", function () {
@@ -1180,15 +1237,20 @@
     });
     ledList.sort(function (a, b) { return a.id - b.id; });
     var data = {
-      version: 3,
+      version: 4,
       layout: { nodeRadius: S.nodeR, leds: ledList },
       zones: S.zones.map(function (z) { return { name: z.name }; }),
       duration: S.duration,
       loop: S.loop,
-      scenes: S.scenes.map(function (sc) {
+      // First block is the top layer.
+      blocks: S.blocks.map(function (b) {
         var colors = {};
-        Object.keys(sc.colors).forEach(function (id) { if (S.leds[id]) colors[id] = sc.colors[id]; });
-        return { name: sc.name, time: sc.time, fade: sc.fade, easing: sc.easing, colors: colors };
+        Object.keys(b.colors).forEach(function (id) { if (S.leds[id]) colors[id] = b.colors[id]; });
+        return {
+          name: b.name, start: b.start, length: b.length,
+          inType: b.inType, inDur: b.inDur, outType: b.outType, outDur: b.outDur,
+          colors: colors
+        };
       })
     };
     var blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
@@ -1225,15 +1287,19 @@
     S.duration = data.duration || 2000;
     S.loop = data.loop !== false;
     durInput.value = S.duration; loopInput.checked = S.loop;
-    S.scenes = (data.scenes || []).map(function (sc) {
-      return { name: sc.name, time: sc.time || 0, fade: sc.fade || 0, easing: sc.easing || "easeInOut", colors: sc.colors || {} };
+    S.blocks = (data.blocks || []).map(function (b) {
+      return {
+        name: b.name, start: b.start || 0, length: Math.max(MIN_LEN, b.length || 1000),
+        inType: b.inType || "hold", inDur: b.inDur || 0,
+        outType: b.outType || "hold", outDur: b.outDur || 0,
+        colors: b.colors || {}
+      };
     });
-    S.scenes.sort(function (a, b) { return a.time - b.time; });
-    S.nextScene = S.scenes.length + 1;
-    S.activeScene = -1; S.selected = {}; S.playhead = 0; S.playing = false;
+    S.nextBlock = S.blocks.length + 1;
+    S.activeBlock = -1; S.selected = {}; S.playhead = 0; S.playing = false;
     fitView();
     countLeds();
-    setMode(S.scenes.length ? "animate" : "layout");
+    setMode(S.blocks.length ? "animate" : "layout");
   }
 
   function fitView() {
@@ -1471,9 +1537,7 @@
   document.getElementById("prop-map").classList.add("hidden");
   resizeCanvases();
   countLeds();
-  drawEasingPreview();
-  renderSceneList();
-  renderSceneProps();
+  renderBlockProps();
   updateZoom();
 
   new ResizeObserver(resizeCanvases).observe(container);
