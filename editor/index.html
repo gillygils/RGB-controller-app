@@ -42,6 +42,23 @@
         <div class="canvas-container" id="canvas-container">
           <canvas id="main-canvas"></canvas>
           <canvas id="overlay-canvas"></canvas>
+          <div id="color-pop" class="color-pop hidden">
+            <div class="cp-head">
+              <span id="cp-title"></span>
+              <button class="cp-close" id="cp-close" title="Close (Esc)">&times;</button>
+            </div>
+            <canvas id="cp-wheel" width="180" height="180"></canvas>
+            <div class="cp-row">
+              <span>Brightness</span>
+              <input type="range" id="cp-val" min="0" max="100" value="100">
+            </div>
+            <div class="cp-row">
+              <span class="cp-preview" id="cp-preview"></span>
+              <input type="text" id="cp-hex" maxlength="7" spellcheck="false">
+            </div>
+            <div class="cp-swatches" id="cp-swatches"></div>
+            <button class="tool-btn small full cp-off" id="cp-off">LED Off</button>
+          </div>
         </div>
         <div class="canvas-status">
           <span id="led-count">0 LEDs</span>
@@ -120,18 +137,18 @@
 
         <div id="prop-animate" class="hidden">
           <h3>Animate Mode</h3>
-          <p class="prop-hint">Select LEDs, then create tracks and keyframes.</p>
+          <p class="prop-hint">Each scene is a look for your LEDs. Click a node (or drag-select several) to set colors in the scene under the playhead. Scenes play in order and fade into each other.</p>
 
           <div class="prop-section">
-            <h4>Color</h4>
-            <div class="color-row">
-              <input type="color" id="prop-color" value="#ff0000">
-              <span class="color-hex" id="prop-color-hex">#FF0000</span>
-            </div>
+            <h4>Scenes</h4>
+            <button class="tool-btn small full" id="btn-new-scene">+ New Scene</button>
+            <div id="scene-list" class="track-list"></div>
           </div>
 
-          <div class="prop-section">
-            <h4>Easing</h4>
+          <div class="prop-section" id="scene-props">
+            <h4>Scene</h4>
+            <label>Name <input type="text" id="scene-name"></label>
+            <label>Fade in <input type="number" id="scene-fade" min="0" max="60000" step="50">ms</label>
             <select id="prop-easing">
               <option value="linear">Linear</option>
               <option value="easeIn">Ease In</option>
@@ -141,12 +158,6 @@
               <option value="cubicOut">Cubic Out</option>
             </select>
             <canvas id="easing-preview" width="160" height="80"></canvas>
-          </div>
-
-          <div class="prop-section">
-            <h4>Tracks</h4>
-            <button class="tool-btn small full" id="btn-new-track">+ New Track from Selection</button>
-            <div id="track-list" class="track-list"></div>
           </div>
 
           <div class="prop-section">
@@ -169,8 +180,8 @@
         </button>
         <span class="time-display" id="time-display">0.00s / 2.00s</span>
         <span class="tl-spacer"></span>
-        <button class="tool-btn small" id="btn-add-kf">+ Keyframe</button>
-        <button class="tool-btn small danger" id="btn-del-kf">Delete Keyframe</button>
+        <button class="tool-btn small" id="btn-add-scene">+ Scene</button>
+        <button class="tool-btn small danger" id="btn-del-scene">Delete Scene</button>
       </div>
       <div class="timeline-scroll" id="timeline-scroll">
         <canvas id="timeline-canvas"></canvas>

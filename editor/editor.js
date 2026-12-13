@@ -32,25 +32,22 @@
     serialConnected: false,
     serialLedCount: 0,
     // animation
-    tracks: [],
-    activeTrack: -1,
-    activeKF: -1,
+    scenes: [],        // {name, time, fade, easing, colors: {ledId: "#rrggbb"}}; missing = off
+    activeScene: -1,
+    nextScene: 1,
     duration: 2000,
     loop: true,
+    loopCount: 0,
     playing: false,
     playhead: 0,
     startTime: 0,
-    color: "#ff0000",
-    easing: "easeInOut",
     // drag
     dragging: false,
-    dragMode: null,    // "move", "boxSelect", "pan", "playhead", "kfDrag"
+    dragMode: null,    // "move", "boxSelect", "pan", "playhead", "sceneDrag"
     dragStart: null,
     dragOffset: {},    // id -> {dx, dy} offsets for multi-drag
     boxStart: null,
     boxEnd: null,
-    // colors
-    trackColors: ["#2d9cdb","#e8912d","#59b84c","#d4453a","#9b59b6","#e6c833","#e06090","#3dc8a0"],
     zoneColors: ["#d4453a","#59b84c","#e8912d","#2d9cdb","#9b59b6","#e6c833","#e06090","#3dc8a0"]
   };
 
@@ -68,12 +65,9 @@
   var selCountEl = document.getElementById("selection-count");
   var zoomEl     = document.getElementById("zoom-level");
   var timeEl     = document.getElementById("time-display");
-  var colorInput = document.getElementById("prop-color");
-  var colorHexEl = document.getElementById("prop-color-hex");
   var easingInput = document.getElementById("prop-easing");
   var durInput   = document.getElementById("anim-duration");
   var loopInput  = document.getElementById("anim-loop");
-  var trackListEl = document.getElementById("track-list");
   var easingPreview = document.getElementById("easing-preview");
 
   // ══════════════════════════════════════
@@ -183,27 +177,27 @@
     return "#484848";
   }
 
+  // Index of the scene playing at time t: the last one starting at or before t.
+  function sceneIndexAt(t) {
+    var idx = -1;
+    for (var i = 0; i < S.scenes.length; i++) if (S.scenes[i].time <= t + 0.5) idx = i;
+    return idx;
+  }
+
+  function sceneColor(sc, id) { return sc.colors[id] || "#000000"; }
+
   function getLedColor(id) {
+    var n = S.scenes.length;
+    if (n === 0) return "#383838";
     var t = S.playhead;
-    var color = "#383838";
-    for (var i = 0; i < S.tracks.length; i++) {
-      var tr = S.tracks[i];
-      if (tr.ledIds.indexOf(id) < 0) continue;
-      if (tr.keyframes.length === 0) continue;
-      var kfs = tr.keyframes;
-      if (t <= kfs[0].time) { color = kfs[0].color; continue; }
-      if (t >= kfs[kfs.length - 1].time) { color = kfs[kfs.length - 1].color; continue; }
-      for (var j = 0; j < kfs.length - 1; j++) {
-        if (t >= kfs[j].time && t <= kfs[j + 1].time) {
-          var span = kfs[j + 1].time - kfs[j].time;
-          var local = span > 0 ? (t - kfs[j].time) / span : 0;
-          var eased = (EASE[kfs[j].easing] || EASE.linear)(local);
-          color = lerpColor(kfs[j].color, kfs[j + 1].color, eased);
-          break;
-        }
-      }
-    }
-    return color;
+    var k = sceneIndexAt(t);
+    if (k < 0) return S.loop ? sceneColor(S.scenes[n - 1], id) : "#000000";
+    var sc = S.scenes[k], prev = null;
+    if (k > 0) prev = S.scenes[k - 1];
+    else if (S.loop && S.playing && S.loopCount > 0) prev = S.scenes[n - 1];
+    if (!prev || sc.fade <= 0) return sceneColor(sc, id);
+    var local = Math.min(1, (t - sc.time) / sc.fade);
+    return lerpColor(sceneColor(prev, id), sceneColor(sc, id), (EASE[sc.easing] || EASE.linear)(local));
   }
 
   // ══════════════════════════════════════
@@ -274,7 +268,7 @@
       }
 
       // glow
-      if (S.mode === "animate" && c !== "#383838") {
+      if (S.mode === "animate" && c !== "#383838" && c !== "#000000") {
         mainCtx.shadowColor = c;
         mainCtx.shadowBlur = 12 * S.zoom;
       }
@@ -286,7 +280,7 @@
       mainCtx.shadowBlur = 0;
 
       // border
-      mainCtx.strokeStyle = S.selected[led.id] ? "#2d9cdb" : "rgba(255,255,255,.1)";
+      mainCtx.strokeStyle = S.selected[led.id] ? "#2d9cdb" : (c === "#000000" ? "rgba(255,255,255,.22)" : "rgba(255,255,255,.1)");
       mainCtx.lineWidth = S.selected[led.id] ? 2 : 1;
       mainCtx.stroke();
 
@@ -351,6 +345,7 @@
       S.dragMode = "pan";
       S.dragStart = canvasXY(e);
       mainCanvas.style.cursor = "grabbing";
+      closePop();
       return;
     }
     if (e.button !== 0) return;
@@ -475,10 +470,12 @@
           S.selected[hit.id] = true;
         }
         updateSelCount();
-        syncTrackToSelection();
         render();
+        var hp = worldToScreen(hit.x, hit.y);
+        openPop(hp.x, hp.y);
         return;
       }
+      closePop();
       if (!e.shiftKey) S.selected = {};
       S.dragging = true;
       S.dragMode = "boxSelect";
@@ -533,7 +530,15 @@
         }
       }
       updateSelCount();
-      if (S.mode === "animate") syncTrackToSelection();
+      if (S.mode === "animate") {
+        var maxX = -Infinity, sumY = 0, n = 0;
+        Object.keys(S.selected).forEach(function (id) {
+          var p = worldToScreen(S.leds[id].x, S.leds[id].y);
+          if (p.x > maxX) maxX = p.x;
+          sumY += p.y; n++;
+        });
+        if (n) openPop(maxX, sumY / n);
+      }
     }
     if (S.dragMode === "move" && !S.moved && S.clickedId != null) {
       S.selected = {};
@@ -555,6 +560,7 @@
   // zoom
   mainCanvas.addEventListener("wheel", function (e) {
     e.preventDefault();
+    closePop();
     var sc = canvasXY(e);
     var wb = screenToWorld(sc.x, sc.y);
     var factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
@@ -590,40 +596,37 @@
   document.getElementById("btn-delete-sel").addEventListener("click", function () {
     var sids = Object.keys(S.selected);
     sids.forEach(function (id) {
-      // remove from tracks
-      S.tracks.forEach(function (tr) {
-        var idx = tr.ledIds.indexOf(parseInt(id));
-        if (idx >= 0) tr.ledIds.splice(idx, 1);
-      });
+      S.scenes.forEach(function (sc) { delete sc.colors[id]; });
       delete S.leds[id];
     });
     S.selected = {};
     countLeds();
     updateSelCount();
     render();
-    renderTrackList();
   });
 
   // ══════════════════════════════════════
   //  Mode switching
   // ══════════════════════════════════════
   var modeBtns = document.querySelectorAll(".mode-btn");
+  function setMode(mode) {
+    S.mode = mode;
+    modeBtns.forEach(function (b) { b.classList.toggle("active", b.dataset.mode === mode); });
+    document.getElementById("layout-tools").classList.toggle("hidden", mode !== "layout");
+    document.getElementById("prop-layout").classList.toggle("hidden", mode !== "layout");
+    document.getElementById("prop-animate").classList.toggle("hidden", mode !== "animate");
+    document.getElementById("prop-map").classList.toggle("hidden", mode !== "map");
+    document.getElementById("timeline-area").classList.toggle("hidden", mode !== "animate");
+    S.selected = {};
+    S.lineStart = null;
+    closePop();
+    if (mode === "map") renderZoneList();
+    if (mode === "animate") { syncActiveScene(true); renderTimeline(); }
+    updateSelCount();
+    render();
+  }
   modeBtns.forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      S.mode = btn.dataset.mode;
-      modeBtns.forEach(function (b) { b.classList.toggle("active", b === btn); });
-      document.getElementById("layout-tools").classList.toggle("hidden", S.mode !== "layout");
-      document.getElementById("prop-layout").classList.toggle("hidden", S.mode !== "layout");
-      document.getElementById("prop-animate").classList.toggle("hidden", S.mode !== "animate");
-      document.getElementById("prop-map").classList.toggle("hidden", S.mode !== "map");
-      document.getElementById("timeline-area").classList.toggle("hidden", S.mode !== "animate");
-      S.selected = {};
-      S.lineStart = null;
-      if (S.mode === "map") renderZoneList();
-      updateSelCount();
-      if (S.mode === "animate") syncTrackToSelection();
-      render();
-    });
+    btn.addEventListener("click", function () { setMode(btn.dataset.mode); });
   });
 
   // ══════════════════════════════════════
@@ -643,52 +646,183 @@
   });
 
   // ══════════════════════════════════════
-  //  Properties — Color, Easing, Duration
+  //  Scenes
   // ══════════════════════════════════════
-  colorInput.addEventListener("input", function () {
-    S.color = colorInput.value;
-    colorHexEl.textContent = S.color.toUpperCase();
-    if (S.mode !== "animate") return;
+  var sceneListEl   = document.getElementById("scene-list");
+  var scenePropsEl  = document.getElementById("scene-props");
+  var sceneNameInput = document.getElementById("scene-name");
+  var sceneFadeInput = document.getElementById("scene-fade");
+
+  function selectedIds() { return Object.keys(S.selected).map(Number); }
+
+  function ledLabel(id) {
+    var l = S.leds[id];
+    return l && l.address >= 0 ? "LED " + l.address : "Node " + id;
+  }
+
+  function newScene(time, colors) {
+    return {
+      name: "Scene " + (S.nextScene++),
+      time: time,
+      fade: S.scenes.length ? 300 : 0,
+      easing: "easeInOut",
+      colors: colors
+    };
+  }
+
+  function sortScenes() {
+    var active = S.scenes[S.activeScene];
+    S.scenes.sort(function (a, b) { return a.time - b.time; });
+    S.activeScene = active ? S.scenes.indexOf(active) : -1;
+  }
+
+  // Where the playhead sits to show scene i fully (after its fade-in).
+  function viewTime(i) {
+    var sc = S.scenes[i];
+    var end = i + 1 < S.scenes.length ? S.scenes[i + 1].time - 1 : S.duration;
+    return Math.max(sc.time, Math.min(sc.time + sc.fade, end));
+  }
+
+  function syncActiveScene(force) {
+    var k = sceneIndexAt(S.playhead);
+    if (k === S.activeScene && !force) return;
+    S.activeScene = k;
+    renderSceneList();
+    renderSceneProps();
+  }
+
+  function setPlayhead(t) {
+    S.playhead = t;
+    syncActiveScene();
+    renderTimeline();
+    render();
+  }
+
+  function goToScene(i) {
+    S.playhead = viewTime(i);
+    syncActiveScene(true);
+    renderTimeline();
+    render();
+  }
+
+  // Scene that edits apply to: the one under the playhead (created if none exist).
+  function editSceneIndex() {
+    if (S.scenes.length === 0) {
+      S.scenes.push(newScene(0, {}));
+      S.playhead = 0;
+      syncActiveScene(true);
+      return 0;
+    }
+    var k = sceneIndexAt(S.playhead);
+    return k < 0 ? 0 : k;
+  }
+
+  function setSelectionColor(hex) {
     var ids = selectedIds();
     if (!ids.length) return;
-    if (S.activeTrack < 0 || !sameSet(S.tracks[S.activeTrack].ledIds, ids)) findTrackForSelection();
-    if (S.activeTrack < 0) {
-      S.tracks.push({ name: "Track " + (S.tracks.length + 1), ledIds: ids, keyframes: [] });
-      S.activeTrack = S.tracks.length - 1;
+    var sc = S.scenes[editSceneIndex()];
+    ids.forEach(function (id) { sc.colors[id] = hex; });
+    renderTimeline();
+    render();
+  }
+
+  function addScene() {
+    var last = S.scenes[S.scenes.length - 1];
+    var cur = S.scenes[sceneIndexAt(S.playhead)] || last;
+    var time = last ? last.time + 1000 : 0;
+    S.scenes.push(newScene(time, cur ? Object.assign({}, cur.colors) : {}));
+    if (time + 1000 > S.duration) {
+      S.duration = time + 1000;
+      durInput.value = S.duration;
     }
-    var tr = S.tracks[S.activeTrack];
-    S.activeKF = kfAtPlayhead(tr);
-    if (S.activeKF < 0) {
-      var kf = { time: Math.round(S.playhead), color: S.color, easing: S.easing };
-      tr.keyframes.push(kf);
-      tr.keyframes.sort(function (a, b) { return a.time - b.time; });
-      S.activeKF = tr.keyframes.indexOf(kf);
-    }
-    tr.keyframes[S.activeKF].color = S.color;
-    renderTrackList();
+    goToScene(S.scenes.length - 1);
+  }
+
+  function deleteScene(i) {
+    if (i < 0 || i >= S.scenes.length) return;
+    S.scenes.splice(i, 1);
+    if (S.scenes.length) goToScene(Math.max(0, i - 1));
+    else { S.playhead = 0; syncActiveScene(true); renderTimeline(); render(); }
+  }
+
+  function renderSceneList() {
+    sceneListEl.innerHTML = "";
+    S.scenes.forEach(function (sc, i) {
+      var item = document.createElement("div");
+      item.className = "track-item" + (i === S.activeScene ? " active" : "");
+      var num = document.createElement("span");
+      num.className = "track-leds";
+      num.textContent = i + 1;
+      var name = document.createElement("span");
+      name.className = "track-name";
+      name.textContent = sc.name;
+      var time = document.createElement("span");
+      time.className = "track-leds";
+      time.textContent = formatTime(sc.time);
+      var del = document.createElement("button");
+      del.className = "track-del";
+      del.title = "Delete scene";
+      del.textContent = "×";
+      item.appendChild(num); item.appendChild(name); item.appendChild(time); item.appendChild(del);
+      item.addEventListener("click", function (ev) {
+        if (ev.target === del) deleteScene(i);
+        else goToScene(i);
+      });
+      sceneListEl.appendChild(item);
+    });
+  }
+
+  function renderSceneProps() {
+    var sc = S.scenes[S.activeScene];
+    scenePropsEl.classList.toggle("hidden", !sc);
+    if (!sc) return;
+    if (document.activeElement !== sceneNameInput) sceneNameInput.value = sc.name;
+    sceneFadeInput.value = sc.fade;
+    easingInput.value = sc.easing;
+    drawEasingPreview(sc.easing);
+  }
+
+  document.getElementById("btn-new-scene").addEventListener("click", addScene);
+  document.getElementById("btn-add-scene").addEventListener("click", addScene);
+  document.getElementById("btn-del-scene").addEventListener("click", function () {
+    if (S.activeScene >= 0) deleteScene(S.activeScene);
+  });
+
+  sceneNameInput.addEventListener("input", function () {
+    var sc = S.scenes[S.activeScene];
+    if (!sc) return;
+    sc.name = sceneNameInput.value;
+    renderSceneList();
+    renderTimeline();
+  });
+  sceneFadeInput.addEventListener("change", function () {
+    var sc = S.scenes[S.activeScene];
+    if (!sc) return;
+    sc.fade = Math.max(0, parseInt(sceneFadeInput.value) || 0);
+    sceneFadeInput.value = sc.fade;
     renderTimeline();
     render();
   });
   easingInput.addEventListener("change", function () {
-    S.easing = easingInput.value;
-    drawEasingPreview();
-    if (S.activeTrack >= 0 && S.activeKF >= 0) {
-      S.tracks[S.activeTrack].keyframes[S.activeKF].easing = S.easing;
-      renderTimeline();
-    }
+    var sc = S.scenes[S.activeScene];
+    if (!sc) return;
+    sc.easing = easingInput.value;
+    drawEasingPreview(sc.easing);
+    renderTimeline();
+    render();
   });
   durInput.addEventListener("change", function () {
     S.duration = Math.max(100, parseInt(durInput.value) || 2000);
-    timeEl.textContent = formatTime(S.playhead) + " / " + formatTime(S.duration);
+    durInput.value = S.duration;
     renderTimeline();
   });
   loopInput.addEventListener("change", function () { S.loop = loopInput.checked; });
 
-  function drawEasingPreview() {
+  function drawEasingPreview(name) {
     var c = easingPreview.getContext("2d");
     var w = easingPreview.width, h = easingPreview.height;
     c.clearRect(0, 0, w, h);
-    var fn = EASE[S.easing] || EASE.linear;
+    var fn = EASE[name] || EASE.easeInOut;
     var pad = 10;
     c.strokeStyle = "#3a3a3a"; c.lineWidth = 1;
     c.beginPath();
@@ -707,234 +841,290 @@
   }
 
   // ══════════════════════════════════════
-  //  Tracks
+  //  Color popover
   // ══════════════════════════════════════
-  function selectedIds() { return Object.keys(S.selected).map(Number); }
-  function sameSet(a, b) {
-    if (a.length !== b.length) return false;
-    for (var i = 0; i < a.length; i++) if (b.indexOf(a[i]) < 0) return false;
-    return true;
+  var pop        = document.getElementById("color-pop");
+  var popWheel   = document.getElementById("cp-wheel");
+  var popVal     = document.getElementById("cp-val");
+  var popHex     = document.getElementById("cp-hex");
+  var popPreview = document.getElementById("cp-preview");
+  var popTitle   = document.getElementById("cp-title");
+  var PRESETS = ["#ffffff", "#ff0000", "#ff6a00", "#ffd000", "#00ff00", "#00ffd5", "#0080ff", "#0000ff", "#8000ff", "#ff00aa"];
+  var HSV = { h: 0, s: 1, v: 1 };
+
+  function hsvToRgb(h, s, v) {
+    var c = v * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = v - c, r, g, b;
+    if (h < 60) { r = c; g = x; b = 0; }
+    else if (h < 120) { r = x; g = c; b = 0; }
+    else if (h < 180) { r = 0; g = c; b = x; }
+    else if (h < 240) { r = 0; g = x; b = c; }
+    else if (h < 300) { r = x; g = 0; b = c; }
+    else { r = c; g = 0; b = x; }
+    return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
   }
-  function kfAtPlayhead(tr) {
-    for (var i = 0; i < tr.keyframes.length; i++) {
-      if (Math.abs(tr.keyframes[i].time - S.playhead) < 20) return i;
+  function hexToHsv(hex) {
+    var rgb = hexToRgb(hex), r = rgb[0] / 255, g = rgb[1] / 255, b = rgb[2] / 255;
+    var max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, h = 0;
+    if (d) {
+      if (max === r) h = 60 * (((g - b) / d) % 6);
+      else if (max === g) h = 60 * ((b - r) / d + 2);
+      else h = 60 * ((r - g) / d + 4);
     }
-    return -1;
+    return { h: (h + 360) % 360, s: max ? d / max : 0, v: max };
   }
-  // Later tracks win when rendering, so search from the end.
-  function findTrackForSelection() {
-    var ids = selectedIds();
-    S.activeTrack = -1; S.activeKF = -1;
-    if (!ids.length) return;
-    for (var i = S.tracks.length - 1; i >= 0; i--) {
-      if (sameSet(S.tracks[i].ledIds, ids)) {
-        S.activeTrack = i;
-        S.activeKF = kfAtPlayhead(S.tracks[i]);
-        return;
+  function hsvHex() {
+    var c = hsvToRgb(HSV.h, HSV.s, HSV.v);
+    return rgbToHex(c[0], c[1], c[2]);
+  }
+
+  var wheelImg = null;
+  function drawWheel() {
+    var c = popWheel.getContext("2d"), size = popWheel.width, r = size / 2;
+    if (!wheelImg) {
+      wheelImg = c.createImageData(size, size);
+      for (var y = 0; y < size; y++) {
+        for (var x = 0; x < size; x++) {
+          var dx = x - r + 0.5, dy = y - r + 0.5, d = Math.sqrt(dx * dx + dy * dy);
+          if (d > r) continue;
+          var rgb = hsvToRgb((Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360, d / r, 1);
+          var o = (y * size + x) * 4;
+          wheelImg.data[o] = rgb[0]; wheelImg.data[o + 1] = rgb[1]; wheelImg.data[o + 2] = rgb[2];
+          wheelImg.data[o + 3] = Math.min(1, r - d) * 255;
+        }
       }
     }
+    c.clearRect(0, 0, size, size);
+    c.putImageData(wheelImg, 0, 0);
+    c.fillStyle = "rgba(0,0,0," + (1 - HSV.v) + ")";
+    c.beginPath(); c.arc(r, r, r, 0, Math.PI * 2); c.fill();
+    var a = HSV.h * Math.PI / 180, mx = r + Math.cos(a) * HSV.s * r, my = r + Math.sin(a) * HSV.s * r;
+    c.lineWidth = 1; c.strokeStyle = "#000";
+    c.beginPath(); c.arc(mx, my, 7.5, 0, Math.PI * 2); c.stroke();
+    c.lineWidth = 2; c.strokeStyle = "#fff";
+    c.beginPath(); c.arc(mx, my, 6, 0, Math.PI * 2); c.stroke();
   }
-  function loadKF(kf) {
-    S.color = kf.color; colorInput.value = kf.color; colorHexEl.textContent = kf.color.toUpperCase();
-    S.easing = kf.easing; easingInput.value = kf.easing; drawEasingPreview();
-  }
-  function syncTrackToSelection() {
-    findTrackForSelection();
-    if (S.activeKF >= 0) loadKF(S.tracks[S.activeTrack].keyframes[S.activeKF]);
-    renderTrackList();
-    renderTimeline();
-  }
-  document.getElementById("btn-new-track").addEventListener("click", function () {
-    var ids = Object.keys(S.selected).map(Number);
-    if (ids.length === 0) { alert("Select LEDs first."); return; }
-    var name = prompt("Track name:", "Track " + (S.tracks.length + 1));
-    if (!name) return;
-    S.tracks.push({
-      name: name, ledIds: ids,
-      keyframes: [
-        { time: 0, color: S.color, easing: S.easing },
-        { time: S.duration, color: S.color, easing: S.easing }
-      ]
-    });
-    S.activeTrack = S.tracks.length - 1;
-    S.activeKF = 0;
-    renderTrackList();
-    renderTimeline();
-    render();
-  });
 
-  function renderTrackList() {
-    trackListEl.innerHTML = "";
-    S.tracks.forEach(function (tr, i) {
-      var item = document.createElement("div");
-      item.className = "track-item" + (i === S.activeTrack ? " active" : "");
-      var tc = S.trackColors[i % S.trackColors.length];
-      item.innerHTML =
-        '<span class="track-color" style="background:' + tc + '"></span>' +
-        '<span class="track-name">' + tr.name + '</span>' +
-        '<span class="track-leds">' + tr.ledIds.length + '</span>' +
-        '<button class="track-del" title="Delete">&times;</button>';
-      item.addEventListener("click", function (ev) {
-        if (ev.target.classList.contains("track-del")) {
-          S.tracks.splice(i, 1);
-          if (S.activeTrack >= S.tracks.length) S.activeTrack = S.tracks.length - 1;
-          S.activeKF = -1;
-          renderTrackList(); renderTimeline(); render();
-          return;
-        }
-        S.activeTrack = i; S.activeKF = -1;
-        S.selected = {};
-        tr.ledIds.forEach(function (id) { S.selected[id] = true; });
-        updateSelCount();
-        renderTrackList(); renderTimeline(); render();
-      });
-      trackListEl.appendChild(item);
-    });
+  function syncPopControls() {
+    var hex = hsvHex();
+    popVal.value = Math.round(HSV.v * 100);
+    popHex.value = hex.toUpperCase();
+    popPreview.style.background = hex;
+    popPreview.textContent = HSV.v === 0 ? "OFF" : "";
+    drawWheel();
   }
+
+  function popApply() {
+    syncPopControls();
+    setSelectionColor(hsvHex());
+  }
+
+  function openPop(sx, sy) {
+    var ids = selectedIds();
+    if (!ids.length) { closePop(); return; }
+    var k = sceneIndexAt(S.playhead);
+    if (k >= 0) {
+      var hsv = hexToHsv(S.scenes[k].colors[ids[0]] || "#000000");
+      HSV.v = hsv.v;
+      if (hsv.v > 0) { HSV.h = hsv.h; HSV.s = hsv.s; }
+    }
+    popTitle.textContent = (ids.length === 1 ? ledLabel(ids[0]) : ids.length + " LEDs") +
+      " · " + (k >= 0 ? S.scenes[k].name : "Scene 1");
+    syncPopControls();
+    pop.classList.remove("hidden");
+    // Try right, left, below, above; take the spot that hides the fewest LEDs.
+    var pw = pop.offsetWidth, ph = pop.offsetHeight;
+    var cw = container.clientWidth, ch = container.clientHeight;
+    var pad = S.nodeR * S.zoom + 4;
+    var pts = Object.keys(S.leds).map(function (id) { return worldToScreen(S.leds[id].x, S.leds[id].y); });
+    var cands = [[sx + 24, sy - ph / 2], [sx - 24 - pw, sy - ph / 2], [sx - pw / 2, sy + 24], [sx - pw / 2, sy - 24 - ph]];
+    var best = null, bestScore = Infinity;
+    cands.forEach(function (p, i) {
+      var x = Math.max(8, Math.min(p[0], cw - pw - 8));
+      var y = Math.max(8, Math.min(p[1], ch - ph - 8));
+      var covered = 0;
+      pts.forEach(function (q) {
+        if (q.x > x - pad && q.x < x + pw + pad && q.y > y - pad && q.y < y + ph + pad) covered++;
+      });
+      var score = covered * 10 + i;
+      if (score < bestScore) { bestScore = score; best = [x, y]; }
+    });
+    pop.style.left = best[0] + "px";
+    pop.style.top = best[1] + "px";
+  }
+
+  function closePop() { pop.classList.add("hidden"); }
+
+  var wheelDragging = false;
+  function wheelPick(e) {
+    var rect = popWheel.getBoundingClientRect(), r = rect.width / 2;
+    var dx = e.clientX - rect.left - r, dy = e.clientY - rect.top - r;
+    HSV.h = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+    HSV.s = Math.min(1, Math.sqrt(dx * dx + dy * dy) / r);
+    if (HSV.v === 0) HSV.v = 1;
+    popApply();
+  }
+  popWheel.addEventListener("mousedown", function (e) {
+    e.preventDefault();
+    wheelDragging = true;
+    wheelPick(e);
+  });
+  window.addEventListener("mousemove", function (e) { if (wheelDragging) wheelPick(e); });
+  window.addEventListener("mouseup", function () { wheelDragging = false; });
+
+  popVal.addEventListener("input", function () {
+    HSV.v = parseInt(popVal.value) / 100;
+    popApply();
+  });
+  popHex.addEventListener("change", function () {
+    var m = popHex.value.trim().match(/^#?([0-9a-f]{6})$/i);
+    if (!m) { syncPopControls(); return; }
+    HSV = hexToHsv("#" + m[1].toLowerCase());
+    popApply();
+  });
+  var swatchWrap = document.getElementById("cp-swatches");
+  PRESETS.forEach(function (hex) {
+    var b = document.createElement("button");
+    b.className = "cp-swatch";
+    b.style.background = hex;
+    b.title = hex.toUpperCase();
+    b.addEventListener("click", function () { HSV = hexToHsv(hex); popApply(); });
+    swatchWrap.appendChild(b);
+  });
+  document.getElementById("cp-off").addEventListener("click", function () {
+    HSV.v = 0;
+    popApply();
+  });
+  document.getElementById("cp-close").addEventListener("click", closePop);
 
   // ══════════════════════════════════════
   //  Timeline
   // ══════════════════════════════════════
-  var TL = { trackH: 28, headerH: 24, labelW: 100, pxPerMs: 0.15, kfR: 6 };
-  function tlWidth() { return TL.labelW + S.duration * TL.pxPerMs + 40; }
-  function tlHeight() { return TL.headerH + S.tracks.length * TL.trackH + 20; }
+  var TL = { headerH: 24, rowH: 48, labelW: 80, pxPerMs: 0.15 };
+  function tlX(t) { return TL.labelW + t * TL.pxPerMs; }
+  function tlTime(x) { return Math.max(0, Math.min(S.duration, (x - TL.labelW) / TL.pxPerMs)); }
+  function sceneEnd(i) { return i + 1 < S.scenes.length ? S.scenes[i + 1].time : S.duration; }
+
+  function ledsInChainOrder() {
+    return Object.keys(S.leds).map(function (k) { return S.leds[k]; }).sort(function (a, b) {
+      if ((a.address >= 0) !== (b.address >= 0)) return a.address >= 0 ? -1 : 1;
+      return a.address !== b.address ? a.address - b.address : a.id - b.id;
+    });
+  }
 
   function renderTimeline() {
-    var w = Math.max(tlWidth(), document.getElementById("timeline-scroll").clientWidth);
-    var h = Math.max(tlHeight(), document.getElementById("timeline-scroll").clientHeight - 2);
+    var scroll = document.getElementById("timeline-scroll");
+    var w = Math.max(200, scroll.clientWidth);
+    var h = Math.max(TL.headerH + TL.rowH + 8, scroll.clientHeight - 2);
+    TL.pxPerMs = Math.max(0.02, (w - TL.labelW - 30) / S.duration);
     tlCanvas.width = w; tlCanvas.height = h;
-    tlCtx.clearRect(0, 0, w, h);
+    var c = tlCtx;
+    c.clearRect(0, 0, w, h);
 
-    tlCtx.fillStyle = "#2d2d2d";
-    tlCtx.fillRect(0, 0, w, TL.headerH);
-    tlCtx.fillStyle = "#666";
-    tlCtx.font = "10px system-ui";
-    var step = S.duration > 10000 ? 2000 : S.duration > 5000 ? 1000 : 500;
+    // ruler
+    c.fillStyle = "#2d2d2d";
+    c.fillRect(0, 0, w, TL.headerH);
+    var steps = [100, 250, 500, 1000, 2000, 5000, 10000, 30000];
+    var step = steps[steps.length - 1];
+    for (var s = 0; s < steps.length; s++) { if (steps[s] * TL.pxPerMs >= 60) { step = steps[s]; break; } }
+    c.fillStyle = "#666";
+    c.font = "10px system-ui";
     for (var t = 0; t <= S.duration; t += step) {
-      var x = TL.labelW + t * TL.pxPerMs;
-      tlCtx.fillRect(x, TL.headerH - 6, 1, 6);
-      tlCtx.fillText(formatTime(t), x + 3, TL.headerH - 4);
+      var x = tlX(t);
+      c.fillRect(x, TL.headerH - 6, 1, 6);
+      c.fillText(formatTime(t), x + 3, TL.headerH - 8);
     }
 
-    for (var i = 0; i < S.tracks.length; i++) {
-      var tr = S.tracks[i];
-      var ty = TL.headerH + i * TL.trackH;
-      var tc = S.trackColors[i % S.trackColors.length];
-      tlCtx.fillStyle = i === S.activeTrack ? "rgba(45,156,219,.08)" : (i % 2 ? "#262626" : "transparent");
-      tlCtx.fillRect(0, ty, w, TL.trackH);
-      tlCtx.fillStyle = i === S.activeTrack ? "#2d9cdb" : "#8a8a8a";
-      tlCtx.font = "bold 11px system-ui";
-      tlCtx.fillText(tr.name, 8, ty + TL.trackH / 2 + 4);
+    // scene row
+    var top = TL.headerH, rowY = top + 4, rowH = TL.rowH - 8;
+    c.fillStyle = "#262626";
+    c.fillRect(0, top, w, TL.rowH);
+    c.fillStyle = "#8a8a8a";
+    c.font = "600 11px system-ui";
+    c.fillText("Scenes", 10, top + TL.rowH / 2 + 4);
+    c.fillStyle = "#1e1e1e";
+    c.fillRect(TL.labelW - 1, top, 1, TL.rowH);
 
-      if (tr.keyframes.length > 1) {
-        tlCtx.strokeStyle = tc; tlCtx.globalAlpha = 0.3; tlCtx.lineWidth = 2;
-        tlCtx.beginPath();
-        tr.keyframes.forEach(function (kf, j) {
-          var kx = TL.labelW + kf.time * TL.pxPerMs;
-          if (j === 0) tlCtx.moveTo(kx, ty + TL.trackH / 2);
-          else tlCtx.lineTo(kx, ty + TL.trackH / 2);
-        });
-        tlCtx.stroke(); tlCtx.globalAlpha = 1;
+    var chain = ledsInChainOrder();
+    S.scenes.forEach(function (sc, i) {
+      var x0 = tlX(sc.time), x1 = Math.max(x0 + 4, tlX(sceneEnd(i)) - 1);
+      var active = i === S.activeScene;
+      c.fillStyle = active ? "#3f5468" : "#363d45";
+      c.fillRect(x0, rowY, x1 - x0, rowH);
+      c.save();
+      c.beginPath(); c.rect(x0, rowY, x1 - x0, rowH); c.clip();
+      // fade-in ramp
+      var fw = Math.min(sc.fade * TL.pxPerMs, x1 - x0);
+      if (fw > 1) {
+        c.fillStyle = "rgba(0,0,0,.28)";
+        c.beginPath(); c.moveTo(x0, rowY); c.lineTo(x0 + fw, rowY); c.lineTo(x0, rowY + rowH); c.fill();
+        c.strokeStyle = "rgba(255,255,255,.3)"; c.lineWidth = 1;
+        c.beginPath(); c.moveTo(x0, rowY + rowH); c.lineTo(x0 + fw, rowY); c.stroke();
       }
-
-      tr.keyframes.forEach(function (kf, j) {
-        var kx = TL.labelW + kf.time * TL.pxPerMs;
-        var ky = ty + TL.trackH / 2;
-        tlCtx.save(); tlCtx.translate(kx, ky); tlCtx.rotate(Math.PI / 4);
-        tlCtx.fillStyle = kf.color;
-        tlCtx.fillRect(-TL.kfR / 2, -TL.kfR / 2, TL.kfR, TL.kfR);
-        if (i === S.activeTrack && j === S.activeKF) {
-          tlCtx.strokeStyle = "#fff"; tlCtx.lineWidth = 2;
-          tlCtx.strokeRect(-TL.kfR / 2 - 2, -TL.kfR / 2 - 2, TL.kfR + 4, TL.kfR + 4);
+      c.fillStyle = "#e0e0e0";
+      c.font = "600 11px system-ui";
+      c.fillText(sc.name, x0 + 6, rowY + 14);
+      // LED color strip in chain order
+      var max = Math.floor((x1 - x0 - 10) / 7);
+      for (var j = 0; j < chain.length && j < max; j++) {
+        var col = sc.colors[chain[j].id] || "#000000";
+        c.fillStyle = col;
+        c.fillRect(x0 + 6 + j * 7, rowY + rowH - 12, 6, 6);
+        if (col === "#000000") {
+          c.strokeStyle = "rgba(255,255,255,.18)"; c.lineWidth = 1;
+          c.strokeRect(x0 + 6.5 + j * 7, rowY + rowH - 11.5, 5, 5);
         }
-        tlCtx.restore();
-      });
+      }
+      c.restore();
+      c.strokeStyle = active ? "#2d9cdb" : "#4a525c";
+      c.lineWidth = 1;
+      c.strokeRect(x0 + 0.5, rowY + 0.5, x1 - x0 - 1, rowH - 1);
+    });
+
+    if (!S.scenes.length) {
+      c.fillStyle = "#555";
+      c.font = "11px system-ui";
+      c.fillText("No scenes yet — click a node to color it, or press + Scene", TL.labelW + 12, top + TL.rowH / 2 + 4);
     }
 
-    var px = TL.labelW + S.playhead * TL.pxPerMs;
-    tlCtx.strokeStyle = "#2d9cdb"; tlCtx.lineWidth = 1.5;
-    tlCtx.beginPath(); tlCtx.moveTo(px, 0); tlCtx.lineTo(px, h); tlCtx.stroke();
-    tlCtx.fillStyle = "#2d9cdb"; tlCtx.beginPath();
-    tlCtx.moveTo(px - 5, 0); tlCtx.lineTo(px + 5, 0); tlCtx.lineTo(px, 7); tlCtx.fill();
+    // playhead
+    var px = tlX(S.playhead);
+    c.strokeStyle = "#2d9cdb"; c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(px, 0); c.lineTo(px, h); c.stroke();
+    c.fillStyle = "#2d9cdb"; c.beginPath();
+    c.moveTo(px - 5, 0); c.lineTo(px + 5, 0); c.lineTo(px, 7); c.fill();
     timeEl.textContent = formatTime(S.playhead) + " / " + formatTime(S.duration);
   }
 
   function formatTime(ms) { return (ms / 1000).toFixed(2) + "s"; }
 
-  // Timeline mouse
   tlCanvas.addEventListener("mousedown", function (e) {
     var rect = tlCanvas.getBoundingClientRect();
     var mx = e.clientX - rect.left, my = e.clientY - rect.top;
-    for (var i = 0; i < S.tracks.length; i++) {
-      var ty = TL.headerH + i * TL.trackH;
-      var kfs = S.tracks[i].keyframes;
-      for (var j = kfs.length - 1; j >= 0; j--) {
-        var kx = TL.labelW + kfs[j].time * TL.pxPerMs;
-        if (Math.abs(mx - kx) < 8 && Math.abs(my - (ty + TL.trackH / 2)) < 10) {
-          S.activeTrack = i; S.activeKF = j;
-          S.playhead = kfs[j].time;
-          loadKF(kfs[j]);
-          renderTrackList(); renderTimeline();
-          S.selected = {};
-          S.tracks[i].ledIds.forEach(function (id) { S.selected[id] = true; });
-          updateSelCount(); render();
-          S.dragging = true; S.dragMode = "kfDrag";
-          return;
-        }
-      }
+    if (mx < TL.labelW) return;
+    var t = tlTime(mx);
+    var i = sceneIndexAt(t);
+    if (my >= TL.headerH && my <= TL.headerH + TL.rowH && i >= 0) {
+      S.dragScene = S.scenes[i];
+      S.dragGrab = t - S.dragScene.time;
+      goToScene(i);
+      S.dragging = true; S.dragMode = "sceneDrag";
+      return;
     }
-    if (mx >= TL.labelW) {
-      S.playhead = Math.max(0, Math.min(S.duration, (mx - TL.labelW) / TL.pxPerMs));
-      if (S.activeTrack >= 0) S.activeKF = kfAtPlayhead(S.tracks[S.activeTrack]);
-      S.dragging = true; S.dragMode = "playhead";
-      renderTimeline(); render();
-    }
+    setPlayhead(t);
+    S.dragging = true; S.dragMode = "playhead";
   });
-  tlCanvas.addEventListener("mousemove", function (e) {
-    if (!S.dragging) return;
+  window.addEventListener("mousemove", function (e) {
+    if (!S.dragging || (S.dragMode !== "playhead" && S.dragMode !== "sceneDrag")) return;
     var rect = tlCanvas.getBoundingClientRect();
-    var mx = e.clientX - rect.left;
-    var newTime = Math.max(0, Math.min(S.duration, (mx - TL.labelW) / TL.pxPerMs));
-    if (S.dragMode === "playhead") {
-      S.playhead = newTime;
-      if (S.activeTrack >= 0) S.activeKF = kfAtPlayhead(S.tracks[S.activeTrack]);
-      renderTimeline(); render();
-    }
-    else if (S.dragMode === "kfDrag" && S.activeTrack >= 0 && S.activeKF >= 0) {
-      var kf = S.tracks[S.activeTrack].keyframes[S.activeKF];
-      kf.time = Math.round(newTime / 10) * 10;
-      S.playhead = kf.time;
-      render();
-      S.tracks[S.activeTrack].keyframes.sort(function (a, b) { return a.time - b.time; });
-      S.activeKF = S.tracks[S.activeTrack].keyframes.indexOf(kf);
-      renderTimeline();
-    }
-  });
-  tlCanvas.addEventListener("mouseup", function () { S.dragging = false; S.dragMode = null; });
-
-  // Keyframe add/delete
-  document.getElementById("btn-add-kf").addEventListener("click", function () {
-    if (S.activeTrack < 0) { alert("Select a track first."); return; }
-    var tr = S.tracks[S.activeTrack];
-    for (var i = 0; i < tr.keyframes.length; i++) {
-      if (Math.abs(tr.keyframes[i].time - S.playhead) < 20) {
-        tr.keyframes[i].color = S.color; tr.keyframes[i].easing = S.easing;
-        S.activeKF = i; renderTimeline(); render(); return;
-      }
-    }
-    var kf = { time: Math.round(S.playhead), color: S.color, easing: S.easing };
-    tr.keyframes.push(kf);
-    tr.keyframes.sort(function (a, b) { return a.time - b.time; });
-    S.activeKF = tr.keyframes.indexOf(kf);
-    renderTimeline(); render();
-  });
-  document.getElementById("btn-del-kf").addEventListener("click", function () {
-    if (S.activeTrack < 0 || S.activeKF < 0) return;
-    var tr = S.tracks[S.activeTrack];
-    if (tr.keyframes.length <= 1) { alert("Need at least one keyframe."); return; }
-    tr.keyframes.splice(S.activeKF, 1);
-    S.activeKF = Math.min(S.activeKF, tr.keyframes.length - 1);
-    renderTimeline(); render();
+    var t = tlTime(e.clientX - rect.left);
+    if (S.dragMode === "playhead") { setPlayhead(t); return; }
+    var sc = S.dragScene;
+    sc.time = Math.max(0, Math.min(S.duration - 10, Math.round((t - S.dragGrab) / 10) * 10));
+    sortScenes();
+    S.playhead = viewTime(S.scenes.indexOf(sc));
+    renderSceneList();
+    renderTimeline();
+    render();
   });
 
   // ══════════════════════════════════════
@@ -943,24 +1133,30 @@
   var playIcon = document.getElementById("play-icon");
   var pauseIcon = document.getElementById("pause-icon");
   document.getElementById("btn-play").addEventListener("click", function () {
-    if (S.tracks.length === 0) { alert("Create a track first."); return; }
+    if (S.scenes.length === 0) { alert("Add a scene first."); return; }
     S.playing = !S.playing;
     playIcon.classList.toggle("hidden", S.playing);
     pauseIcon.classList.toggle("hidden", !S.playing);
-    if (S.playing) { S.startTime = performance.now() - S.playhead; requestAnimationFrame(tick); }
+    if (S.playing) {
+      if (S.playhead >= S.duration) S.playhead = 0;
+      S.loopCount = 0;
+      S.startTime = performance.now() - S.playhead;
+      requestAnimationFrame(tick);
+    }
   });
   document.getElementById("btn-stop").addEventListener("click", function () {
-    S.playing = false; S.playhead = 0;
+    S.playing = false; S.loopCount = 0;
     playIcon.classList.remove("hidden"); pauseIcon.classList.add("hidden");
-    renderTimeline(); render();
+    setPlayhead(0);
   });
   function tick(now) {
     if (!S.playing) return;
     S.playhead = now - S.startTime;
     if (S.playhead >= S.duration) {
-      if (S.loop) { S.playhead %= S.duration; S.startTime = now - S.playhead; }
+      if (S.loop) { S.playhead %= S.duration; S.startTime = now - S.playhead; S.loopCount++; }
       else { S.playhead = S.duration; S.playing = false; playIcon.classList.remove("hidden"); pauseIcon.classList.add("hidden"); }
     }
+    syncActiveScene();
     render(); renderTimeline();
     if (S.playing) requestAnimationFrame(tick);
   }
@@ -971,8 +1167,9 @@
   document.getElementById("btn-new").addEventListener("click", function () {
     if (!confirm("Start a new project?")) return;
     S.leds = {}; S.nextId = 0; S.selected = {}; S.zones = []; S.activeZone = -1;
-    S.tracks = []; S.activeTrack = -1; S.activeKF = -1; S.playhead = 0; S.playing = false;
-    countLeds(); updateSelCount(); render(); renderTrackList(); renderTimeline();
+    S.scenes = []; S.activeScene = -1; S.nextScene = 1; S.playhead = 0; S.playing = false;
+    closePop();
+    countLeds(); updateSelCount(); render(); renderSceneList(); renderSceneProps(); renderTimeline();
   });
 
   document.getElementById("btn-export").addEventListener("click", function () {
@@ -983,16 +1180,15 @@
     });
     ledList.sort(function (a, b) { return a.id - b.id; });
     var data = {
-      version: 2,
+      version: 3,
       layout: { nodeRadius: S.nodeR, leds: ledList },
       zones: S.zones.map(function (z) { return { name: z.name }; }),
       duration: S.duration,
       loop: S.loop,
-      tracks: S.tracks.map(function (tr) {
-        return {
-          name: tr.name, ledIds: tr.ledIds,
-          keyframes: tr.keyframes.map(function (kf) { return { time: kf.time, color: kf.color, easing: kf.easing }; })
-        };
+      scenes: S.scenes.map(function (sc) {
+        var colors = {};
+        Object.keys(sc.colors).forEach(function (id) { if (S.leds[id]) colors[id] = sc.colors[id]; });
+        return { name: sc.name, time: sc.time, fade: sc.fade, easing: sc.easing, colors: colors };
       })
     };
     var blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
@@ -1029,26 +1225,15 @@
     S.duration = data.duration || 2000;
     S.loop = data.loop !== false;
     durInput.value = S.duration; loopInput.checked = S.loop;
-    S.tracks = (data.tracks || []).map(function (tr) {
-      return {
-        name: tr.name, ledIds: tr.ledIds || [],
-        keyframes: (tr.keyframes || []).map(function (kf) { return { time: kf.time, color: kf.color, easing: kf.easing || "linear" }; })
-      };
+    S.scenes = (data.scenes || []).map(function (sc) {
+      return { name: sc.name, time: sc.time || 0, fade: sc.fade || 0, easing: sc.easing || "easeInOut", colors: sc.colors || {} };
     });
-    S.activeTrack = S.tracks.length > 0 ? 0 : -1;
-    S.activeKF = -1; S.selected = {}; S.playhead = 0; S.playing = false;
-    // auto-fit view
+    S.scenes.sort(function (a, b) { return a.time - b.time; });
+    S.nextScene = S.scenes.length + 1;
+    S.activeScene = -1; S.selected = {}; S.playhead = 0; S.playing = false;
     fitView();
-    countLeds(); updateSelCount(); render(); renderTrackList(); renderTimeline();
-    if (S.tracks.length > 0) {
-      S.mode = "animate";
-      modeBtns.forEach(function (b) { b.classList.toggle("active", b.dataset.mode === "animate"); });
-      document.getElementById("layout-tools").classList.add("hidden");
-      document.getElementById("prop-layout").classList.add("hidden");
-      document.getElementById("prop-map").classList.add("hidden");
-      document.getElementById("prop-animate").classList.remove("hidden");
-      document.getElementById("timeline-area").classList.remove("hidden");
-    }
+    countLeds();
+    setMode(S.scenes.length ? "animate" : "layout");
   }
 
   function fitView() {
@@ -1262,14 +1447,12 @@
     if (e.key === " ") { e.preventDefault(); document.getElementById("btn-play").click(); }
     if (e.key === "Delete" || e.key === "Backspace") {
       if (S.mode === "layout") { document.getElementById("btn-delete-sel").click(); }
-      else if (S.activeKF >= 0) { document.getElementById("btn-del-kf").click(); }
     }
     if (e.key === "a" && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       S.selected = {};
       Object.keys(S.leds).forEach(function (k) { S.selected[S.leds[k].id] = true; });
       updateSelCount();
-      if (S.mode === "animate") syncTrackToSelection();
       render();
     }
     if (e.key === "v" || e.key === "V") { document.getElementById("tool-select").click(); }
@@ -1277,7 +1460,7 @@
     if (e.key === "l" || e.key === "L") { document.getElementById("tool-line").click(); }
     if (e.key === "c" && !e.ctrlKey && !e.metaKey) { document.getElementById("tool-arc").click(); }
     if (e.key === "f" && !e.ctrlKey && !e.metaKey) { fitView(); render(); }
-    if (e.key === "Escape") { S.lineStart = null; render(); }
+    if (e.key === "Escape") { S.lineStart = null; closePop(); render(); }
   });
 
   // ══════════════════════════════════════
@@ -1289,6 +1472,8 @@
   resizeCanvases();
   countLeds();
   drawEasingPreview();
+  renderSceneList();
+  renderSceneProps();
   updateZoom();
 
   new ResizeObserver(resizeCanvases).observe(container);
