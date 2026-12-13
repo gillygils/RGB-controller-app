@@ -969,9 +969,29 @@
   // ══════════════════════════════════════
   //  Timeline
   // ══════════════════════════════════════
-  var TL = { headerH: 24, rowH: 30, labelW: 120, pxPerMs: 0.15, edge: 6 };
-  function tlX(t) { return TL.labelW + t * TL.pxPerMs; }
-  function tlTime(x) { return Math.max(0, Math.min(S.duration, (x - TL.labelW) / TL.pxPerMs)); }
+  var TL = { headerH: 24, rowH: 30, labelW: 120, pxPerMs: 0.15, edge: 6, zoom: 1, scrollPx: 0, maxScroll: 0, maxPx: 4 };
+  var tlScroll     = document.getElementById("timeline-scroll");
+  var hScroll      = document.getElementById("timeline-hscroll");
+  var hScrollInner = document.getElementById("timeline-hscroll-inner");
+  var zoomSlider   = document.getElementById("tl-zoom");
+
+  function tlViewW() { return Math.max(200, tlScroll.clientWidth); }
+  function tlFitPx() { return Math.max(0.005, (tlViewW() - TL.labelW - 30) / S.duration); }
+  function tlMaxZoom() { return Math.max(1, TL.maxPx / tlFitPx()); }
+  // Zoom is relative to "whole timeline fits"; scrollPx is the horizontal pan in pixels.
+  function tlLayout() {
+    TL.zoom = Math.max(1, Math.min(tlMaxZoom(), TL.zoom));
+    TL.pxPerMs = tlFitPx() * TL.zoom;
+    var contentW = S.duration * TL.pxPerMs + 30;
+    TL.maxScroll = Math.max(0, contentW - (tlViewW() - TL.labelW));
+    TL.scrollPx = Math.max(0, Math.min(TL.scrollPx, TL.maxScroll));
+  }
+  function tlX(t) { return TL.labelW + t * TL.pxPerMs - TL.scrollPx; }
+  function tlTimeRaw(x) { return Math.max(0, (x - TL.labelW + TL.scrollPx) / TL.pxPerMs); }
+  function tlTime(x) { return Math.min(S.duration, tlTimeRaw(x)); }
+  function rulerLabel(t, step) {
+    return step >= 1000 ? (t / 1000) + "s" : (t / 1000).toFixed(step >= 100 ? 2 : 3) + "s";
+  }
   function tlPos(e) {
     var rect = tlCanvas.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -1004,30 +1024,13 @@
   }
 
   function renderTimeline() {
-    var scroll = document.getElementById("timeline-scroll");
-    var w = Math.max(200, scroll.clientWidth);
-    var h = Math.max(TL.headerH + Math.max(1, S.blocks.length) * TL.rowH + 8, scroll.clientHeight - 2);
-    TL.pxPerMs = Math.max(0.02, (w - TL.labelW - 30) / S.duration);
+    var w = tlViewW();
+    var h = Math.max(TL.headerH + Math.max(1, S.blocks.length) * TL.rowH + 8, tlScroll.clientHeight - 2);
+    tlLayout();
     tlCanvas.width = w; tlCanvas.height = h;
     var c = tlCtx;
     c.clearRect(0, 0, w, h);
 
-    // ruler
-    c.fillStyle = "#2d2d2d";
-    c.fillRect(0, 0, w, TL.headerH);
-    var steps = [100, 250, 500, 1000, 2000, 5000, 10000, 30000];
-    var step = steps[steps.length - 1];
-    for (var s = 0; s < steps.length; s++) { if (steps[s] * TL.pxPerMs >= 60) { step = steps[s]; break; } }
-    c.fillStyle = "#666";
-    c.font = "10px system-ui";
-    for (var t = 0; t <= S.duration; t += step) {
-      var x = tlX(t);
-      c.fillRect(x, TL.headerH - 6, 1, 6);
-      c.fillText(formatTime(t), x + 3, TL.headerH - 8);
-    }
-    // end-of-comp shade
-    c.fillStyle = "rgba(0,0,0,.25)";
-    c.fillRect(tlX(S.duration), TL.headerH, w, h);
 
     var chain = ledsInChainOrder();
     S.blocks.forEach(function (b, i) {
@@ -1043,7 +1046,9 @@
       c.fillText((i + 1) + "  " + b.name, 10, y + TL.rowH / 2 + 4);
       c.restore();
 
-      // block bar
+      // block bar, clipped so it never draws over the row names when panned
+      c.save();
+      c.beginPath(); c.rect(TL.labelW, 0, w, h); c.clip();
       var x0 = tlX(b.start), x1 = Math.max(x0 + 4, tlX(blockEnd(b)));
       var by = y + 4, bh = TL.rowH - 8;
       c.fillStyle = active ? "#4a6a8a" : "#3d4a58";
@@ -1081,6 +1086,7 @@
         c.fillRect(x0, by, 3, bh);
         c.fillRect(x1 - 3, by, 3, bh);
       }
+      c.restore();
     });
 
     if (!S.blocks.length) {
@@ -1092,14 +1098,115 @@
     c.fillStyle = "#1a1a1a";
     c.fillRect(TL.labelW - 1, TL.headerH, 1, h);
 
-    // playhead
+    // past-the-end shade over the rows
+    c.save();
+    c.beginPath(); c.rect(TL.labelW, 0, w, h); c.clip();
+    c.fillStyle = "rgba(0,0,0,.25)";
+    c.fillRect(tlX(S.duration), TL.headerH, w, h);
+    c.restore();
+
+    // ruler, drawn last and pinned to the top of the visible area
+    var oy = tlScroll.scrollTop;
+    c.fillStyle = "#2d2d2d";
+    c.fillRect(0, oy, w, TL.headerH);
+    c.fillStyle = "#1a1a1a";
+    c.fillRect(0, oy + TL.headerH - 1, w, 1);
+    var steps = [10, 25, 50, 100, 250, 500, 1000, 2000, 5000, 10000, 30000, 60000];
+    var step = steps[steps.length - 1];
+    for (var s = 0; s < steps.length; s++) { if (steps[s] * TL.pxPerMs >= 64) { step = steps[s]; break; } }
+    var minor = step / (step === 2000 ? 4 : step >= 30000 ? 6 : 5);
+    var t0 = tlTimeRaw(TL.labelW), t1 = Math.min(S.duration, tlTimeRaw(w));
+    c.save();
+    c.beginPath(); c.rect(TL.labelW, oy, w, TL.headerH); c.clip();
+    c.fillStyle = "#555";
+    if (minor * TL.pxPerMs >= 6) {
+      for (var n = Math.floor(t0 / minor); n * minor <= t1; n++) c.fillRect(Math.round(tlX(n * minor)), oy + TL.headerH - 4, 1, 3);
+    }
+    c.fillStyle = "#777";
+    c.font = "10px system-ui";
+    for (var m = Math.floor(t0 / step); m * step <= t1; m++) {
+      var x = Math.round(tlX(m * step));
+      c.fillRect(x, oy + TL.headerH - 8, 1, 7);
+      c.fillText(rulerLabel(m * step, step), x + 3, oy + TL.headerH - 10);
+    }
+    c.restore();
+
     var px = tlX(S.playhead);
-    c.strokeStyle = "#2d9cdb"; c.lineWidth = 1.5;
-    c.beginPath(); c.moveTo(px, 0); c.lineTo(px, h); c.stroke();
-    c.fillStyle = "#2d9cdb"; c.beginPath();
-    c.moveTo(px - 5, 0); c.lineTo(px + 5, 0); c.lineTo(px, 7); c.fill();
+    if (px >= TL.labelW - 1) {
+      c.strokeStyle = "#2d9cdb"; c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(px, oy); c.lineTo(px, h); c.stroke();
+      c.fillStyle = "#2d9cdb"; c.beginPath();
+      c.moveTo(px - 5, oy); c.lineTo(px + 5, oy); c.lineTo(px, oy + 7); c.fill();
+    }
     timeEl.textContent = formatTime(S.playhead) + " / " + formatTime(S.duration);
+
+    // inner width chosen so the bar's max scroll equals TL.maxScroll exactly
+    hScrollInner.style.width = Math.ceil(TL.maxScroll + hScroll.clientWidth) + "px";
+    if (Math.abs(hScroll.scrollLeft - TL.scrollPx) > 0.5) hScroll.scrollLeft = TL.scrollPx;
+    var mz = tlMaxZoom();
+    zoomSlider.value = mz > 1 ? Math.round(Math.log(TL.zoom) / Math.log(mz) * 100) : 0;
   }
+
+  // anchorX: canvas x to keep fixed (defaults to the playhead if visible, else the middle).
+  function setTLZoom(z, anchorX) {
+    if (anchorX == null) {
+      var phx = tlX(S.playhead);
+      anchorX = phx >= TL.labelW && phx <= tlViewW() ? phx : TL.labelW + (tlViewW() - TL.labelW) / 2;
+    }
+    var tAnchor = tlTimeRaw(anchorX);
+    TL.zoom = Math.max(1, Math.min(tlMaxZoom(), z));
+    TL.pxPerMs = tlFitPx() * TL.zoom;
+    TL.scrollPx = tAnchor * TL.pxPerMs - (anchorX - TL.labelW);
+    renderTimeline();
+  }
+  function tlFit() { TL.zoom = 1; TL.scrollPx = 0; renderTimeline(); }
+
+  document.getElementById("tl-zoom-in").addEventListener("click", function () { setTLZoom(TL.zoom * 1.5); });
+  document.getElementById("tl-zoom-out").addEventListener("click", function () { setTLZoom(TL.zoom / 1.5); });
+  document.getElementById("tl-zoom-fit").addEventListener("click", tlFit);
+  zoomSlider.addEventListener("input", function () {
+    setTLZoom(Math.exp(parseInt(zoomSlider.value) / 100 * Math.log(tlMaxZoom())));
+  });
+  tlScroll.addEventListener("scroll", renderTimeline);
+  new ResizeObserver(function () { if (S.mode === "animate") renderTimeline(); }).observe(tlScroll);
+
+  // Drag the bar above the timeline to trade canvas space for timeline space.
+  var tlArea = document.getElementById("timeline-area");
+  var splitDrag = null;
+  var savedTlH = parseInt(localStorage.getItem("tlHeight"));
+  if (savedTlH) tlArea.style.height = savedTlH + "px";
+  document.getElementById("tl-splitter").addEventListener("mousedown", function (e) {
+    e.preventDefault();
+    splitDrag = { y: e.clientY, h: tlArea.offsetHeight };
+    document.body.style.cursor = "row-resize";
+  });
+  window.addEventListener("mousemove", function (e) {
+    if (!splitDrag) return;
+    var nh = Math.max(110, Math.min(window.innerHeight - 160, splitDrag.h + splitDrag.y - e.clientY));
+    tlArea.style.height = nh + "px";
+  });
+  window.addEventListener("mouseup", function () {
+    if (!splitDrag) return;
+    splitDrag = null;
+    document.body.style.cursor = "";
+    localStorage.setItem("tlHeight", tlArea.offsetHeight);
+  });
+
+  hScroll.addEventListener("scroll", function () {
+    if (Math.abs(hScroll.scrollLeft - TL.scrollPx) < 0.5) return;
+    TL.scrollPx = hScroll.scrollLeft;
+    renderTimeline();
+  });
+  tlCanvas.addEventListener("wheel", function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) {
+      e.preventDefault();
+      setTLZoom(TL.zoom * (e.deltaY < 0 ? 1.2 : 1 / 1.2), tlPos(e).x);
+    } else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      e.preventDefault();
+      TL.scrollPx += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      renderTimeline();
+    }
+  }, { passive: false });
 
   function formatTime(ms) { return (ms / 1000).toFixed(2) + "s"; }
 
@@ -1110,7 +1217,7 @@
   }
 
   function tlHit(mx, my) {
-    if (my < TL.headerH || mx < TL.labelW) return null;
+    if (my < tlScroll.scrollTop + TL.headerH || mx < TL.labelW) return null;
     var i = Math.floor((my - TL.headerH) / TL.rowH);
     var b = S.blocks[i];
     if (!b) return null;
@@ -1130,12 +1237,14 @@
       var d = Math.abs(cand - t);
       if (d < bestD) { bestD = d; best = cand; }
     });
-    return best === null ? { t: Math.round(t / 10) * 10, snapped: false } : { t: best, snapped: true };
+    var grid = 100, grids = [1, 5, 10, 25, 50, 100];
+    for (var g = 0; g < grids.length; g++) { if (grids[g] * TL.pxPerMs >= 4) { grid = grids[g]; break; } }
+    return best === null ? { t: Math.round(t / grid) * grid, snapped: false } : { t: best, snapped: true };
   }
 
   tlCanvas.addEventListener("mousedown", function (e) {
     var p = tlPos(e);
-    if (p.y >= TL.headerH && p.x < TL.labelW) {
+    if (p.y >= tlScroll.scrollTop + TL.headerH && p.x < TL.labelW) {
       var li = Math.floor((p.y - TL.headerH) / TL.rowH);
       if (S.blocks[li]) selectBlock(li);
       return;
@@ -1149,17 +1258,21 @@
       if (hit.part === "body") tlCanvas.style.cursor = "grabbing";
       return;
     }
-    if (p.y >= TL.headerH && S.activeBlock >= 0) { S.activeBlock = -1; renderBlockProps(); }
+    if (p.y >= tlScroll.scrollTop + TL.headerH && S.activeBlock >= 0) { S.activeBlock = -1; renderBlockProps(); }
     setPlayhead(tlTime(p.x));
     S.dragging = true; S.dragMode = "playhead";
   });
 
   window.addEventListener("mousemove", function (e) {
     var p = tlPos(e);
+    if (S.dragging && (S.dragMode === "playhead" || S.dragMode === "blockDrag") && TL.maxScroll > 0) {
+      if (p.x > tlViewW() - 16) TL.scrollPx += 12;
+      else if (p.x < TL.labelW + 16) TL.scrollPx -= 12;
+    }
     if (S.dragging && S.dragMode === "playhead") { setPlayhead(tlTime(p.x)); return; }
     if (S.dragging && S.dragMode === "blockDrag") {
       // Unclamped on the right: blocks may go past the end; the timeline grows on release.
-      var d = S.tlDrag, b = d.b, t = Math.max(0, (p.x - TL.labelW) / TL.pxPerMs);
+      var d = S.tlDrag, b = d.b, t = tlTimeRaw(p.x);
       if (d.part === "body") {
         var raw = t - d.grab;
         var a = snapTime(raw, b), z = snapTime(raw + b.length, b);
@@ -1214,6 +1327,8 @@
       if (S.loop) { S.playhead %= S.duration; S.startTime = now - S.playhead; }
       else { S.playhead = S.duration; S.playing = false; playIcon.classList.remove("hidden"); pauseIcon.classList.add("hidden"); }
     }
+    var fx = tlX(S.playhead);
+    if (fx < TL.labelW || fx > tlViewW() - 30) TL.scrollPx = S.playhead * TL.pxPerMs - 20;
     render(); renderTimeline();
     if (S.playing) requestAnimationFrame(tick);
   }
@@ -1527,6 +1642,11 @@
     if (e.key === "c" && !e.ctrlKey && !e.metaKey) { document.getElementById("tool-arc").click(); }
     if (e.key === "f" && !e.ctrlKey && !e.metaKey) { fitView(); render(); }
     if (e.key === "Escape") { S.lineStart = null; closePop(); render(); }
+    if (S.mode === "animate") {
+      if (e.key === "=" || e.key === "+") setTLZoom(TL.zoom * 1.5);
+      if (e.key === "-" || e.key === "_") setTLZoom(TL.zoom / 1.5);
+      if (e.key === "\\") tlFit();
+    }
   });
 
   // ══════════════════════════════════════

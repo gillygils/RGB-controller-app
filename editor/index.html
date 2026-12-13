@@ -184,7 +184,7 @@
 
           <div class="prop-section">
             <h4>Animation</h4>
-            <label>Duration <input type="number" id="anim-duration" value="2000" min="100" max="60000" step="100">ms</label>
+            <label>Duration <input type="number" id="anim-duration" value="2000" min="100" max="600000" step="100">ms</label>
             <label class="checkbox-row"><input type="checkbox" id="anim-loop" checked> Loop</label>
           </div>
         </div>
@@ -192,6 +192,7 @@
     </div>
 
     <div class="timeline-area" id="timeline-area">
+      <div class="tl-splitter" id="tl-splitter" title="Drag to resize the timeline"></div>
       <div class="timeline-controls">
         <button class="tl-btn" id="btn-play" title="Play/Pause">
           <svg id="play-icon" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
@@ -202,12 +203,19 @@
         </button>
         <span class="time-display" id="time-display">0.00s / 2.00s</span>
         <span class="tl-spacer"></span>
+        <div class="tl-zoom" title="Timeline zoom (Ctrl+scroll on the timeline, or - and =)">
+          <button class="tl-btn tl-zoom-btn" id="tl-zoom-out" title="Zoom out (-)">&minus;</button>
+          <input type="range" id="tl-zoom" min="0" max="100" value="0">
+          <button class="tl-btn tl-zoom-btn" id="tl-zoom-in" title="Zoom in (=)">+</button>
+          <button class="tool-btn small" id="tl-zoom-fit" title="Show the whole timeline (\)">Fit</button>
+        </div>
         <button class="tool-btn small" id="btn-add-block">+ Block</button>
         <button class="tool-btn small danger" id="btn-del-block">Delete Block</button>
       </div>
       <div class="timeline-scroll" id="timeline-scroll">
         <canvas id="timeline-canvas"></canvas>
       </div>
+      <div class="timeline-hscroll" id="timeline-hscroll"><div id="timeline-hscroll-inner"></div></div>
     </div>
 
   </div>
