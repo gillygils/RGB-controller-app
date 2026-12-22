@@ -227,7 +227,12 @@ static const char* cmdUpData(JsonDocument& in, int link) {
     return nullptr;
 }
 
-static void countAnim(const uint8_t*, size_t, size_t, void* ctx) { ++*(int*)ctx; }
+struct Others { const char* name; int count; };
+static void countOthers(const uint8_t* head, size_t headLen, size_t, void* ctx) {
+    Others* o = (Others*)ctx;
+    AnimInfo i;
+    if (!animHeader(head, headLen, i) || strcmp(i.name, o->name) != 0) o->count++;
+}
 
 static const char* cmdUpEnd(JsonDocument& in, int link, uint32_t now) {
     if (!up || link != upLink) return "No upload in progress";
@@ -236,10 +241,9 @@ static const char* cmdUpEnd(JsonDocument& in, int link, uint32_t now) {
         dropUpload();
         return "Upload was damaged";
     }
-    int count = 0;
-    storeAnimList(countAnim, &count);
-    // The limit counts before this one, so replacing at the limit needs a delete first.
-    if (count >= MAX_ANIMS) { dropUpload(); return "Controller is full. Delete an animation first"; }
+    Others others = { info.name, 0 };
+    storeAnimList(countOthers, &others);
+    if (others.count >= MAX_ANIMS) { dropUpload(); return "Controller is full. Delete an animation first"; }
     if (!storeAnimSave(info.name, up, upSize)) { dropUpload(); return "Could not save on the controller"; }
     uint8_t* data = up; size_t len = upSize;
     up = nullptr; dropUpload();
@@ -299,6 +303,7 @@ static void handleJson(int link, const char* line, size_t len, uint32_t now) {
         out["name"] = devName;
         out["fw"] = FW_VERSION;
         out["proto"] = PROTO_VERSION;
+        out["anim"] = 2;     // newest animation format we play
         out["maxLeds"] = MAX_LEDS;
         out["maxAnim"] = MAX_ANIM_BYTES;
         out["packet"] = halPacketSize(link);

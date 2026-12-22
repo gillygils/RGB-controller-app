@@ -86,7 +86,12 @@
   // The controller is the source of truth: another phone, the Studio or a
   // friend's car may have changed something.
   function applyState(s) {
-    if (!conn || conn.busy()) return;
+    if (!conn) return;
+    if (conn.busy()) {        // a slider is moving: catch up once it settles
+      clearTimeout(applyState.timer);
+      applyState.timer = setTimeout(function () { if (conn) applyState(conn.state); }, 100);
+      return;
+    }
     var d = s.driving;
     var playing = s.anim;
     state.activeScene = RGB.SCENE_IDS[s.scene];
@@ -350,8 +355,8 @@
     if (!conn) { toast("Connect to a controller first (Settings)."); return; }
     if (sending) return;
     try {
-      if (playingAnim === name) await conn.request("set", { scene: 0 });
-      else if (there) await conn.request("anim.play", { name: name });
+      if (playingAnim === name) { await conn.request("set", { scene: 0 }); playingAnim = ""; }
+      else if (there) { await conn.request("anim.play", { name: name }); playingAnim = name; }
       else {
         var blob = RGB.animToBlob(library()[name], name);
         sending = { name: name, progress: 0 }; renderAnims();
@@ -360,6 +365,7 @@
         await refreshAnims();
         if (blob.topAddress >= conn.state.leds) toast("Some of its LEDs are past the end of this strip (" + conn.state.leds + " LEDs).");
       }
+      renderAnims();
     } catch (e) { sending = null; renderAnims(); toast(e.message); }
   }
 

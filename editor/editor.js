@@ -191,6 +191,14 @@
     return a;
   }
 
+  // Effect positions, worked out once per drawn frame.
+  var fxCache = new Map();
+  function fxOf(b) {
+    var f = fxCache.get(b);
+    if (!f) { f = FX.prepare(b, Object.keys(S.leds).map(function (k) { return S.leds[k]; })); fxCache.set(b, f); }
+    return f;
+  }
+
   // Composite bottom row up; unset LEDs in a block are transparent, nothing below is off.
   function getLedColor(id) {
     if (!S.blocks.length) return "#383838";
@@ -199,6 +207,11 @@
       var b = S.blocks[i], col = b.colors[id];
       if (!col) continue;
       var a = blockAlpha(b, S.playhead);
+      if (a > 0 && b.effect) {
+        var fx = FX.sample(fxOf(b), id, Math.floor(S.playhead) - b.start);
+        a *= fx.a;
+        if (fx.rgb) col = rgbToHex(fx.rgb[0], fx.rgb[1], fx.rgb[2]);
+      }
       if (a >= 1) c = col;
       else if (a > 0) c = lerpColor(c, col, a);
     }
@@ -209,6 +222,7 @@
   //  Rendering
   // ══════════════════════════════════════
   function render() {
+    fxCache.clear();
     renderMain();
     renderOverlay();
   }
@@ -718,6 +732,106 @@
     return 0;
   }
 
+  // ── Effects ──
+  // Puts a new effect block on top, on the selected LEDs or on all of them.
+  function addEffect(type, start) {
+    var t = FX.type(type), ids = selectedIds(), color = HSV.v > 0 ? hsvHex() : "#ffffff", colors = {};
+    if (!ids.length) ids = Object.keys(S.leds);
+    if (!ids.length) { alert("Add some LEDs in Layout mode first."); return; }
+    ids.forEach(function (id) { colors[id] = color; });
+    var b = {
+      name: t.name, start: Math.max(0, Math.round(start)), length: t.fit ? 1000 : 3000,
+      inType: "hold", inDur: 250, outType: "hold", outDur: 250,
+      colors: colors, effect: FX.create(type)
+    };
+    S.blocks.unshift(b);
+    S.nextBlock++;
+    fitDuration(blockEnd(b));
+    S.activeBlock = 0;
+    S.playhead = b.start;
+    closePop();
+    refreshAnim();
+  }
+
+  // Changes the effect on a block, filling the block with LEDs if it has none.
+  function setEffect(b, type) {
+    if (!type) { delete b.effect; return; }
+    var old = b.effect;
+    b.effect = FX.create(type);
+    if (old) {
+      b.effect.order = old.order;
+      if (b.name === FX.type(old.type).name) b.name = FX.type(type).name;
+    }
+    if (!Object.keys(b.colors).length) {
+      var ids = selectedIds(), color = HSV.v > 0 ? hsvHex() : "#ffffff";
+      (ids.length ? ids : Object.keys(S.leds)).forEach(function (id) { b.colors[id] = color; });
+    }
+  }
+
+  var fxType = document.getElementById("fx-type"), fxOrder = document.getElementById("fx-order");
+  var fxSize = document.getElementById("fx-size"), fxCycle = document.getElementById("fx-cycle"), fxFit = document.getElementById("fx-fit");
+  function addOption(sel, value, text) {
+    var o = document.createElement("option");
+    o.value = value; o.textContent = text; sel.appendChild(o);
+  }
+  addOption(fxType, "", "None (still)");
+  FX.TYPES.forEach(function (t) { addOption(fxType, t.id, t.name); });
+  FX.ORDERS.forEach(function (o) { addOption(fxOrder, o.id, o.name); });
+
+  function renderEffectProps(b) {
+    var fx = b.effect, t = fx && FX.type(fx.type);
+    fxType.value = fx ? fx.type : "";
+    document.getElementById("fx-opts").classList.toggle("hidden", !fx);
+    if (!fx) return;
+    fxOrder.value = fx.order;
+    // These light every LED together or at random, so direction means nothing.
+    fxOrder.parentNode.classList.toggle("hidden", ["twinkle", "pulse", "strobe"].indexOf(fx.type) >= 0);
+    document.getElementById("fx-size-row").classList.toggle("hidden", !t.size);
+    document.getElementById("fx-size-label").textContent = t.size || "";
+    fxSize.value = fx.size;
+    document.getElementById("fx-size-val").textContent = fx.size + "%";
+    document.getElementById("fx-cycle-row").classList.toggle("hidden", fx.fit);
+    fxCycle.value = fx.cycle;
+    fxFit.checked = fx.fit;
+  }
+
+  // Palette: every tile plays its own effect on ten dots.
+  var fxTiles = FX.TYPES.map(function (t) {
+    var el = document.createElement("div"), cv = document.createElement("canvas"), label = document.createElement("span");
+    el.className = "fx-tile"; el.draggable = true; el.dataset.effect = t.id;
+    el.title = "Drag onto the timeline, or click to add at the playhead";
+    cv.width = 60; cv.height = 8;
+    label.textContent = t.name;
+    el.appendChild(cv); el.appendChild(label);
+    document.getElementById("fx-grid").appendChild(el);
+    el.addEventListener("click", function () { addEffect(t.id, S.playhead); });
+    el.addEventListener("dragstart", function (e) {
+      e.dataTransfer.setData("text/plain", t.id);
+      e.dataTransfer.effectAllowed = "copy";
+      S.fxDrag = t.id;
+    });
+    el.addEventListener("dragend", function () { S.fxDrag = S.fxDrop = null; renderTimeline(); });
+    var demo = { effect: FX.create(t.id), length: 1600, colors: {} }, leds = [];
+    for (var i = 0; i < 10; i++) { leds.push({ id: i, x: i, y: 0, address: i }); demo.colors[i] = "#2d9cdb"; }
+    return { ctx: cv.getContext("2d"), fx: FX.prepare(demo, leds) };
+  });
+  setInterval(function () {
+    if (S.mode !== "animate") return;
+    var now = performance.now();
+    fxTiles.forEach(function (tile) {
+      tile.ctx.clearRect(0, 0, 60, 8);
+      for (var i = 0; i < 10; i++) {
+        var r = FX.sample(tile.fx, i, now);
+        tile.ctx.fillStyle = "#3a3a3a";
+        tile.ctx.fillRect(i * 6, 2, 5, 5);
+        tile.ctx.globalAlpha = r.a;
+        tile.ctx.fillStyle = r.rgb ? "rgb(" + r.rgb.join() + ")" : "#5cc0f5";
+        tile.ctx.fillRect(i * 6, 2, 5, 5);
+        tile.ctx.globalAlpha = 1;
+      }
+    });
+  }, 50);
+
   function selectBlock(i) {
     S.activeBlock = i;
     var b = S.blocks[i];
@@ -774,6 +888,7 @@
     blockOutType.value = b.outType;
     blockOutDur.value = b.outDur;
     blockOutDur.disabled = b.outType === "hold";
+    renderEffectProps(b);
   }
 
   function onBlock(fn) {
@@ -797,6 +912,12 @@
   blockInDur.addEventListener("change", onBlock(function (b) { b.inDur = Math.max(0, parseInt(blockInDur.value) || 0); }));
   blockOutType.addEventListener("change", onBlock(function (b) { b.outType = blockOutType.value; }));
   blockOutDur.addEventListener("change", onBlock(function (b) { b.outDur = Math.max(0, parseInt(blockOutDur.value) || 0); }));
+
+  fxType.addEventListener("change", onBlock(function (b) { setEffect(b, fxType.value); }));
+  fxOrder.addEventListener("change", onBlock(function (b) { b.effect.order = fxOrder.value; }));
+  fxSize.addEventListener("input", onBlock(function (b) { b.effect.size = parseInt(fxSize.value); }));
+  fxCycle.addEventListener("change", onBlock(function (b) { b.effect.cycle = Math.max(20, parseInt(fxCycle.value) || 1000); }));
+  fxFit.addEventListener("change", onBlock(function (b) { b.effect.fit = fxFit.checked; }));
 
   document.getElementById("btn-new-block").addEventListener("click", function () { addBlock(false); });
   document.getElementById("btn-add-block").addEventListener("click", function () { addBlock(false); });
@@ -1056,7 +1177,7 @@
       c.beginPath(); c.rect(TL.labelW, 0, w, h); c.clip();
       var x0 = tlX(b.start), x1 = Math.max(x0 + 4, tlX(blockEnd(b)));
       var by = y + 4, bh = TL.rowH - 8;
-      c.fillStyle = active ? "#4a6a8a" : "#3d4a58";
+      c.fillStyle = b.effect ? (active ? "#6a5590" : "#4c4266") : (active ? "#4a6a8a" : "#3d4a58");
       c.fillRect(x0, by, x1 - x0, bh);
       c.save();
       c.beginPath(); c.rect(x0, by, x1 - x0, bh); c.clip();
@@ -1069,8 +1190,10 @@
       }
       c.fillStyle = "#eaeaea";
       c.font = "600 10px system-ui";
-      c.fillText(b.name, x0 + 6, by + 15);
-      var sx = x0 + 12 + c.measureText(b.name).width;
+      var tag = b.name, fxName = b.effect ? FX.type(b.effect.type).name : "";
+      if (fxName && tag.indexOf(fxName) < 0) tag += " (" + fxName + ")";
+      c.fillText(tag, x0 + 6, by + 15);
+      var sx = x0 + 12 + c.measureText(tag).width;
       chain.forEach(function (led) {
         var col = b.colors[led.id];
         if (!col) return;
@@ -1094,10 +1217,24 @@
       c.restore();
     });
 
+    // where a dragged effect would land
+    if (S.fxDrop) {
+      c.save();
+      c.beginPath(); c.rect(TL.labelW, 0, w, h); c.clip();
+      c.strokeStyle = "#e8912d"; c.lineWidth = 2;
+      if (S.fxDrop.i >= 0) {
+        var db = S.blocks[S.fxDrop.i];
+        c.strokeRect(tlX(db.start) + 1, TL.headerH + S.fxDrop.i * TL.rowH + 5, db.length * TL.pxPerMs - 2, TL.rowH - 10);
+      } else {
+        c.beginPath(); c.moveTo(tlX(S.fxDrop.t), TL.headerH); c.lineTo(tlX(S.fxDrop.t), h); c.stroke();
+      }
+      c.restore();
+    }
+
     if (!S.blocks.length) {
       c.fillStyle = "#555";
       c.font = "11px system-ui";
-      c.fillText("No blocks yet — click a node to color it, or press + Block", TL.labelW + 12, TL.headerH + TL.rowH / 2 + 4);
+      c.fillText("No blocks yet — click a node to color it, drag in an effect, or press + Block", TL.labelW + 12, TL.headerH + TL.rowH / 2 + 4);
     }
 
     c.fillStyle = "#1a1a1a";
@@ -1247,6 +1384,38 @@
     return best === null ? { t: Math.round(t / grid) * grid, snapped: false } : { t: best, snapped: true };
   }
 
+  // ── Dropping effects ──
+  // On a block: that block gets the effect. Anywhere else: a new block at that time.
+  function fxDropAt(e) {
+    var p = tlPos(e), hit = tlHit(p.x, p.y);
+    return { i: hit ? hit.i : -1, t: Math.max(0, snapTime(tlTimeRaw(p.x)).t) };
+  }
+  tlScroll.addEventListener("dragover", function (e) {
+    if (!S.fxDrag) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    S.fxDrop = fxDropAt(e);
+    renderTimeline();
+  });
+  tlScroll.addEventListener("dragleave", function () { S.fxDrop = null; renderTimeline(); });
+  tlScroll.addEventListener("drop", function (e) {
+    if (!S.fxDrag) return;
+    e.preventDefault();
+    var at = fxDropAt(e), type = S.fxDrag;
+    S.fxDrag = S.fxDrop = null;
+    if (at.i >= 0) { setEffect(S.blocks[at.i], type); selectBlock(at.i); }
+    else addEffect(type, at.t);
+  });
+  container.addEventListener("dragover", function (e) {
+    if (S.fxDrag) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }
+  });
+  container.addEventListener("drop", function (e) {
+    if (!S.fxDrag) return;
+    e.preventDefault();
+    addEffect(S.fxDrag, S.playhead);
+    S.fxDrag = null;
+  });
+
   tlCanvas.addEventListener("mousedown", function (e) {
     var p = tlPos(e);
     if (p.y >= tlScroll.scrollTop + TL.headerH && p.x < TL.labelW) {
@@ -1361,7 +1530,7 @@
     });
     ledList.sort(function (a, b) { return a.id - b.id; });
     return {
-      version: 4,
+      version: 5,
       name: RGB.cleanName(animName.value),
       layout: { nodeRadius: S.nodeR, leds: ledList },
       zones: S.zones.map(function (z) { return { name: z.name }; }),
@@ -1374,7 +1543,8 @@
         return {
           name: b.name, start: b.start, length: b.length,
           inType: b.inType, inDur: b.inDur, outType: b.outType, outDur: b.outDur,
-          colors: colors
+          colors: colors,
+          effect: b.effect        // left out of the file when there is none
         };
       })
     };
@@ -1423,7 +1593,8 @@
         name: b.name, start: b.start || 0, length: Math.max(MIN_LEN, b.length || 1000),
         inType: b.inType || "hold", inDur: b.inDur || 0,
         outType: b.outType || "hold", outDur: b.outDur || 0,
-        colors: b.colors || {}
+        colors: b.colors || {},
+        effect: b.effect && FX.type(b.effect.type) ? Object.assign(FX.create(b.effect.type), b.effect) : undefined
       };
     });
     S.nextBlock = S.blocks.length + 1;
@@ -1537,7 +1708,10 @@
     status.textContent = c ? c.info.name + " (" + c.kind + ")" : "Not connected. Use Connect controller at the top.";
     status.style.color = c ? "#59b84c" : "";
     document.getElementById("ctl-config").classList.toggle("hidden", !c);
+    var note = document.getElementById("power-note");
+    note.classList.toggle("hidden", !c || c.kind === "Demo");
     if (c) {
+      note.textContent = "Power limit: " + c.state.maxMa + " mA. The more LEDs are lit, the more it dims them to stay under it. Change it in Map mode.";
       var old = c.state.rgbw === undefined;      // firmware 1.0
       document.getElementById("ctl-type-row").classList.toggle("hidden", old);
       document.getElementById("ctl-old").classList.toggle("hidden", !old);

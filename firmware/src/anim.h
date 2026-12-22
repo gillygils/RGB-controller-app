@@ -9,6 +9,10 @@
 //   per block, BOTTOM layer first:
 //     u32 start  u32 length  u8 inType  u8 outType  u32 inDur  u32 outDur
 //     u16 runs   then per run: u16 address  u16 count  u8 r  u8 g  u8 b
+// "OCA2" adds effects. After `runs` each block also has:
+//     u8 effect  u32 cycle  u16 size
+// With an effect (not 0) every run is a single LED, and its second number is the
+// LED's place in the pattern (0-65535) instead of a count. See effects.js.
 // Ramp types: 0 immediate, 1 linear, 2 ease in, 3 ease out, 4 easy ease.
 struct AnimInfo {
     char name[33];

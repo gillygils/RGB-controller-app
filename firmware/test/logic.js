@@ -27,15 +27,17 @@ const rnd = n => Math.floor(Math.random() * n);
 const hex = () => "#" + crypto.randomBytes(3).toString("hex");
 const OFF = "000000";
 
-function project(leds, blocks, duration = 3000, loop = true) {
+function project(leds, blocks, duration = 3000, loop = true, effects = false) {
   const p = { version: 4, name: "Rand " + rnd(1e6), loop, duration, layout: { leds: [] }, blocks: [] };
   const addr = [...Array(leds).keys()].sort(() => Math.random() - .5);      // scrambled wiring
-  for (let i = 0; i < leds; i++) p.layout.leds.push({ id: i + 5, x: i, y: 0, address: addr[i] });
+  for (let i = 0; i < leds; i++) p.layout.leds.push({ id: i + 5, x: i % 11, y: rnd(40), address: addr[i] });
   const types = ["hold", "linear", "easeInOut", "easeIn", "easeOut"];
   for (let b = 0; b < blocks; b++) {
     const colors = {}, same = hex();
+    const effect = effects && b % 3 < 2 ? { type: RGB.FX.TYPES[(effects + b) % 10].id, order: RGB.FX.ORDERS[rnd(8)].id, size: rnd(101), cycle: 20 + rnd(2000), fit: rnd(4) === 0 } : undefined;
     p.layout.leds.forEach(l => { if (rnd(3)) colors[l.id] = rnd(2) ? same : hex(); });
-    p.blocks.push({ name: "b" + b, start: rnd(duration), length: 50 + rnd(1500), inType: types[rnd(5)], inDur: rnd(900), outType: types[rnd(5)], outDur: rnd(900), colors });
+    p.blocks.push({ name: "b" + b, start: rnd(duration), length: 50 + rnd(1500), inType: types[rnd(5)], inDur: rnd(900), outType: types[rnd(5)], outDur: rnd(900), colors, effect });
+    if (effect) Object.assign(p.blocks[b], { start: rnd(300), length: 1500 + rnd(1500) });
   }
   return p;
 }
@@ -52,12 +54,12 @@ const tests = {
     // The Studio's own drawing code, lifted out of editor.js.
     const src = fs.readFileSync(path.join(root, "editor/editor.js"), "utf8");
     const cut = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); assert(i > 0 && j > i, a); return src.slice(i, j); };
-    const studio = new Function("S", cut("  var EASE = {", "  function dist(") + cut("  function blockAlpha(", "  // ══") + "return getLedColor;");
+    const studio = new Function("S", "FX", cut("  var EASE = {", "  function dist(") + cut("  function blockAlpha(", "  // ══") + "return getLedColor;");
     const { h, c } = await fresh();
     let worst = 0, checked = 0, differs = 0, bright = 0;
-    for (let round = 0; round < 25; round++) {
-      const p = project(60, 1 + rnd(8));
-      const S = { blocks: p.blocks, playhead: 0 }, color = studio(S);
+    for (let round = 0; round < 40; round++) {
+      const p = round < 15 ? project(60, 1 + rnd(8)) : project(60, 1 + round % 4, 3000, true, round);
+      const S = { blocks: p.blocks, playhead: 0, leds: Object.fromEntries(p.layout.leds.map(l => [l.id, l])) }, color = studio(S, RGB.FX);
       const r = await c.upload(RGB.animToBlob(p).bytes);
       assert(r.ok, r.err);
       let t = 0;
@@ -73,6 +75,7 @@ const tests = {
           }
         });
       }
+      await c("anim.delete", { name: p.name });
     }
     assert(worst <= 1, "off by " + worst); assert(bright > checked / 4, "mostly dark, proves little");
     await finish(h);
@@ -93,6 +96,16 @@ const tests = {
     assert.strictEqual((await c2("anim.list")).items.length, 0);
     assert.strictEqual((await c2("hello")).state.anim, "");
     await finish(h2);
+  },
+
+  async "storage limit, and saving over an existing name"() {
+    const { h, c } = await fresh();
+    const p = project(5, 1);
+    for (let i = 0; i < 32; i++) { p.name = "Show " + i; assert((await c.upload(RGB.animToBlob(p).bytes)).ok); }
+    assert((await c.upload(RGB.animToBlob(p).bytes)).ok, "same name again");
+    p.name = "One more"; assert(/full/.test((await c.upload(RGB.animToBlob(p).bytes)).err));
+    assert.strictEqual((await c("anim.list")).items.length, 32);
+    await finish(h);
   },
 
   async "play-once animation ends and hands back"() {
@@ -179,7 +192,7 @@ const tests = {
 
   async "bad input is refused, never fatal"() {
     const { h, c } = await fresh();
-    const good = RGB.animToBlob(project(40, 5)).bytes;
+    const good = RGB.animToBlob(project(40, 5, 3000, true, 3)).bytes;
     assert(!(await c.upload(good, 1)).ok, "wrong checksum");
     assert(!(await c("up.begin", { size: 1e6, crc: 0 })).ok);
     assert(!(await c("up.data", { off: 0, d: "AAAA" })).ok);

@@ -50,6 +50,7 @@ var RGB = (function () {
     }
     if (!project.blocks.length) throw new Error("This animation has no blocks yet.");
     var addr = {}, unmapped = {}, top = -1;
+    var fancy = project.blocks.some(function (b) { return b.effect; });
     (project.layout.leds || []).forEach(function (l) { addr[l.id] = l.address == null ? -1 : l.address; });
 
     var out = [];
@@ -58,7 +59,7 @@ var RGB = (function () {
     function u32(v) { v = Math.max(0, Math.round(v || 0)); u16(v & 65535); u16(v >>> 16); }
 
     var bytes = new TextEncoder().encode(cleanName(name || project.name));
-    [79, 67, 65, 49].forEach(u8);                      // "OCA1"
+    [79, 67, 65, fancy ? 50 : 49].forEach(u8);         // "OCA1", or "OCA2" when effects are used
     u8(project.loop === false ? 0 : 1);
     u8(bytes.length);
     u16(project.blocks.length);
@@ -67,29 +68,32 @@ var RGB = (function () {
 
     // The file lists the top layer first; the controller paints bottom up.
     project.blocks.slice().reverse().forEach(function (b) {
-      var px = {};
+      var px = {}, fx = b.effect ? FX.prepare(b, project.layout.leds) : null, pos = {};
       Object.keys(b.colors || {}).forEach(function (id) {
         if (!(id in addr)) return;
         if (addr[id] < 0) { unmapped[id] = true; return; }
         px[addr[id]] = parseInt(b.colors[id].slice(1), 16);
+        if (fx) pos[addr[id]] = fx.pos[id];
       });
       var runs = [];
       Object.keys(px).map(Number).sort(function (a, c) { return a - c; }).forEach(function (a) {
         var last = runs[runs.length - 1];
         top = Math.max(top, a);
-        if (last && last.at + last.n === a && last.c === px[a]) last.n++;
-        else runs.push({ at: a, n: 1, c: px[a] });
+        if (!fx && last && last.at + last.n === a && last.c === px[a]) last.n++;
+        else runs.push({ at: a, n: 1, c: px[a], p: pos[a] });
       });
       u32(b.start); u32(b.length);
       u8(RAMP[b.inType] || 0); u8(RAMP[b.outType] || 0);
       u32(b.inDur); u32(b.outDur);
       u16(runs.length);
-      runs.forEach(function (r) { u16(r.at); u16(r.n); u8(r.c >> 16); u8(r.c >> 8); u8(r.c); });
+      if (fancy) { u8(fx ? fx.n : 0); u32(fx ? fx.cycle : 0); u16(fx ? fx.size : 0); }
+      // Effects need each LED's place in the pattern, so those are listed one by one.
+      runs.forEach(function (r) { u16(r.at); u16(fx ? r.p : r.n); u8(r.c >> 16); u8(r.c >> 8); u8(r.c); });
     });
     if (top < 0) {
       throw new Error("None of the colored LEDs has an address yet. In the Studio's Map mode, select your LEDs and press Number Selected.");
     }
-    return { bytes: Uint8Array.from(out), name: new TextDecoder().decode(bytes), unmapped: Object.keys(unmapped).length, topAddress: top };
+    return { bytes: Uint8Array.from(out), name: new TextDecoder().decode(bytes), unmapped: Object.keys(unmapped).length, topAddress: top, format: fancy ? 2 : 1 };
   }
 
   // ── Connection: everything above the cable ──
@@ -172,6 +176,7 @@ var RGB = (function () {
     // Saves on the controller and starts playing it.
     self.upload = async function (blob, progress) {
       if (self.info && blob.bytes.length > self.info.maxAnim) throw new Error("This animation is too big for the controller");
+      if (self.info && blob.format > (self.info.anim || 1)) throw new Error("This animation uses effects, which this controller's firmware can't play yet. Update the firmware first.");
       var STEP = 384;
       await self.request("up.begin", { size: blob.bytes.length, crc: crc32(blob.bytes) });
       for (var off = 0; off < blob.bytes.length; off += STEP) {
@@ -311,7 +316,7 @@ var RGB = (function () {
       function fail(e) { out.ok = false; out.err = e; dirty = false; }
       switch (m.cmd) {
         case "hello":
-          Object.assign(out, { name: "Demo controller", fw: "demo", proto: 1, maxLeds: 300, maxAnim: 49152, packet: 512, state: s });
+          Object.assign(out, { name: "Demo controller", fw: "demo", proto: 1, anim: 2, maxLeds: 300, maxAnim: 49152, packet: 512, state: s });
           dirty = false; break;
         case "set":
           ["brightness", "speed", "color", "scene"].forEach(function (k) { if (k in m) s[k] = m[k]; });

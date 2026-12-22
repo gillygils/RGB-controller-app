@@ -167,6 +167,48 @@ function fakePorts(ids) {
       await h.end(); return "edit to LED in " + lag + " ms";
     },
 
+    async "effects: drag in, tweak, same on the LEDs live and saved"() {
+      const h = await board(), ctx = await browser.newContext({ viewport: { width: 1360, height: 820 } }), st = await open(ctx, "studio fx", "/editor/", h, [0]);
+      await st.setInputFiles("#file-input", file({ ...project, blocks: [] }));
+      await st.click("[data-mode=animate]");
+      const rows = async () => { const [d] = await Promise.all([st.waitForEvent("download"), st.click("#btn-export")]); return JSON.parse(fs.readFileSync(await d.path())).blocks; };
+      const tl = await st.locator("#timeline-canvas").boundingBox();
+      // New block where it is dropped, on every LED.
+      await st.dragAndDrop("[data-effect=chase]", "#timeline-canvas", { targetPosition: { x: 120 + (tl.width - 150) / 2, y: 60 } });
+      let b = await rows();
+      assert.strictEqual(b.length, 1); assert.strictEqual(b[0].effect.type, "chase"); assert.strictEqual(Object.keys(b[0].colors).length, 12);
+      assert(Math.abs(b[0].start - 1000) <= 50, "lands at the drop time, got " + b[0].start);
+      // Dropping on a block changes that block.
+      await st.dragAndDrop("[data-effect=comet]", "#timeline-canvas", { targetPosition: { x: 120 + (tl.width - 150) * 0.5, y: 39 } });
+      b = await rows(); assert.strictEqual(b.length, 1); assert.strictEqual(b[0].effect.type, "comet"); assert.strictEqual(b[0].name, "Comet");
+      // Only the chosen LEDs: box-select the left half, then click a tile.
+      const box = await st.locator("#main-canvas").boundingBox();
+      await st.mouse.move(box.x + 5, box.y + 5); await st.mouse.down(); await st.mouse.move(box.x + box.width / 2, box.y + box.height - 5, { steps: 4 }); await st.mouse.up();
+      await st.click("[data-effect=wipe]");
+      b = await rows(); assert.strictEqual(b.length, 2); assert.deepStrictEqual(Object.keys(b[0].colors), ["0", "1", "2", "3", "4", "5"]); assert(b[0].effect.fit);
+      // Settings, and removing the effect.
+      await st.selectOption("#fx-type", "theater"); await st.selectOption("#fx-order", "ends");
+      await st.fill("#fx-cycle", "350"); await st.press("#fx-cycle", "Enter");
+      await st.evaluate(() => { const s = document.getElementById("fx-size"); s.value = 60; s.dispatchEvent(new Event("input", { bubbles: true })); });
+      b = await rows(); assert.deepStrictEqual(b[0].effect, { type: "theater", order: "ends", size: 60, cycle: 350, fit: false });
+      await st.selectOption("#fx-type", ""); assert(!("effect" in (await rows())[0]));
+      await st.click("#btn-block-delete");
+
+      // On the LEDs: live while playing, then the saved copy.
+      await st.click("#ctl-btn"); await st.click("[data-connect=USB]");
+      await until("connected", async () => (await st.textContent("#ctl-label")) === "OCC-RGB-TEST");
+      assert(/500 mA/.test(await st.textContent("#power-note")));
+      const seen = new Set(), moving = async () => { const l = (await h.dump()).leds.slice(0, 12).join(); if (/[1-9a-f]/.test(l)) seen.add(l); return seen.size > 8; };
+      await st.click("#btn-play"); await until("moves live", moving);
+      if (shots) await st.screenshot({ path: shots + "/studio-fx.png" });
+      await st.click("#btn-send"); await until("saved", async () => /^Saved/.test(await st.textContent("#send-status")));
+      seen.clear(); await until("saved copy moves", moving);
+      // Older firmware can't play effects: say so instead of failing oddly.
+      const err = await st.evaluate(async p => { const c = await RGB.connectDemo(); c.info.anim = undefined; try { await c.upload(RGB.animToBlob(p)); } catch (e) { return e.message; } }, { ...project, blocks: b.map(x => ({ ...x, effect: { type: "chase", order: "strip", size: 20, cycle: 500, fit: false } })) });
+      assert(/Update the firmware/.test(err), err);
+      await h.end();
+    },
+
     async "exported file opened on the phone, sent by Bluetooth"() {
       const h = await board(), ctx = await browser.newContext(devices["Pixel 7"]), ph = await open(ctx, "phone2", "/", h, [2]);
       const desk = await browser.newContext(), st = await open(desk, "studio2", "/editor/");

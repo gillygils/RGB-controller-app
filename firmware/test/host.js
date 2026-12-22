@@ -44,5 +44,5 @@ exports.Host = class {
 
 // controller.js as Node sees it, for tests without a browser.
 exports.loadRGB = () => new Function("window", "navigator", "localStorage",
-  fs.readFileSync(path.join(root, "controller.js"), "utf8") + "; return RGB;")({}, {}, {});
+  fs.readFileSync(path.join(root, "effects.js"), "utf8") + fs.readFileSync(path.join(root, "controller.js"), "utf8") + "; RGB.FX = FX; return RGB;")({}, {}, {});
 exports.root = root;

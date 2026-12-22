@@ -609,3 +609,24 @@ body {
 .ctl-detail { padding: 6px 8px; font-size: 11px; color: var(--text-muted); }
 #ctl-config { margin-top: 8px; }
 .tool-btn:disabled { opacity: .5; cursor: default; }
+
+/* ── Effects ── */
+.fx-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.fx-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 2px 4px;
+  font-size: 10px;
+  color: var(--text-muted);
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: grab;
+  user-select: none;
+}
+.fx-tile:hover { color: var(--text); border-color: var(--accent); }
+.fx-tile canvas { width: 60px; height: 8px; pointer-events: none; }
+#fx-opts { margin-top: 6px; }
+#fx-opts input[type="range"] { flex: 1; min-width: 0; }

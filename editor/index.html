@@ -113,7 +113,7 @@
               <p class="prop-hint hidden" id="ctl-old">Update the controller firmware to use RGBW LEDs.</p>
               <label>LEDs on the strip <input type="number" id="ctl-leds" min="1" max="300"></label>
               <label>Power limit <input type="number" id="ctl-ma" min="100" max="60000" step="100">mA</label>
-              <p class="prop-hint">Keep the limit at 500 while the strip runs off USB. Raise it to what your 5V supply can deliver.</p>
+              <p class="prop-hint">LEDs dim to stay under this. Keep it at 500 while the strip runs off USB. With its own supply, set it to about 80% of what the supply is rated for.</p>
             </div>
           </div>
 
@@ -178,12 +178,26 @@
             <button class="tool-btn small full" id="btn-new-block">+ New Block</button>
           </div>
 
+          <div class="prop-section">
+            <h4>Effects</h4>
+            <p class="prop-hint">Select LEDs (or none for all), then drag an effect onto the timeline. Drop it on a block to make that block move.</p>
+            <div class="fx-grid" id="fx-grid"></div>
+          </div>
+
           <div class="prop-section" id="block-props">
             <h4>Block</h4>
             <label>Name <input type="text" id="block-name"></label>
             <div class="field-row">
               <label>Start <input type="number" id="block-start" min="0" step="50"></label>
               <label>Length <input type="number" id="block-length" min="50" step="50"></label>
+            </div>
+            <h4 class="sub">Effect</h4>
+            <select id="fx-type"></select>
+            <div id="fx-opts">
+              <label>Direction <select id="fx-order"></select></label>
+              <label id="fx-size-row"><span id="fx-size-label">Length</span> <input type="range" id="fx-size" min="1" max="100"><span id="fx-size-val"></span></label>
+              <label id="fx-cycle-row">One pass <input type="number" id="fx-cycle" min="20" max="600000" step="50">ms</label>
+              <label class="checkbox-row"><input type="checkbox" id="fx-fit"> One pass over the whole block</label>
             </div>
             <h4 class="sub">Ramp in</h4>
             <div class="ramp-row">
@@ -225,6 +239,7 @@
             <h4>Controller</h4>
             <label class="checkbox-row"><input type="checkbox" id="live-preview" checked> Live preview on the LEDs</label>
             <button class="tool-btn small full accent" id="btn-send">Save to controller</button>
+            <p class="prop-hint hidden" id="power-note"></p>
             <p class="prop-hint" id="send-status">Saved animations play from the phone app.</p>
           </div>
         </div>
@@ -260,6 +275,7 @@
 
   </div>
 
+<script src="../effects.js"></script>
 <script src="../controller.js"></script>
 <script src="editor.js"></script>
 </body>
