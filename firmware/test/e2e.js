@@ -143,6 +143,15 @@ function fakePorts(ids) {
 
       const addrs = async () => { const [d] = await Promise.all([st.waitForEvent("download"), st.click("#btn-export")]); const p = JSON.parse(fs.readFileSync(await d.path())); assert.strictEqual(p.blocks.length, 2); return p.layout.leds.map(l => l.address); };
       assert((await addrs()).some(a => a >= 0));
+      // Checking and shifting the map: node 1 is address 10 here.
+      await click(1); await until("clicked node lights its LED", () => only(10));
+      await st.click("#btn-shift-up"); await click(1); await until("shifted by one", () => only(11));
+      await st.click("#btn-shift-down"); await click(1); await until("and back", () => only(10));
+      await st.fill("#ctl-leds", "3"); await st.press("#ctl-leds", "Enter"); await until("3 LEDs", async () => (await h.dump()).leds.length === 3);
+      await st.click("#btn-start-scan"); assert(/first LED/.test(await st.textContent("#scan-text")));
+      for (let i = 0; i < 3; i++) await st.click("#btn-scan-skip");
+      await until("scan explains why it ended", async () => /finished at LED 2/.test(await st.textContent("#scan-result")));
+      await st.fill("#ctl-leds", "60"); await st.press("#ctl-leds", "Enter"); await until("60 LEDs", async () => (await h.dump()).leds.length === 60);
       await st.click("#btn-start-scan"); await st.click("#btn-clear-addr");
       assert((await addrs()).every(a => a === -1), "addresses wiped"); assert(await st.isVisible("#btn-start-scan"), "scan stopped");
       await st.selectOption("#ctl-type", "rgbw"); await sleep(400);

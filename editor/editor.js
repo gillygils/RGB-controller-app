@@ -453,11 +453,14 @@
           S.selected = {};
           S.selected[hit.id] = true;
         }
+        // Light the real LED, so the mapping can be checked by clicking around.
+        S.probe = hit.address;
         updateSelCount();
         render();
         return;
       }
       if (!S.scanning) {
+        S.probe = -1;
         if (!e.shiftKey) S.selected = {};
         S.dragging = true;
         S.dragMode = "boxSelect";
@@ -1651,6 +1654,19 @@
     });
   }
 
+  // Shift every address
+  function shiftAll(by) {
+    var mapped = Object.keys(S.leds).filter(function (k) { return S.leds[k].address >= 0; });
+    if (by < 0 && mapped.some(function (k) { return S.leds[k].address === 0; })) {
+      alert("One node is already LED 0, so the numbers can't go any lower."); return;
+    }
+    scanTo(-1);
+    mapped.forEach(function (k) { S.leds[k].address += by; });
+    render();
+  }
+  document.getElementById("btn-shift-down").addEventListener("click", function () { shiftAll(-1); });
+  document.getElementById("btn-shift-up").addEventListener("click", function () { shiftAll(1); });
+
   // Reset addresses
   document.getElementById("btn-clear-addr").addEventListener("click", function () {
     var mapped = Object.keys(S.leds).filter(function (k) { return S.leds[k].address >= 0; });
@@ -1672,20 +1688,32 @@
 
   // Scan & Place
   var scanBtn = document.getElementById("btn-start-scan");
-  var scanStatusEl = document.getElementById("scan-current");
+  var scanText = document.getElementById("scan-text");
+  var scanResult = document.getElementById("scan-result");
 
   function scanTo(addr) {
+    scanResult.classList.add("hidden");
     S.scanning = !!S.conn && addr >= 0 && addr < S.conn.state.leds;
     S.scanAddr = S.scanning ? addr : 0;
     S.probe = S.scanning ? addr : -1;
     updateScanUI(); render();
   }
-  function scanNext() { scanTo(S.scanAddr + 1); }
+  function scanNext() {
+    var last = S.scanAddr;
+    scanTo(last + 1);
+    if (S.scanning) return;
+    var empty = Object.keys(S.leds).filter(function (k) { return S.leds[k].address < 0; }).length;
+    scanResult.textContent = "Scan finished at LED " + last + ", because the strip is set to " + (last + 1) + " LEDs. " +
+      (empty ? empty + (empty > 1 ? " nodes have" : " node has") + " no address." : "Every node has an address.");
+    scanResult.classList.remove("hidden");
+  }
   scanBtn.addEventListener("click", function () { if (!needController()) scanTo(0); });
   document.getElementById("btn-scan-skip").addEventListener("click", function () { if (S.scanning) scanNext(); });
   document.getElementById("btn-scan-stop").addEventListener("click", function () { scanTo(-1); });
   function updateScanUI() {
-    if (scanStatusEl) scanStatusEl.textContent = S.scanAddr;
+    scanText.textContent = S.scanAddr === 0
+      ? "The first LED on the strip (LED 0) is lit now. Click its node."
+      : "LED " + S.scanAddr + " is lit now. Click its node.";
     var sd = document.getElementById("scan-status");
     if (sd) sd.classList.toggle("hidden", !S.scanning);
     if (scanBtn) scanBtn.classList.toggle("hidden", S.scanning);

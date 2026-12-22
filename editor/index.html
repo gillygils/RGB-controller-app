@@ -136,10 +136,11 @@
 
           <div class="prop-section">
             <h4>Scan &amp; Place</h4>
-            <p class="prop-hint">Walks through each LED on the chain. When one lights up, click the node it belongs to.</p>
+            <p class="prop-hint">Lights one LED at a time, starting with the first. Click the node for the LED that is lit now, and the next one lights.</p>
             <button class="tool-btn small full" id="btn-start-scan">Start Scan</button>
+            <p class="prop-hint hidden" id="scan-result"></p>
             <div id="scan-status" class="scan-status hidden">
-              <span>LED <strong id="scan-current">0</strong> is lit — click its node</span>
+              <span id="scan-text"></span>
               <div class="scan-actions">
                 <button class="tool-btn small" id="btn-scan-skip">Skip</button>
                 <button class="tool-btn small danger" id="btn-scan-stop">Stop</button>
@@ -160,6 +161,11 @@
 
           <div class="prop-section">
             <label class="checkbox-row"><input type="checkbox" id="show-addresses" checked> Show addresses</label>
+            <p class="prop-hint">To check your mapping, click a node: its real LED lights up. If every one is off by the same amount, shift them all.</p>
+            <div class="btn-row">
+              <button class="tool-btn small" id="btn-shift-down">Shift All &minus;1</button>
+              <button class="tool-btn small" id="btn-shift-up">Shift All +1</button>
+            </div>
             <button class="tool-btn small full danger" id="btn-clear-addr" style="margin-top:8px">Reset All Addresses</button>
           </div>
         </div>
