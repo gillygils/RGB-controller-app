@@ -1,0 +1,30 @@
+#pragma once
+#include "config.h"
+#include <stddef.h>
+
+// What the controller logic needs from the outside world. main.cpp, storage.cpp,
+// ble_link.cpp and friend_sync.cpp implement it on the chip; test/host/host.cpp
+// implements it on a PC so the real controller code can be tested without a board.
+
+// Links: 0 = USB, 1 = UART, 2.. = Bluetooth connections.
+#define LINK_COUNT 5
+
+void halSend(int link, const char* data, size_t len);
+uint16_t halPacketSize(int link);   // biggest write the link accepts in one go
+
+bool storeSettingsLoad(Settings& s);
+void storeSettingsSave(const Settings& s);
+bool storeAnimSave(const char* name, const uint8_t* data, size_t len);
+uint8_t* storeAnimLoad(const char* name, size_t& len);          // malloc'd, or nullptr
+bool storeAnimDelete(const char* name);
+void storeAnimList(void (*each)(const uint8_t* head, size_t headLen, size_t size, void* ctx), void* ctx);
+
+struct __attribute__((packed)) SyncPacket {
+    uint32_t magic;
+    uint32_t code;
+    uint32_t rev;        // higher = more recent change
+    uint8_t scene, brightness, speed, r, g, b;
+};
+void syncEnable(bool on);
+void syncSend(const SyncPacket& p);
+bool syncReceive(SyncPacket& p);

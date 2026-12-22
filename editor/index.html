@@ -19,6 +19,20 @@
         </div>
       </div>
       <div class="toolbar-right">
+        <div class="ctl">
+          <button class="tool-btn" id="ctl-btn"><span class="ctl-dot"></span><span id="ctl-label">Connect controller</span></button>
+          <div class="ctl-menu hidden" id="ctl-menu">
+            <div id="ctl-offline">
+              <button class="ctl-item" data-connect="USB">USB cable</button>
+              <button class="ctl-item" data-connect="BLE">Bluetooth</button>
+              <button class="ctl-item" data-connect="Demo">Demo (no hardware)</button>
+            </div>
+            <div id="ctl-online" class="hidden">
+              <div class="ctl-detail" id="ctl-detail"></div>
+              <button class="ctl-item" id="ctl-disconnect">Disconnect</button>
+            </div>
+          </div>
+        </div>
         <button class="tool-btn" id="btn-new">New</button>
         <label class="tool-btn">Load<input type="file" id="file-input" accept=".json" hidden></label>
         <button class="tool-btn accent" id="btn-export">Export .json</button>
@@ -84,12 +98,16 @@
 
         <div id="prop-map" class="hidden">
           <h3>Map Mode</h3>
-          <p class="prop-hint">Connect your ESP32 via USB to map nodes to real LED addresses.</p>
+          <p class="prop-hint">Tell the Studio which node is which LED on your strip.</p>
 
           <div class="prop-section">
             <h4>Controller</h4>
-            <button class="tool-btn small full" id="btn-serial-connect">Connect via USB</button>
             <div id="serial-status" class="serial-status">Not connected</div>
+            <div id="ctl-config" class="hidden">
+              <label>LEDs on the strip <input type="number" id="ctl-leds" min="1" max="300"></label>
+              <label>Power limit <input type="number" id="ctl-ma" min="100" max="60000" step="100">mA</label>
+              <p class="prop-hint">Keep the limit at 500 while the strip runs off USB. Raise it to what your 5V supply can deliver.</p>
+            </div>
           </div>
 
           <div class="prop-section">
@@ -184,8 +202,16 @@
 
           <div class="prop-section">
             <h4>Animation</h4>
+            <label>Name <input type="text" id="anim-name" value="My animation" maxlength="32"></label>
             <label>Duration <input type="number" id="anim-duration" value="2000" min="100" max="600000" step="100">ms</label>
             <label class="checkbox-row"><input type="checkbox" id="anim-loop" checked> Loop</label>
+          </div>
+
+          <div class="prop-section">
+            <h4>Controller</h4>
+            <label class="checkbox-row"><input type="checkbox" id="live-preview" checked> Live preview on the LEDs</label>
+            <button class="tool-btn small full accent" id="btn-send">Save to controller</button>
+            <p class="prop-hint" id="send-status">Saved animations play from the phone app.</p>
           </div>
         </div>
       </div>
@@ -220,6 +246,7 @@
 
   </div>
 
+<script src="../controller.js"></script>
 <script src="editor.js"></script>
 </body>
 </html>

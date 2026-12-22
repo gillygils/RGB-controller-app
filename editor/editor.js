@@ -27,10 +27,10 @@
     // scanning
     scanning: false,
     scanAddr: 0,
-    serialPort: null,
-    serialWriter: null,
-    serialConnected: false,
-    serialLedCount: 0,
+    // controller
+    conn: null,        // RGB connection (see ../controller.js), null = not connected
+    probe: -1,         // address lit by Identify / Scan, -1 = none
+    livePreview: true,
     // animation
     // blocks: {name, start, length, inType, inDur, outType, outDur, colors: {ledId: "#rrggbb"}}
     // index 0 is the top layer; LEDs a block doesn't set show through to lower blocks.
@@ -441,8 +441,9 @@
     } else if (S.mode === "map") {
       if (hit) {
         if (S.scanning) {
+          Object.keys(S.leds).forEach(function (k) { if (S.leds[k].address === S.scanAddr) S.leds[k].address = -1; });
           hit.address = S.scanAddr;
-          render();
+          scanNext();
           return;
         }
         if (e.shiftKey) {
@@ -616,6 +617,7 @@
   var modeBtns = document.querySelectorAll(".mode-btn");
   function setMode(mode) {
     S.mode = mode;
+    if (mode !== "map") { S.probe = -1; S.scanning = false; updateScanUI(); }
     modeBtns.forEach(function (b) { b.classList.toggle("active", b.dataset.mode === mode); });
     document.getElementById("layout-tools").classList.toggle("hidden", mode !== "layout");
     document.getElementById("prop-layout").classList.toggle("hidden", mode !== "layout");
@@ -1340,19 +1342,24 @@
     if (!confirm("Start a new project?")) return;
     S.leds = {}; S.nextId = 0; S.selected = {}; S.zones = []; S.activeZone = -1;
     S.blocks = []; S.activeBlock = -1; S.nextBlock = 1; S.playhead = 0; S.playing = false;
+    animName.value = "My animation";
     closePop();
     countLeds(); updateSelCount(); refreshAnim();
   });
 
-  document.getElementById("btn-export").addEventListener("click", function () {
+  var animName = document.getElementById("anim-name");
+  animName.addEventListener("change", function () { animName.value = RGB.cleanName(animName.value); });
+
+  function projectData() {
     var ledList = [];
     Object.keys(S.leds).forEach(function (id) {
       var l = S.leds[id];
       ledList.push({ id: l.id, x: Math.round(l.x * 10) / 10, y: Math.round(l.y * 10) / 10, address: l.address, zone: l.zone });
     });
     ledList.sort(function (a, b) { return a.id - b.id; });
-    var data = {
+    return {
       version: 4,
+      name: RGB.cleanName(animName.value),
       layout: { nodeRadius: S.nodeR, leds: ledList },
       zones: S.zones.map(function (z) { return { name: z.name }; }),
       duration: S.duration,
@@ -1368,10 +1375,15 @@
         };
       })
     };
+  }
+
+  document.getElementById("btn-export").addEventListener("click", function () {
+    var data = projectData();
     var blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     var a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "animation.json";
+    a.download = data.name.replace(/[^\w\- ]+/g, "").trim().replace(/ +/g, "-") + ".json";
+    if (a.download === ".json") a.download = "animation.json";
     a.click();
     URL.revokeObjectURL(a.href);
   });
@@ -1397,6 +1409,7 @@
         if (l.id >= S.nextId) S.nextId = l.id + 1;
       });
     }
+    animName.value = RGB.cleanName(data.name);
     S.zones = (data.zones || []).map(function (z) { return { name: z.name }; });
     S.activeZone = S.zones.length > 0 ? 0 : -1;
     S.duration = data.duration || 2000;
@@ -1412,9 +1425,11 @@
     });
     S.nextBlock = S.blocks.length + 1;
     S.activeBlock = -1; S.selected = {}; S.playhead = 0; S.playing = false;
-    fitView();
     countLeds();
     setMode(S.blocks.length ? "animate" : "layout");
+    resizeCanvases();      // the timeline may just have taken some of the height
+    fitView();
+    render();
   }
 
   function fitView() {
@@ -1498,64 +1513,119 @@
   }
 
   // ══════════════════════════════════════
-  //  WebSerial
+  //  Controller connection
   // ══════════════════════════════════════
-  function updateSerialUI() {
-    var btn = document.getElementById("btn-serial-connect");
+  var ctlBtn = document.getElementById("ctl-btn");
+  var ctlMenu = document.getElementById("ctl-menu");
+  var ledsInput = document.getElementById("ctl-leds");
+  var maInput = document.getElementById("ctl-ma");
+  var sendStatus = document.getElementById("send-status");
+  var liveCheck = document.getElementById("live-preview");
+
+  function updateConnUI() {
+    var c = S.conn;
+    ctlBtn.classList.toggle("connected", !!c);
+    document.getElementById("ctl-label").textContent = c ? c.info.name : "Connect controller";
+    document.getElementById("ctl-offline").classList.toggle("hidden", !!c);
+    document.getElementById("ctl-online").classList.toggle("hidden", !c);
+    document.getElementById("ctl-detail").textContent = c ? "Connected by " + c.kind + ", firmware " + c.info.fw : "";
     var status = document.getElementById("serial-status");
-    if (!btn || !status) return;
-    if (S.serialConnected) {
-      btn.textContent = "Disconnect"; btn.style.background = "#d4453a";
-      status.textContent = "Connected — " + S.serialLedCount + " LEDs"; status.style.color = "#59b84c";
-    } else {
-      btn.textContent = "Connect via USB"; btn.style.background = "";
-      status.textContent = "Not connected"; status.style.color = "#888";
+    status.textContent = c ? c.info.name + " (" + c.kind + ")" : "Not connected. Use Connect controller at the top.";
+    status.style.color = c ? "#59b84c" : "";
+    document.getElementById("ctl-config").classList.toggle("hidden", !c);
+    if (c) {
+      ledsInput.max = c.info.maxLeds;
+      if (document.activeElement !== ledsInput) ledsInput.value = c.state.leds;
+      if (document.activeElement !== maInput) maInput.value = c.state.maxMa;
     }
   }
-  async function serialConnect() {
-    if (S.serialConnected) {
-      try {
-        if (S.serialWriter) { S.serialWriter.releaseLock(); S.serialWriter = null; }
-        if (S.serialPort) { await S.serialPort.close(); S.serialPort = null; }
-      } catch (e) {}
-      S.serialConnected = false; updateSerialUI(); return;
-    }
-    if (!("serial" in navigator)) { alert("WebSerial not supported. Use Chrome or Edge."); return; }
+
+  async function connect(kind) {
+    ctlMenu.classList.add("hidden");
+    if (S.conn) return;
+    document.getElementById("ctl-label").textContent = "Connecting...";
     try {
-      S.serialPort = await navigator.serial.requestPort();
-      await S.serialPort.open({ baudRate: 115200 });
-      S.serialWriter = S.serialPort.writable.getWriter();
-      S.serialConnected = true;
-      await serialSend("COUNT\n");
-      await serialReadResponse(function (line) {
-        var m = line.match(/^COUNT:(\d+)/);
-        if (m) S.serialLedCount = parseInt(m[1]);
+      var c = await RGB["connect" + kind]();
+      S.conn = c;
+      c.on("state", updateConnUI);
+      c.on("close", function () {
+        if (S.conn !== c) return;
+        S.conn = null; S.probe = -1; S.scanning = false; liveSent = null;
+        updateScanUI(); updateConnUI(); render();
       });
-      updateSerialUI();
-    } catch (e) { S.serialConnected = false; updateSerialUI(); }
+    } catch (e) {
+      if (!RGB.cancelled(e)) alert(e.message);
+    }
+    updateConnUI();
   }
-  async function serialSend(msg) {
-    if (!S.serialWriter) return;
-    await S.serialWriter.write(new TextEncoder().encode(msg));
+  ctlBtn.addEventListener("click", function (e) { e.stopPropagation(); ctlMenu.classList.toggle("hidden"); });
+  document.addEventListener("click", function (e) { if (!ctlMenu.contains(e.target)) ctlMenu.classList.add("hidden"); });
+  ctlMenu.querySelectorAll("[data-connect]").forEach(function (b) {
+    b.addEventListener("click", function () { connect(b.dataset.connect); });
+  });
+  document.getElementById("ctl-disconnect").addEventListener("click", function () {
+    ctlMenu.classList.add("hidden");
+    if (S.conn) S.conn.close();
+  });
+  ledsInput.addEventListener("change", function () {
+    if (S.conn) S.conn.latest("config", { leds: Math.max(1, Math.min(S.conn.info.maxLeds, parseInt(ledsInput.value) || 1)) });
+    ledsInput.blur();
+  });
+  maInput.addEventListener("change", function () {
+    if (S.conn) S.conn.latest("config", { maxMa: Math.max(100, parseInt(maInput.value) || 500) });
+    maInput.blur();
+  });
+
+  // ── Live preview: the real LEDs copy the canvas ──
+  var liveSent = null, liveAt = 0;
+  liveCheck.addEventListener("change", function () { S.livePreview = liveCheck.checked; });
+
+  // Colors by LED address, or null when the canvas has nothing to show.
+  function liveFrame() {
+    var rgb = new Uint8Array(S.conn.state.leds * 3);
+    if (S.probe >= 0) {
+      rgb.fill(255, S.probe * 3, S.probe * 3 + 3);
+      return rgb;
+    }
+    if (S.mode !== "animate" || !S.livePreview || !S.blocks.length) return null;
+    Object.keys(S.leds).forEach(function (id) {
+      var a = S.leds[id].address;
+      if (a >= 0 && a < S.conn.state.leds) rgb.set(hexToRgb(getLedColor(id)), a * 3);
+    });
+    return rgb;
   }
-  async function serialReadResponse(handler) {
-    if (!S.serialPort || !S.serialPort.readable) return;
-    var decoder = new TextDecoder(), reader = S.serialPort.readable.getReader(), buf = "";
+  setInterval(function () {
+    if (!S.conn) return;
+    var f = liveFrame(), now = performance.now();
+    if (!f) {
+      if (liveSent) { liveSent = null; S.conn.request("live.stop").catch(function () {}); }
+      return;
+    }
+    // Unchanged pictures are repeated now and then, or the controller would
+    // decide the Studio is gone and go back to its own scene.
+    var same = liveSent && liveSent.length === f.length && f.every(function (v, i) { return v === liveSent[i]; });
+    if ((!same || now - liveAt > 700) && S.conn.frame(f)) { liveSent = f; liveAt = now; }
+  }, 20);
+
+  // ── Save to controller ──
+  document.getElementById("btn-send").addEventListener("click", async function () {
+    var btn = this;
+    function say(text, bad) { sendStatus.textContent = text; sendStatus.style.color = bad ? "#d4453a" : ""; }
+    if (!S.conn) { say("Connect a controller first.", true); return; }
+    btn.disabled = true;
     try {
-      var to = setTimeout(function () { reader.cancel(); }, 2000);
-      while (true) {
-        var r = await reader.read();
-        if (r.done) break;
-        buf += decoder.decode(r.value, { stream: true });
-        var lines = buf.split("\n"); buf = lines.pop();
-        lines.forEach(function (l) { handler(l.trim()); });
-      }
-      clearTimeout(to);
-    } catch (e) {}
-    reader.releaseLock();
-  }
-  var serialBtn = document.getElementById("btn-serial-connect");
-  if (serialBtn) serialBtn.addEventListener("click", serialConnect);
+      var blob = RGB.animToBlob(projectData());
+      say("Sending...");
+      await S.conn.upload(blob, function (p) { say("Sending... " + Math.round(p * 100) + "%"); });
+      // Hand the LEDs over to the saved copy.
+      liveCheck.checked = S.livePreview = false; liveSent = null;
+      var note = "";
+      if (blob.unmapped) note += " " + blob.unmapped + " LED" + (blob.unmapped > 1 ? "s have" : " has") + " no address and will stay dark.";
+      if (blob.topAddress >= S.conn.state.leds) note += " Some addresses are past the controller's LED count (" + S.conn.state.leds + ").";
+      say("Saved. The controller is playing \u201c" + blob.name + "\u201d. Tick live preview to go back to editing on the LEDs." + note);
+    } catch (e) { say(e.message, true); }
+    btn.disabled = false;
+  });
 
   // Quick Number
   var quickNumBtn = document.getElementById("btn-quick-number");
@@ -1574,40 +1644,29 @@
   }
 
   // Identify
-  var identifyBtn = document.getElementById("btn-identify");
-  if (identifyBtn) {
-    identifyBtn.addEventListener("click", async function () {
-      var addr = parseInt(document.getElementById("identify-addr").value) || 0;
-      if (!S.serialConnected) { alert("Connect ESP32 first"); return; }
-      await serialSend("IDENTIFY:" + addr + "\n");
-    });
+  function needController() {
+    if (!S.conn) alert("Connect a controller first (top right).");
+    return !S.conn;
   }
-  var allOffBtn = document.getElementById("btn-all-off");
-  if (allOffBtn) allOffBtn.addEventListener("click", async function () { if (S.serialConnected) await serialSend("OFF\n"); });
+  document.getElementById("btn-identify").addEventListener("click", function () {
+    if (!needController()) S.probe = Math.max(0, parseInt(document.getElementById("identify-addr").value) || 0);
+  });
+  document.getElementById("btn-all-off").addEventListener("click", function () { if (!S.scanning) S.probe = -1; });
 
   // Scan & Place
   var scanBtn = document.getElementById("btn-start-scan");
-  var scanSkipBtn = document.getElementById("btn-scan-skip");
-  var scanStopBtn = document.getElementById("btn-scan-stop");
   var scanStatusEl = document.getElementById("scan-current");
 
-  if (scanBtn) scanBtn.addEventListener("click", async function () {
-    if (!S.serialConnected) { alert("Connect ESP32 first"); return; }
-    S.scanning = true; S.scanAddr = 0; updateScanUI();
-    await serialSend("IDENTIFY:" + S.scanAddr + "\n"); render();
-  });
-  if (scanSkipBtn) scanSkipBtn.addEventListener("click", async function () {
-    if (!S.scanning) return;
-    S.scanAddr++;
-    if (S.scanAddr >= S.serialLedCount && S.serialLedCount > 0) {
-      S.scanning = false; updateScanUI(); await serialSend("OFF\n"); render(); return;
-    }
-    updateScanUI(); await serialSend("IDENTIFY:" + S.scanAddr + "\n"); render();
-  });
-  if (scanStopBtn) scanStopBtn.addEventListener("click", async function () {
-    S.scanning = false; updateScanUI();
-    if (S.serialConnected) await serialSend("OFF\n"); render();
-  });
+  function scanTo(addr) {
+    S.scanning = !!S.conn && addr >= 0 && addr < S.conn.state.leds;
+    S.scanAddr = S.scanning ? addr : 0;
+    S.probe = S.scanning ? addr : -1;
+    updateScanUI(); render();
+  }
+  function scanNext() { scanTo(S.scanAddr + 1); }
+  scanBtn.addEventListener("click", function () { if (!needController()) scanTo(0); });
+  document.getElementById("btn-scan-skip").addEventListener("click", function () { if (S.scanning) scanNext(); });
+  document.getElementById("btn-scan-stop").addEventListener("click", function () { scanTo(-1); });
   function updateScanUI() {
     if (scanStatusEl) scanStatusEl.textContent = S.scanAddr;
     var sd = document.getElementById("scan-status");
@@ -1659,6 +1718,7 @@
   countLeds();
   renderBlockProps();
   updateZoom();
+  updateConnUI();
 
   new ResizeObserver(resizeCanvases).observe(container);
   window.addEventListener("resize", function () {

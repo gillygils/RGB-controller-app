@@ -570,3 +570,42 @@ body {
 ::-webkit-scrollbar-track { background: var(--bg); }
 ::-webkit-scrollbar-thumb { background: var(--bg4); border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--text-dim); }
+
+/* ── Controller menu ── */
+.ctl { position: relative; }
+.ctl-dot {
+  display: inline-block;
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  margin-right: 6px;
+}
+#ctl-btn.connected { color: var(--text); }
+#ctl-btn.connected .ctl-dot { background: var(--green); }
+.ctl-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 190px;
+  padding: 4px;
+  background: var(--bg3);
+  border: 1px solid var(--border-lite);
+  border-radius: var(--radius);
+  z-index: 50;
+}
+.ctl-item {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: none;
+  border: 0;
+  border-radius: 2px;
+  cursor: pointer;
+}
+.ctl-item:hover { background: var(--accent); color: #fff; }
+.ctl-detail { padding: 6px 8px; font-size: 11px; color: var(--text-muted); }
+#ctl-config { margin-top: 8px; }
+.tool-btn:disabled { opacity: .5; cursor: default; }

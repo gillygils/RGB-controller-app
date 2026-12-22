@@ -1,279 +1,130 @@
 #include "driving.h"
 
-static DrivingConfig driveCfg;
-
-static bool startupDone = false;
-static unsigned long startupStart = 0;
-static bool startupRunning = false;
-
-// Blinker state
-static bool blinkerLeftActive = false;
-static bool blinkerRightActive = false;
-static unsigned long blinkerStart = 0;
-static uint8_t blinkerCyclesDone = 0;
-static bool oneTouchLeft = false;
-static bool oneTouchRight = false;
-
-// Brake state
-static bool brakeActive = false;
-static unsigned long brakeStart = 0;
-static bool brakeFlashDone = false;
-
-// GPIO state with debounce
-static bool lastLeftState = HIGH;
-static bool lastRightState = HIGH;
-static bool lastBrakeState = HIGH;
-static unsigned long lastLeftDebounce = 0;
-static unsigned long lastRightDebounce = 0;
-static unsigned long lastBrakeDebounce = 0;
-
-void driving_init() {
-    pinMode(BLINKER_LEFT_PIN, INPUT_PULLUP);
-    pinMode(BLINKER_RIGHT_PIN, INPUT_PULLUP);
-    pinMode(BRAKE_PIN, INPUT_PULLUP);
-    startupStart = millis();
-    startupRunning = true;
-}
-
-void driving_set_config(const DrivingConfig& cfg) {
-    driveCfg = cfg;
-}
-
-DrivingConfig& driving_get_config() {
-    return driveCfg;
-}
-
-static bool debounceRead(uint8_t pin, bool& lastState, unsigned long& lastDebounce) {
-    bool reading = digitalRead(pin);
-    if (reading != lastState) {
-        lastDebounce = millis();
-    }
-    if (millis() - lastDebounce > DEBOUNCE_MS) {
-        if (reading != lastState) {
-            lastState = reading;
-            return true;
-        }
-    }
-    lastState = reading;
-    return false;
-}
-
-// Startup animations
-static bool runStartup(CRGB* leds, uint16_t n) {
-    if (driveCfg.startupAnim == STARTUP_NONE || startupDone) return false;
-    if (!startupRunning) return false;
-
-    unsigned long elapsed = millis() - startupStart;
-    uint16_t dur = 2000;
-
-    if (elapsed >= dur) {
-        startupDone = true;
-        startupRunning = false;
+struct Debounced {
+    bool stable = false, last = false;
+    uint32_t since = 0;
+    // Returns true when the settled value has just changed.
+    bool update(uint32_t now, bool raw) {
+        if (raw != last) { last = raw; since = now; }
+        if (last != stable && now - since >= DEBOUNCE_MS) { stable = last; return true; }
         return false;
     }
+};
 
-    float progress = (float)elapsed / dur;
-    switch (driveCfg.startupAnim) {
-        case STARTUP_FADE: {
-            uint8_t val = progress * 255;
-            fill_solid(leds, n, driveCfg.drlColor);
-            for (uint16_t i = 0; i < n; i++) leds[i].nscale8(val);
-            break;
+struct Blinker {
+    Debounced in;
+    bool active = false;
+    uint32_t start = 0, until = 0, pressed = 0;
+};
+
+static Blinker side[2];     // 0 = left, 1 = right
+static Debounced brake;
+static uint32_t brakeStart = 0;
+static uint32_t bootAt = 0;
+static bool startupDone = false;
+
+void drivingBegin(uint32_t now) {
+    side[0] = side[1] = Blinker();
+    brake = Debounced();
+    bootAt = now;
+    startupDone = false;
+}
+
+void drivingInputs(uint32_t now, const DriveInputs& raw, const DrivingConfig& cfg) {
+    const bool level[2] = { raw.left, raw.right };
+    bool changed[2];
+    for (int i = 0; i < 2; i++) changed[i] = side[i].in.update(now, level[i]);
+
+    for (int i = 0; i < 2; i++) {
+        Blinker& b = side[i];
+        Blinker& other = side[1 - i];
+        if (changed[i] && b.in.stable) {
+            b.pressed = now;
+            // Signalling the other way ends a one-touch run. Hazards press both
+            // sides together, so a near-simultaneous press leaves it alone.
+            if (other.active && !other.in.stable && now - other.pressed > 150) other.active = false;
+            if (!b.active) {
+                b.active = true;
+                // Keep hazards in step with each other.
+                b.start = other.active ? other.start : now;
+                b.until = b.start + (uint32_t)cfg.blinkerCycles * BLINK_PERIOD_MS;
+            } else {
+                // The car's flasher pulses the wire for as long as the stalk is
+                // held: each pulse keeps us going, finishing on a whole cycle.
+                uint32_t next = b.start + ((now - b.start) / BLINK_PERIOD_MS + 3) * BLINK_PERIOD_MS;
+                if ((int32_t)(next - b.until) > 0) b.until = next;
+            }
         }
+        if (b.active && !b.in.stable) {
+            if (!cfg.oneTouchBlinker || (int32_t)(now - b.until) >= 0) b.active = false;
+        }
+    }
+
+    if (brake.update(now, raw.brake) && brake.stable) brakeStart = now;
+}
+
+bool drivingStartup(uint32_t now, CRGB* leds, uint16_t n, const DrivingConfig& cfg) {
+    uint32_t elapsed = now - bootAt;
+    if (startupDone || cfg.startupAnim == STARTUP_NONE || elapsed >= STARTUP_MS) {
+        startupDone = true;
+        return false;
+    }
+    float progress = (float)elapsed / STARTUP_MS;
+    switch (cfg.startupAnim) {
+        case STARTUP_FADE:
+            fill_solid(leds, n, cfg.drlColor);
+            for (uint16_t i = 0; i < n; i++) leds[i].nscale8((uint8_t)(progress * 255));
+            break;
         case STARTUP_SEQUENTIAL: {
             uint16_t lit = progress * n;
-            fill_solid(leds, n, CRGB::Black);
-            for (uint16_t i = 0; i < lit && i < n; i++) leds[i] = driveCfg.drlColor;
+            for (uint16_t i = 0; i < n; i++) leds[i] = i < lit ? cfg.drlColor : CRGB(0, 0, 0);
             break;
         }
-        case STARTUP_FLASH: {
-            uint8_t flashes = 6;
-            uint8_t phase = (uint8_t)(progress * flashes * 2) % 2;
-            fill_solid(leds, n, phase ? driveCfg.drlColor : CRGB::Black);
+        case STARTUP_FLASH:
+            fill_solid(leds, n, (int)(progress * 12) % 2 ? cfg.drlColor : CRGB(0, 0, 0));
             break;
-        }
-        case STARTUP_RAINBOW: {
-            uint8_t hue = progress * 255;
-            fill_rainbow(leds, n, hue, 7);
+        default:
+            fill_rainbow(leds, n, (uint8_t)(progress * 255), 7);
             break;
-        }
-        default: break;
     }
     return true;
 }
 
-// DRL
-static void runDrl(CRGB* leds, uint16_t n) {
-    if (driveCfg.drlStyle == DRL_OFF) {
-        fill_solid(leds, n, CRGB::Black);
-        return;
-    }
-    if (driveCfg.drlStyle == DRL_BREATHING) {
-        uint8_t val = beatsin8(30, 60, 255);
-        fill_solid(leds, n, driveCfg.drlColor);
-        for (uint16_t i = 0; i < n; i++) leds[i].nscale8(val);
-        return;
-    }
-    fill_solid(leds, n, driveCfg.drlColor);
-}
-
-// Blinker rendering on a half of the strip
-static void renderBlinker(CRGB* leds, uint16_t start, uint16_t count,
-                          unsigned long elapsed, CRGB color, BlinkerStyle style) {
-    uint16_t period = 500;
-    float phase = (float)(elapsed % period) / period;
-
-    switch (style) {
-        case BLINKER_SEQUENTIAL: {
-            uint16_t lit = phase * count;
-            for (uint16_t i = 0; i < count; i++) {
-                leds[start + i] = i < lit ? color : CRGB::Black;
-            }
-            break;
-        }
-        case BLINKER_STANDARD: {
-            bool on = phase < 0.5f;
-            for (uint16_t i = 0; i < count; i++) {
-                leds[start + i] = on ? color : CRGB::Black;
-            }
-            break;
-        }
-        case BLINKER_CHASE: {
-            uint16_t pos = (uint16_t)(phase * count);
-            for (uint16_t i = 0; i < count; i++) {
-                uint8_t dist = abs((int)i - (int)pos);
-                uint8_t fade = dist < 4 ? 255 - dist * 60 : 0;
-                leds[start + i] = color;
-                leds[start + i].nscale8(fade);
-            }
-            break;
-        }
+void drivingDrl(CRGB* leds, uint16_t n, const DrivingConfig& cfg) {
+    if (cfg.drlStyle == DRL_OFF) { fill_solid(leds, n, CRGB(0, 0, 0)); return; }
+    fill_solid(leds, n, cfg.drlColor);
+    if (cfg.drlStyle == DRL_BREATHING) {
+        uint8_t v = beatsin8(30, 60, 255);
+        for (uint16_t i = 0; i < n; i++) leds[i].nscale8(v);
     }
 }
 
-static void runBlinkers(CRGB* leds, uint16_t n) {
-    unsigned long now = millis();
+static void drawBlinker(CRGB* leds, uint16_t count, uint32_t elapsed, const DrivingConfig& cfg) {
+    float phase = (float)(elapsed % BLINK_PERIOD_MS) / BLINK_PERIOD_MS;
+    if (cfg.blinkerStyle == BLINKER_CHASE) {
+        int pos = phase * count;
+        for (int i = 0; i < count; i++) {
+            int d = abs(i - pos);
+            leds[i] = cfg.blinkerColor;
+            leds[i].nscale8(d < 4 ? 255 - d * 60 : 0);
+        }
+        return;
+    }
+    // Sequential fills over the first 70% and holds, so the last LED is seen.
+    uint16_t lit = cfg.blinkerStyle == BLINKER_STANDARD
+        ? (phase < 0.5f ? count : 0)
+        : (uint16_t)min((float)count, phase / 0.7f * count + 1);
+    for (uint16_t i = 0; i < count; i++) leds[i] = i < lit ? cfg.blinkerColor : CRGB(0, 0, 0);
+}
+
+void drivingSignals(uint32_t now, CRGB* leds, uint16_t n, const DrivingConfig& cfg) {
+    if (brake.stable) {
+        uint32_t e = now - brakeStart;
+        // Three quick flashes in 300ms, starting lit, then solid.
+        bool dark = cfg.brakeFlash && e < 300 && (e / 50) % 2 == 1;
+        fill_solid(leds, n, dark ? CRGB(0, 0, 0) : cfg.brakeColor);
+    }
     uint16_t half = n / 2;
-
-    // Read GPIO with debounce
-    bool leftChanged = debounceRead(BLINKER_LEFT_PIN, lastLeftState, lastLeftDebounce);
-    bool rightChanged = debounceRead(BLINKER_RIGHT_PIN, lastRightState, lastRightDebounce);
-
-    // Left blinker trigger (active LOW)
-    if (leftChanged && lastLeftState == LOW) {
-        if (driveCfg.oneTouchBlinker) {
-            if (oneTouchLeft) {
-                oneTouchLeft = false;
-                blinkerLeftActive = false;
-            } else {
-                oneTouchLeft = true;
-                blinkerLeftActive = true;
-                blinkerStart = now;
-                blinkerCyclesDone = 0;
-            }
-        } else {
-            blinkerLeftActive = true;
-            blinkerStart = now;
-        }
-    }
-    if (!driveCfg.oneTouchBlinker && leftChanged && lastLeftState == HIGH) {
-        blinkerLeftActive = false;
-    }
-
-    // Right blinker trigger
-    if (rightChanged && lastRightState == LOW) {
-        if (driveCfg.oneTouchBlinker) {
-            if (oneTouchRight) {
-                oneTouchRight = false;
-                blinkerRightActive = false;
-            } else {
-                oneTouchRight = true;
-                blinkerRightActive = true;
-                blinkerStart = now;
-                blinkerCyclesDone = 0;
-            }
-        } else {
-            blinkerRightActive = true;
-            blinkerStart = now;
-        }
-    }
-    if (!driveCfg.oneTouchBlinker && rightChanged && lastRightState == HIGH) {
-        blinkerRightActive = false;
-    }
-
-    // One-touch cycle counting
-    if (driveCfg.oneTouchBlinker) {
-        unsigned long elapsed = now - blinkerStart;
-        uint8_t cyclesNow = elapsed / 500;
-        if (cyclesNow > blinkerCyclesDone) {
-            blinkerCyclesDone = cyclesNow;
-            if (blinkerCyclesDone >= driveCfg.blinkerCycles) {
-                blinkerLeftActive = false;
-                blinkerRightActive = false;
-                oneTouchLeft = false;
-                oneTouchRight = false;
-            }
-        }
-    }
-
-    // Render
-    if (blinkerLeftActive) {
-        renderBlinker(leds, 0, half, now - blinkerStart,
-                      driveCfg.blinkerColor, driveCfg.blinkerStyle);
-    }
-    if (blinkerRightActive) {
-        renderBlinker(leds, half, n - half, now - blinkerStart,
-                      driveCfg.blinkerColor, driveCfg.blinkerStyle);
-    }
-}
-
-static void runBrake(CRGB* leds, uint16_t n) {
-    unsigned long now = millis();
-    bool brakeRead = debounceRead(BRAKE_PIN, lastBrakeState, lastBrakeDebounce);
-
-    if (brakeRead && lastBrakeState == LOW && !brakeActive) {
-        brakeActive = true;
-        brakeStart = now;
-        brakeFlashDone = false;
-    }
-    if (brakeRead && lastBrakeState == HIGH) {
-        brakeActive = false;
-        brakeFlashDone = false;
-    }
-
-    if (!brakeActive) return;
-
-    unsigned long elapsed = now - brakeStart;
-
-    if (driveCfg.brakeFlash && !brakeFlashDone) {
-        // Triple flash: 3 rapid on/off cycles over 300ms, then solid
-        if (elapsed < 300) {
-            uint8_t phase = (elapsed / 50) % 2;
-            fill_solid(leds, n, phase ? driveCfg.brakeColor : CRGB::Black);
-            return;
-        }
-        brakeFlashDone = true;
-    }
-
-    fill_solid(leds, n, driveCfg.brakeColor);
-}
-
-bool driving_active() {
-    return startupRunning || blinkerLeftActive || blinkerRightActive || brakeActive ||
-           (startupDone && driveCfg.drlStyle != DRL_OFF);
-}
-
-void driving_update(CRGB* leds, uint16_t numLeds, const DrivingConfig& cfg) {
-    if (runStartup(leds, numLeds)) return;
-
-    // Base DRL layer
-    if (startupDone) {
-        runDrl(leds, numLeds);
-    }
-
-    // Blinkers overlay on top of DRL
-    runBlinkers(leds, numLeds);
-
-    // Brake overrides everything
-    runBrake(leds, numLeds);
+    if (side[0].active) drawBlinker(leds, half, now - side[0].start, cfg);
+    if (side[1].active) drawBlinker(leds + half, n - half, now - side[1].start, cfg);
 }

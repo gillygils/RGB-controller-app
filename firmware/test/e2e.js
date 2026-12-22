@@ -1,0 +1,206 @@
+// The real web pages against the real controller code: node test/e2e.js
+// Only the USB cable and the radio are pretend. Needs Playwright + Chromium.
+const assert = require("assert"), fs = require("fs"), http = require("http"), path = require("path");
+const { chromium, devices } = require("playwright");
+const { build, Host, tmp, root } = require("./host.js");
+const shots = process.env.SHOTS;
+const config = fs.readFileSync(path.join(__dirname, "../src/config.h"), "utf8");
+const uuid = n => config.match(new RegExp(n + '\\s+"([^"]+)"'))[1];
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(what, fn, ms = 6000) {
+  for (const t = Date.now(); ;) { const v = await fn(); if (v) return v; if (Date.now() - t > ms) throw new Error("Timed out: " + what); await sleep(30); }
+}
+
+// Runs in the page before its own scripts: navigator.serial and
+// navigator.bluetooth with the limits of the real ones.
+function fakePorts(ids) {
+  const toHex = b => Array.from(b, x => x.toString(16).padStart(2, "0")).join("");
+  const sinks = {};
+  window.__rx = (link, hex) => { const f = sinks[link]; if (f) f(Uint8Array.from(hex.match(/../g) || [], h => parseInt(h, 16))); };
+  const def = (n, v) => Object.defineProperty(navigator, n, { value: v, configurable: true });
+  def("serial", { requestPort: async () => ({
+    async open(o) {
+      if (o.baudRate !== ids.baud) throw new Error("wrong baud");
+      let ctl;
+      this.readable = new ReadableStream({ start(c) { ctl = c; } });
+      this.writable = new WritableStream({ write: d => window.__tx(0, toHex(d)) });
+      sinks[0] = b => ctl.enqueue(b);
+      window.__unplug = () => { delete sinks[0]; ctl.error(new Error("device lost")); };
+    },
+    async close() { delete sinks[0]; }
+  }) });
+  let busy = false;
+  const gattOp = async fn => { if (busy) throw new DOMException("GATT operation already in progress.", "NetworkError"); busy = true; await new Promise(r => setTimeout(r, 3)); try { return await fn(); } finally { busy = false; } };
+  const LINK = 2;
+  def("bluetooth", { requestDevice: async o => {
+    if (o.filters[0].services[0] !== ids.service) throw new DOMException("no device", "NotFoundError");
+    const dev = new EventTarget();
+    const rx = { writeValueWithoutResponse: d => gattOp(() => { if (d.byteLength > 182) throw new Error("packet too long: " + d.byteLength); return window.__tx(LINK, toHex(new Uint8Array(d.buffer, d.byteOffset, d.byteLength))); }) };
+    const tx = new EventTarget();
+    tx.startNotifications = () => gattOp(() => { sinks[LINK] = b => {
+      for (let i = 0; i < b.length; i += 182) { tx.value = new DataView(b.slice(i, i + 182).buffer); tx.dispatchEvent(new Event("characteristicvaluechanged")); } }; });
+    dev.gatt = { connect: async () => ({
+      getPrimaryService: async s => { if (s !== ids.service) throw new Error("no service"); return { getCharacteristic: async c => { if (c === ids.rx) return rx; if (c === ids.tx) return tx; throw new Error("no characteristic " + c); } }; },
+      disconnect() { delete sinks[LINK]; dev.dispatchEvent(new Event("gattserverdisconnected")); } }) };
+    return dev;
+  } });
+}
+
+(async () => {
+  const bin = build();
+  const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+  const server = http.createServer((q, r) => {
+    let f = path.join(root, decodeURIComponent(q.url.split("?")[0])); if (f.endsWith("/")) f += "index.html";
+    fs.readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { "content-type": types[path.extname(f)] || "application/octet-stream" }); r.end(e ? "" : d); });
+  });
+  await new Promise(r => server.listen(0, r));
+  const url = "http://localhost:" + server.address().port;
+  const browser = await chromium.launch();
+  const problems = [];
+  const ids = { service: uuid("BLE_SERVICE_UUID"), rx: uuid("BLE_RX_UUID"), tx: uuid("BLE_TX_UUID"), baud: 460800 };
+
+  async function board() {
+    const h = new Host(bin, tmp()), pages = [];
+    h.timer = setInterval(() => h.tick(20), 20);
+    h.onSend = (link, d) => pages.forEach(p => p.links.includes(link) && p.page.evaluate(([l, x]) => window.__rx && window.__rx(l, x), [link, d.toString("hex")]).catch(() => {}));
+    h.attach = async (page, links) => { pages.push({ page, links }); await page.exposeFunction("__tx", (l, x) => { h.rx(l, Buffer.from(x, "hex")); }); await page.addInitScript(fakePorts, ids); };
+    h.end = async () => { clearInterval(h.timer); await h.stop(); };
+    return h;
+  }
+  async function open(ctx, name, where, h, links) {
+    const page = await ctx.newPage();
+    page.on("pageerror", e => problems.push(name + ": " + e.message));
+    page.on("console", m => { if (m.type() === "error") problems.push(name + ": " + m.text()); });
+    page.alerts = [];
+    page.on("dialog", d => { if (d.type() === "alert") page.alerts.push(d.message()); d.accept(); });
+    if (h) await h.attach(page, links);
+    await page.goto(url + where);
+    return page;
+  }
+  // 12 LEDs wired back to front, two layers.
+  const project = { version: 4, name: "Night Drive", duration: 2000, loop: true, zones: [],
+    layout: { leds: [...Array(12).keys()].map(i => ({ id: i, x: i * 40, y: 0, address: 11 - i, zone: "" })) },
+    blocks: [
+      { name: "top", start: 0, length: 2000, inType: "hold", outType: "hold", inDur: 0, outDur: 0, colors: { 0: "#ff0000", 1: "#ff0000", 2: "#000000" } },
+      { name: "bottom", start: 0, length: 2000, inType: "hold", outType: "hold", inDur: 0, outDur: 0, colors: Object.fromEntries([...Array(12).keys()].map(i => [i, "#0000ff"])) }] };
+  const file = o => ({ name: "x.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(o)) });
+  const wantNode = i => i < 2 ? "ff0000" : i === 2 ? "000000" : "0000ff";
+  const shows = d => [...Array(12).keys()].every(i => d.leds[11 - i] === wantNode(i));
+
+  const tests = {
+    async "Studio by USB + phone by Bluetooth on one controller"() {
+      const h = await board();
+      const desk = await browser.newContext({ viewport: { width: 1360, height: 820 } }), mob = await browser.newContext(devices["Pixel 7"]);
+      const st = await open(desk, "studio", "/editor/", h, [0]);
+      await st.setInputFiles("#file-input", file(project));
+      await st.click("#ctl-btn"); await st.click("[data-connect=USB]");
+      await until("studio connected", async () => (await st.textContent("#ctl-label")) === "OCC-RGB-TEST");
+      const paint = async () => { const d = await h.dump(); return shows(d) && d; };
+      await until("live preview reaches the LEDs", paint);
+
+      // Edit on the canvas: node 5 to green, straight onto the strip.
+      const box = await st.locator("#main-canvas").boundingBox();
+      // Where fitView() puts node i of this 440 x 0 layout.
+      const zoom = b => Math.min(b.width / 536, b.height / 96, 3);
+      const click = async i => { const b = await st.locator("#main-canvas").boundingBox(); await st.mouse.click(b.x + b.width / 2 + (i * 40 - 220) * zoom(box), b.y + box.height / 2); };
+      await click(11);     // = address 0
+      await st.fill("#cp-hex", "#00ff00"); await st.press("#cp-hex", "Enter");
+      const seen = async a => (await h.dump()).leds[a];
+      const t0 = Date.now(); await until("edit shows live", async () => (await seen(0)) === "00ff00"); const lag = Date.now() - t0;
+      if (shots) await st.screenshot({ path: shots + "/studio-live.png" });
+      await st.keyboard.press("Escape");
+
+      // Save, then find and control it from the phone.
+      await st.click("#btn-send");
+      await until("saved", async () => /^Saved/.test(await st.textContent("#send-status")));
+      if (shots) await st.screenshot({ path: shots + "/studio-saved.png" });
+      const ph = await open(mob, "phone", "/", h, [2]);
+      await ph.click("[data-tab=settings]"); await ph.click("[data-connect=BLE]");
+      await until("phone connected", async () => (await ph.textContent("#conn-device")) === "OCC-RGB-TEST");
+      if (shots) await ph.screenshot({ path: shots + "/phone-settings.png" });
+      await ph.click("[data-tab=scenes]");
+      await until("phone lists it as playing", async () => /Night Drive.*Playing/.test(await ph.textContent("#anim-list")));
+      if (shots) await ph.screenshot({ path: shots + "/phone-scenes.png" });
+      await until("saved copy has the edit", async () => (await seen(0)) === "00ff00");      // after the startup sweep
+      await ph.click("[data-scene=strobe]");
+      await until("strobe", async () => { const l = (await h.dump()).leds; return l.every(x => x === "ffffff"); });
+      await ph.click(".anim-main"); await until("back to custom", async () => (await seen(0)) === "00ff00");
+      await ph.evaluate(() => { const b = document.getElementById("brightness"); for (let v = 80; v >= 17; v--) { b.value = v; b.dispatchEvent(new Event("input", { bubbles: true })); } });
+      await until("brightness follows the slider", async () => (await h.dump()).brightness === 17);
+      await ph.click(".anim-main"); await until("stopped, daytime lights back", async () => (await h.dump()).leds.every(x => x === "ffffff"));
+      await ph.click("[data-tab=driving]"); await ph.selectOption("#drl-style", "off");
+      await until("driving setting applied", async () => (await seen(50)) === "000000");
+
+      // Map mode: lights one LED at a time and moves on when a node is clicked.
+      await st.click("[data-mode=map]"); await st.click("#btn-start-scan");
+      const only = async a => { const l = (await h.dump()).leds; return l.every((x, i) => x === (i === a ? "ffffff" : "000000")); };
+      await until("LED 0 lit", () => only(0));
+      await click(0); await until("LED 1 lit", () => only(1));
+      await st.click("#btn-scan-skip"); await until("LED 2 lit", () => only(2));
+      await st.click("#btn-scan-stop"); await until("scan ends", async () => (await h.dump()).leds.every(x => x === "000000"));
+      await st.fill("#ctl-leds", "60"); await st.press("#ctl-leds", "Enter");
+      await until("strip length", async () => (await h.dump()).leds.length === 60);
+
+      // Pull the cable.
+      await st.evaluate(() => window.__unplug());
+      await until("studio notices", async () => (await st.textContent("#ctl-label")) === "Connect controller");
+      await st.click("#ctl-btn"); await st.click("[data-connect=USB]");
+      await until("reconnects", async () => (await st.textContent("#ctl-label")) === "OCC-RGB-TEST");
+      assert.deepStrictEqual(st.alerts, []);
+      await h.end(); return "edit to LED in " + lag + " ms";
+    },
+
+    async "exported file opened on the phone, sent by Bluetooth"() {
+      const h = await board(), ctx = await browser.newContext(devices["Pixel 7"]), ph = await open(ctx, "phone2", "/", h, [2]);
+      const desk = await browser.newContext(), st = await open(desk, "studio2", "/editor/");
+      await st.setInputFiles("#file-input", file(project));
+      const [dl] = await Promise.all([st.waitForEvent("download"), st.click("#btn-export")]);
+      assert.strictEqual(dl.suggestedFilename(), "Night-Drive.json");
+      await ph.setInputFiles("#anim-file", await dl.path());
+      await until("in the phone's list", async () => /on this phone only/.test(await ph.textContent("#anim-list")));
+      await ph.reload();
+      await ph.click("[data-tab=settings]"); await ph.click("[data-connect=BLE]");
+      await until("connected", async () => (await ph.textContent("#conn-device")) === "OCC-RGB-TEST");
+      await ph.click("[data-tab=scenes]"); await ph.click(".anim-main");
+      await until("playing on the LEDs", async () => shows(await h.dump()));
+      await until("shown as playing", async () => /Playing/.test(await ph.textContent("#anim-list")));
+      await ph.click(".anim-item .btn-danger"); await until("deleted", async () => /Nothing saved/.test(await ph.textContent("#anim-list")));
+      await ph.setInputFiles("#anim-file", { name: "a.json", mimeType: "application/json", buffer: Buffer.from("hello") });
+      await until("bad file explained", async () => /not an animation file/.test(await ph.textContent("#toast")));
+      await h.end();
+    },
+
+    async "demo controller, no hardware: Studio saves, phone app plays"() {
+      const ctx = await browser.newContext(), st = await open(ctx, "studio3", "/editor/");
+      const unmapped = JSON.parse(JSON.stringify(project)); unmapped.layout.leds.forEach(l => l.address = -1);
+      await st.setInputFiles("#file-input", file(unmapped));
+      await st.click("#ctl-btn"); await st.click("[data-connect=Demo]");
+      await until("demo connected", async () => (await st.textContent("#ctl-label")) === "Demo controller");
+      await st.click("#btn-send"); await until("explains missing addresses", async () => /Number Selected/.test(await st.textContent("#send-status")));
+      await st.setInputFiles("#file-input", file(project));
+      await st.click("#btn-send"); await until("saved", async () => /^Saved/.test(await st.textContent("#send-status")));
+      const ph = await open(ctx, "phone3", "/");
+      await ph.click("[data-tab=settings]"); await ph.click("[data-connect=Demo]"); await ph.click("[data-tab=scenes]");
+      await until("listed", async () => /Night Drive/.test(await ph.textContent("#anim-list")));
+      await ph.click("[data-scene=fire]"); await until("scene active", () => ph.locator("[data-scene=fire].active").count());
+      await ph.click(".anim-main"); await until("playing", async () => /Playing/.test(await ph.textContent("#anim-list")));
+    },
+
+    async "board without our firmware gives a clear message"() {
+      const ctx = await browser.newContext(), page = await ctx.newPage(); let msg = "";
+      page.on("dialog", d => { msg = d.message(); d.accept(); });
+      await page.exposeFunction("__tx", () => {}); await page.addInitScript(fakePorts, ids); await page.goto(url + "/editor/");
+      await page.click("#ctl-btn"); await page.click("[data-connect=USB]");
+      await until("explains", async () => /firmware is installed/.test(msg), 12000);
+      assert.strictEqual(await page.textContent("#ctl-label"), "Connect controller");
+    },
+  };
+  let bad = 0;
+  await Promise.all(Object.entries(tests).map(async ([n, f]) => {
+    try { const note = await f(); console.log("ok  ", n + (note ? "  (" + note + ")" : "")); }
+    catch (e) { bad++; console.log("FAIL", n + "\n     " + e.stack.split("\n").slice(0, 5).join("\n     ")); }
+  }));
+  problems.forEach(p => { bad++; console.log("FAIL page error:", p); });
+  await browser.close(); server.close();
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

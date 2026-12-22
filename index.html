@@ -30,6 +30,12 @@
 
         <div class="scene-grid" id="scene-grid"></div>
 
+        <div class="card">
+          <h3>My Animations</h3>
+          <div id="anim-list" class="anim-list"></div>
+          <label class="btn btn-outline btn-full anim-open">Open animation file<input type="file" id="anim-file" accept=".json,application/json" hidden></label>
+        </div>
+
         <div class="card controls-card">
           <div class="control-row">
             <label for="brightness">Brightness</label>
@@ -167,8 +173,12 @@
               </div>
             </div>
           </div>
-          <button class="btn btn-primary btn-full" id="scan-btn">Scan for Controllers</button>
-          <div id="device-list" class="device-list"></div>
+          <div id="connect-btns" class="connect-btns">
+            <button class="btn btn-primary btn-full" data-connect="BLE">Connect with Bluetooth</button>
+            <button class="btn btn-outline btn-full" data-connect="USB">Connect with USB cable</button>
+            <button class="btn btn-outline btn-full" data-connect="Demo">Use demo controller</button>
+          </div>
+          <button class="btn btn-danger btn-full hidden" id="disconnect-btn">Disconnect</button>
         </div>
 
         <div class="card">
@@ -176,7 +186,7 @@
           <div class="toggle-row">
             <div>
               <span class="toggle-label">Sync with Friends</span>
-              <span class="toggle-desc">Play animations on paired cars simultaneously</span>
+              <span class="toggle-desc">Play the same scene on every car that uses your code</span>
             </div>
             <label class="toggle">
               <input type="checkbox" id="friend-sync">
@@ -185,13 +195,13 @@
           </div>
           <div id="friend-panel" class="friend-panel hidden">
             <div class="friend-actions">
-              <button class="btn btn-outline" id="share-code-btn">Share My Code</button>
+              <button class="btn btn-outline" id="share-code-btn">New Code</button>
               <button class="btn btn-outline" id="enter-code-btn">Enter Friend Code</button>
             </div>
             <div id="share-code-display" class="code-display hidden">
-              <p class="code-label">Your pairing code</p>
+              <p class="code-label">Your sync code</p>
               <div class="code-value" id="my-code"></div>
-              <p class="code-hint">Share this code with your friend</p>
+              <p class="code-hint">Everyone who enters this code syncs together</p>
             </div>
             <div id="enter-code-form" class="hidden">
               <div class="code-input-row">
@@ -199,7 +209,6 @@
                 <button class="btn btn-accent" id="pair-btn">Pair</button>
               </div>
             </div>
-            <div id="friends-list" class="friends-list"></div>
           </div>
         </div>
 
@@ -237,6 +246,9 @@
 
   </div>
 
+<div id="toast" class="toast hidden" role="status"></div>
+
+<script src="controller.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

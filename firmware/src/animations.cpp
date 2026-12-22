@@ -48,7 +48,8 @@ static void chase(CRGB* leds, uint16_t n, uint8_t speed) {
         if (pos <= 0) forward = true;
         lastMove = now;
     }
-    leds[pos] = CRGB::Red;
+    pos = constrain(pos, 0, (int16_t)n - 1);   // the strip length can change under us
+    leds[pos] = CRGB(255, 0, 0);
     if (pos > 0) leds[pos - 1].nscale8(128);
     if (pos < (int16_t)n - 1) leds[pos + 1].nscale8(128);
 }
@@ -56,7 +57,7 @@ static void chase(CRGB* leds, uint16_t n, uint8_t speed) {
 static void strobe(CRGB* leds, uint16_t n, uint8_t speed) {
     uint16_t period = map(speed, 1, 10, 200, 30);
     bool on = (millis() / period) % 2 == 0;
-    fill_solid(leds, n, on ? CRGB::White : CRGB::Black);
+    fill_solid(leds, n, on ? CRGB(255, 255, 255) : CRGB(0, 0, 0));
 }
 
 static void colorCycle(CRGB* leds, uint16_t n, uint8_t speed) {
@@ -66,9 +67,9 @@ static void colorCycle(CRGB* leds, uint16_t n, uint8_t speed) {
 
 static void musicSync(CRGB* leds, uint16_t n, uint8_t speed) {
     // Placeholder: reads ADC and maps to LED level
-    int raw = analogRead(36);
-    uint8_t level = map(constrain(raw, 0, 4095), 0, 4095, 0, n);
-    fill_solid(leds, n, CRGB::Black);
+    int raw = analogRead(MIC_PIN);
+    uint16_t level = map(constrain(raw, 0, 4095), 0, 4095, 0, n);
+    fill_solid(leds, n, CRGB(0, 0, 0));
     for (uint16_t i = 0; i < level; i++) {
         leds[i] = CHSV(gHue + i * 4, 255, 255);
     }
@@ -84,7 +85,7 @@ static void underglowPulse(CRGB* leds, uint16_t n, uint8_t speed) {
 }
 
 static void fire(CRGB* leds, uint16_t n, uint8_t speed) {
-    static uint8_t heat[NUM_LEDS];
+    static uint8_t heat[MAX_LEDS];
     uint8_t cooling = map(speed, 1, 10, 80, 30);
     uint8_t sparking = map(speed, 1, 10, 80, 200);
 
@@ -117,18 +118,18 @@ static void police(CRGB* leds, uint16_t n, uint8_t speed) {
     uint16_t half = n / 2;
     switch (phase) {
         case 0:
-            fill_solid(leds, half, CRGB::Red);
-            fill_solid(leds + half, n - half, CRGB::Black);
+            fill_solid(leds, half, CRGB(255, 0, 0));
+            fill_solid(leds + half, n - half, CRGB(0, 0, 0));
             break;
         case 1:
-            fill_solid(leds, n, CRGB::Black);
+            fill_solid(leds, n, CRGB(0, 0, 0));
             break;
         case 2:
-            fill_solid(leds, half, CRGB::Black);
-            fill_solid(leds + half, n - half, CRGB::Blue);
+            fill_solid(leds, half, CRGB(0, 0, 0));
+            fill_solid(leds + half, n - half, CRGB(0, 0, 255));
             break;
         case 3:
-            fill_solid(leds, n, CRGB::Black);
+            fill_solid(leds, n, CRGB(0, 0, 0));
             break;
     }
 }
@@ -144,19 +145,20 @@ static void comet(CRGB* leds, uint16_t n, uint8_t speed) {
         pos = (pos + 1) % n;
         lastMove = now;
     }
-    leds[pos] = CRGB::White;
+    if (pos >= n) pos = 0;
+    leds[pos] = CRGB(255, 255, 255);
 }
 
 static void twinkle(CRGB* leds, uint16_t n, uint8_t speed) {
     fadeToBlackBy(leds, n, 20);
     uint8_t chance = map(speed, 1, 10, 20, 120);
     if (random8() < chance) {
-        leds[random16(n)] = CRGB::White;
+        leds[random16(n)] = CRGB(255, 255, 255);
     }
 }
 
 void animations_run(SceneId scene, CRGB* leds, uint16_t numLeds,
-                    uint8_t brightness, uint8_t speed, CRGB solidColor) {
+                    uint8_t speed, CRGB solidColor) {
     switch (scene) {
         case SCENE_RAINBOW:  rainbowWave(leds, numLeds, speed); break;
         case SCENE_BREATHING: breathing(leds, numLeds, speed, solidColor); break;

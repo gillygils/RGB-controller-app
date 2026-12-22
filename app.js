@@ -36,7 +36,7 @@
       brakeFlash: true,
       brakeColor: "#ff0000",
       friendSync: false,
-      friends: []
+      syncCode: 0
     };
   }
 
@@ -51,32 +51,59 @@
     try { localStorage.setItem("rgb-ctrl", JSON.stringify(state)); } catch (e) {}
   }
 
-  // ── Mock Bluetooth ──
-  var btConnected = false;
-  var btDevice = null;
+  // ── Controller connection (see controller.js) ──
+  var conn = null;
 
-  function simulateScan(cb) {
-    setTimeout(function () {
-      cb([
-        { name: "OCC-RGB-4A2F", rssi: -42 },
-        { name: "OCC-RGB-7E01", rssi: -68 }
-      ]);
-    }, 2200);
+  function toast(text) {
+    var el = document.getElementById("toast");
+    el.textContent = text;
+    el.classList.remove("hidden");
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(function () { el.classList.add("hidden"); }, 5000);
   }
 
-  function simulateConnect(device, cb) {
-    setTimeout(function () {
-      btConnected = true;
-      btDevice = device;
-      updateConnectionUI();
-      cb(true);
-    }, 1500);
-  }
-
-  function simulateDisconnect() {
-    btConnected = false;
-    btDevice = null;
+  async function connect(kind) {
+    if (conn) return;
+    document.getElementById("conn-info").textContent = "Connecting...";
+    try {
+      var c = await RGB["connect" + kind]();
+      conn = c;
+      c.on("state", applyState);
+      c.on("problem", function (e) { toast(e.message); });
+      c.on("close", function () {
+        if (conn !== c) return;
+        conn = null; onController = [];
+        updateConnectionUI(); renderAnims();
+      });
+      applyState(c.state);
+      await refreshAnims();
+    } catch (e) {
+      if (!RGB.cancelled(e)) toast(e.message);
+    }
     updateConnectionUI();
+  }
+
+  // The controller is the source of truth: another phone, the Studio or a
+  // friend's car may have changed something.
+  function applyState(s) {
+    if (!conn || conn.busy()) return;
+    var d = s.driving;
+    var playing = s.anim;
+    state.activeScene = RGB.SCENE_IDS[s.scene];
+    state.brightness = s.brightness; state.speed = s.speed; state.customColor = s.color;
+    state.startupAnim = d.startup; state.drlStyle = d.drl.style; state.drlColor = d.drl.color;
+    state.blinkerStyle = d.blinker.style; state.oneTouchBlinker = d.blinker.oneTouch;
+    state.blinkerCycles = d.blinker.cycles; state.blinkerColor = d.blinker.color;
+    state.brakeFlash = d.brake.flash; state.brakeColor = d.brake.color;
+    state.friendSync = s.sync.on; state.syncCode = s.sync.code;
+    save();
+    renderControls();
+    if (playing !== playingAnim) {
+      playingAnim = playing;
+      // Something new may have been saved from the Studio.
+      if (playing && !onController.some(function (a) { return a.name === playing; })) refreshAnims();
+    }
+    renderAnims();
   }
 
   // ── Tab navigation ──
@@ -116,7 +143,8 @@
       }
       save();
       renderScenes();
-      sendCommand("scene", { id: state.activeScene, brightness: state.brightness, speed: state.speed });
+      playingAnim = ""; renderAnims();
+      send("set", { scene: state.activeScene ? RGB.SCENE_IDS.indexOf(state.activeScene) : 0 });
     });
     sceneGrid.appendChild(card);
   });
@@ -131,36 +159,32 @@
   // Brightness
   var brightnessEl = document.getElementById("brightness");
   var brightnessVal = document.getElementById("brightness-val");
-  brightnessEl.value = state.brightness;
-  brightnessVal.textContent = state.brightness + "%";
   brightnessEl.addEventListener("input", function () {
     state.brightness = parseInt(brightnessEl.value, 10);
     brightnessVal.textContent = state.brightness + "%";
     save();
-    sendCommand("brightness", { value: state.brightness });
+    send("set", { brightness: state.brightness });
   });
 
   // Speed
   var speedEl = document.getElementById("speed");
   var speedVal = document.getElementById("speed-val");
-  speedEl.value = state.speed;
-  speedVal.textContent = state.speed;
   speedEl.addEventListener("input", function () {
     state.speed = parseInt(speedEl.value, 10);
     speedVal.textContent = state.speed;
     save();
-    sendCommand("speed", { value: state.speed });
+    send("set", { speed: state.speed });
   });
 
   // Custom color
   var customColorEl = document.getElementById("custom-color");
-  customColorEl.value = state.customColor;
   document.getElementById("apply-color").addEventListener("click", function () {
     state.customColor = customColorEl.value;
-    state.activeScene = null;
+    state.activeScene = "solid";
     save();
     renderScenes();
-    sendCommand("solid", { color: state.customColor, brightness: state.brightness });
+    playingAnim = ""; renderAnims();
+    send("set", { scene: RGB.SCENE_IDS.indexOf("solid"), color: state.customColor });
   });
 
   // ── Driving Lights ──
@@ -177,24 +201,33 @@
   var brakeColorEl = document.getElementById("brake-color");
   var brakeColorLabel = document.getElementById("brake-color-label");
 
-  startupEl.value = state.startupAnim;
-  drlStyleEl.value = state.drlStyle;
-  drlColorEl.value = state.drlColor;
-  drlColorLabel.textContent = state.drlColor.toUpperCase();
-  blinkerStyleEl.value = state.blinkerStyle;
-  oneTouchEl.checked = state.oneTouchBlinker;
-  blinkerColorEl.value = state.blinkerColor;
-  blinkerColorLabel.textContent = state.blinkerColor.toUpperCase();
-  brakeFlashEl.checked = state.brakeFlash;
-  brakeColorEl.value = state.brakeColor;
-  brakeColorLabel.textContent = state.brakeColor.toUpperCase();
-  cyclesWrap.classList.toggle("hidden", !state.oneTouchBlinker);
+  // Show the current state on every control.
+  function renderControls() {
+    function put(el, v) { if (document.activeElement !== el || el.tagName === "SELECT") el.value = v; }
+    brightnessEl.value = state.brightness; brightnessVal.textContent = state.brightness + "%";
+    speedEl.value = state.speed; speedVal.textContent = state.speed;
+    put(customColorEl, state.customColor);
+    put(startupEl, state.startupAnim);
+    put(drlStyleEl, state.drlStyle);
+    put(drlColorEl, state.drlColor); drlColorLabel.textContent = state.drlColor.toUpperCase();
+    put(blinkerStyleEl, state.blinkerStyle);
+    oneTouchEl.checked = state.oneTouchBlinker;
+    cyclesWrap.classList.toggle("hidden", !state.oneTouchBlinker);
+    cyclesBtns.forEach(function (b) { b.classList.toggle("active", parseInt(b.dataset.val, 10) === state.blinkerCycles); });
+    put(blinkerColorEl, state.blinkerColor); blinkerColorLabel.textContent = state.blinkerColor.toUpperCase();
+    brakeFlashEl.checked = state.brakeFlash;
+    put(brakeColorEl, state.brakeColor); brakeColorLabel.textContent = state.brakeColor.toUpperCase();
+    friendSyncEl.checked = state.friendSync;
+    friendPanel.classList.toggle("hidden", !state.friendSync);
+    renderCode();
+    renderScenes();
+  }
 
   function bindSelect(el, key) {
     el.addEventListener("change", function () {
       state[key] = el.value;
       save();
-      sendCommand("driving", buildDrivingPayload());
+      send("driving", buildDrivingPayload());
     });
   }
   bindSelect(startupEl, "startupAnim");
@@ -206,7 +239,7 @@
       state[key] = el.value;
       labelEl.textContent = el.value.toUpperCase();
       save();
-      sendCommand("driving", buildDrivingPayload());
+      send("driving", buildDrivingPayload());
     });
   }
   bindColor(drlColorEl, drlColorLabel, "drlColor");
@@ -217,25 +250,23 @@
     state.oneTouchBlinker = oneTouchEl.checked;
     cyclesWrap.classList.toggle("hidden", !state.oneTouchBlinker);
     save();
-    sendCommand("driving", buildDrivingPayload());
+    send("driving", buildDrivingPayload());
   });
 
   brakeFlashEl.addEventListener("change", function () {
     state.brakeFlash = brakeFlashEl.checked;
     save();
-    sendCommand("driving", buildDrivingPayload());
+    send("driving", buildDrivingPayload());
   });
 
   // Blinker cycle segment buttons
   var cyclesBtns = document.querySelectorAll("#blinker-cycles .seg-btn");
   cyclesBtns.forEach(function (btn) {
-    if (parseInt(btn.dataset.val, 10) === state.blinkerCycles) btn.classList.add("active");
-    else btn.classList.remove("active");
     btn.addEventListener("click", function () {
       state.blinkerCycles = parseInt(btn.dataset.val, 10);
       cyclesBtns.forEach(function (b) { b.classList.toggle("active", b === btn); });
       save();
-      sendCommand("driving", buildDrivingPayload());
+      send("driving", buildDrivingPayload());
     });
   });
 
@@ -253,161 +284,177 @@
     };
   }
 
-  // ── Settings: Connection ──
-  var scanBtn = document.getElementById("scan-btn");
-  var deviceList = document.getElementById("device-list");
-  var scanning = false;
+  // ── My animations ──
+  // Two places an animation can be: on the controller, or a Studio file opened
+  // on this phone and not sent yet.
+  var LIB_KEY = "rgb-anims";
+  var onController = [];
+  var playingAnim = "";
+  var sending = null;         // {name, progress}
+  var animList = document.getElementById("anim-list");
+  var animFile = document.getElementById("anim-file");
 
-  scanBtn.addEventListener("click", function () {
-    if (btConnected) {
-      simulateDisconnect();
-      return;
-    }
-    if (scanning) return;
-    scanning = true;
-    scanBtn.textContent = "Scanning...";
-    scanBtn.classList.add("scanning");
-    deviceList.innerHTML = '<p class="scanning-text" style="text-align:center;padding:12px;font-size:.85rem;">Searching for controllers...</p>';
-
-    simulateScan(function (devices) {
-      scanning = false;
-      scanBtn.textContent = "Scan for Controllers";
-      scanBtn.classList.remove("scanning");
-      deviceList.innerHTML = "";
-      devices.forEach(function (d) {
-        var item = document.createElement("div");
-        item.className = "device-item";
-        item.innerHTML =
-          '<div><div class="device-name">' + d.name + '</div>' +
-          '<div class="device-rssi">Signal: ' + rssiLabel(d.rssi) + "</div></div>" +
-          '<button class="btn btn-accent btn-sm">Connect</button>';
-        item.querySelector(".btn").addEventListener("click", function (e) {
-          e.stopPropagation();
-          this.textContent = "Connecting...";
-          this.disabled = true;
-          simulateConnect(d, function () {
-            deviceList.innerHTML = "";
-          });
-        });
-        deviceList.appendChild(item);
-      });
-    });
-  });
-
-  function rssiLabel(rssi) {
-    if (rssi > -50) return "Excellent";
-    if (rssi > -65) return "Good";
-    return "Fair";
+  function library() {
+    try { return JSON.parse(localStorage.getItem(LIB_KEY)) || {}; } catch (e) { return {}; }
+  }
+  function saveLibrary(lib) {
+    try { localStorage.setItem(LIB_KEY, JSON.stringify(lib)); return true; }
+    catch (e) { toast("This phone's storage for the app is full. Delete an animation first."); return false; }
   }
 
-  function updateConnectionUI() {
-    var dot = document.getElementById("conn-dot");
-    var dotLg = document.getElementById("conn-dot-lg");
-    var label = document.getElementById("conn-label");
-    var device = document.getElementById("conn-device");
-    var info = document.getElementById("conn-info");
-    var firmware = document.getElementById("firmware-ver");
-    var hwName = document.getElementById("hw-name");
+  async function refreshAnims() {
+    if (!conn) return;
+    try { onController = (await conn.request("anim.list")).items; } catch (e) { toast(e.message); }
+    renderAnims();
+  }
 
-    if (btConnected && btDevice) {
-      dot.classList.add("connected");
-      dotLg.classList.add("connected");
-      label.textContent = "Connected";
-      device.textContent = btDevice.name;
-      info.textContent = "Connected via Bluetooth LE";
-      scanBtn.textContent = "Disconnect";
-      scanBtn.className = "btn btn-danger btn-full";
-      firmware.textContent = "v2.1.3";
-      hwName.textContent = btDevice.name;
-    } else {
-      dot.classList.remove("connected");
-      dotLg.classList.remove("connected");
-      label.textContent = "Disconnected";
-      device.textContent = "No controller connected";
-      info.textContent = "Tap scan to find nearby controllers";
-      scanBtn.textContent = "Scan for Controllers";
-      scanBtn.className = "btn btn-primary btn-full";
-      firmware.textContent = "--";
-      hwName.textContent = "--";
+  function renderAnims() {
+    var lib = library(), names = onController.map(function (a) { return a.name; });
+    Object.keys(lib).forEach(function (n) { if (names.indexOf(n) < 0) names.push(n); });
+    names.sort(function (a, b) { return a.localeCompare(b); });
+    animList.innerHTML = "";
+    if (!names.length) {
+      var p = document.createElement("p");
+      p.className = "hint";
+      p.textContent = conn
+        ? "Nothing saved yet. In the Animation Studio press Save to controller, or open an exported file here."
+        : "Connect to see what is saved on the controller, or open a file exported from the Animation Studio.";
+      animList.appendChild(p);
     }
+    names.forEach(function (name) {
+      var there = onController.find(function (a) { return a.name === name; });
+      var secs = ((there ? there.duration : lib[name].duration) / 1000).toFixed(1) + "s";
+      var item = document.createElement("div");
+      item.className = "anim-item" + (conn && playingAnim === name ? " active" : "");
+      var main = document.createElement("button");
+      main.className = "anim-main";
+      var title = document.createElement("span");
+      title.className = "device-name"; title.textContent = name;
+      var sub = document.createElement("span");
+      sub.className = "device-rssi";
+      sub.textContent = sending && sending.name === name ? "Sending " + Math.round(sending.progress * 100) + "%"
+        : conn && playingAnim === name ? "Playing, tap to stop"
+        : there ? secs : secs + ", on this phone only. Tap to send and play";
+      main.appendChild(title); main.appendChild(sub);
+      main.addEventListener("click", function () { playAnim(name, !!there); });
+      var del = document.createElement("button");
+      del.className = "btn btn-danger btn-sm";
+      del.textContent = "Delete";
+      del.addEventListener("click", function () { deleteAnim(name, !!there); });
+      item.appendChild(main); item.appendChild(del);
+      animList.appendChild(item);
+    });
+  }
+
+  async function playAnim(name, there) {
+    if (!conn) { toast("Connect to a controller first (Settings)."); return; }
+    if (sending) return;
+    try {
+      if (playingAnim === name) await conn.request("set", { scene: 0 });
+      else if (there) await conn.request("anim.play", { name: name });
+      else {
+        var blob = RGB.animToBlob(library()[name], name);
+        sending = { name: name, progress: 0 }; renderAnims();
+        await conn.upload(blob, function (p) { sending.progress = p; renderAnims(); });
+        sending = null;
+        await refreshAnims();
+        if (blob.topAddress >= conn.state.leds) toast("Some of its LEDs are past the end of this strip (" + conn.state.leds + " LEDs).");
+      }
+    } catch (e) { sending = null; renderAnims(); toast(e.message); }
+  }
+
+  async function deleteAnim(name, there) {
+    if (!confirm("Delete \u201c" + name + "\u201d" + (there ? " from the controller?" : " from this phone?"))) return;
+    var lib = library();
+    delete lib[name]; saveLibrary(lib);
+    try { if (there) await conn.request("anim.delete", { name: name }); } catch (e) { toast(e.message); }
+    await refreshAnims();
+    renderAnims();
+  }
+
+  animFile.addEventListener("change", async function () {
+    var file = animFile.files[0];
+    if (!file) return;
+    try {
+      var data;
+      try { data = JSON.parse(await file.text()); }
+      catch (e) { throw new Error("That is not an animation file."); }
+      var blob = RGB.animToBlob(data, data.name || file.name.replace(/\.json$/i, ""));
+      var lib = library();
+      lib[blob.name] = data;
+      if (saveLibrary(lib)) {
+        renderAnims();
+        if (conn) await playAnim(blob.name, false);
+        else toast("Added \u201c" + blob.name + "\u201d. Connect to a controller to play it.");
+      }
+    } catch (e) { toast(e.message); }
+    animFile.value = "";
+  });
+
+  // ── Settings: Connection ──
+  var connectBtns = document.getElementById("connect-btns");
+  connectBtns.querySelectorAll("[data-connect]").forEach(function (b) {
+    b.addEventListener("click", function () { connect(b.dataset.connect); });
+  });
+  document.getElementById("disconnect-btn").addEventListener("click", function () { if (conn) conn.close(); });
+
+  function updateConnectionUI() {
+    document.getElementById("conn-dot").classList.toggle("connected", !!conn);
+    document.getElementById("conn-dot-lg").classList.toggle("connected", !!conn);
+    document.getElementById("conn-label").textContent = !conn ? "Disconnected" : conn.kind === "Demo" ? "Demo" : "Connected";
+    document.getElementById("conn-device").textContent = conn ? conn.info.name : "No controller connected";
+    document.getElementById("conn-info").textContent = !conn ? "Choose how to connect"
+      : conn.kind === "Demo" ? "Pretend controller, no lights will change" : "Connected by " + conn.kind;
+    connectBtns.classList.toggle("hidden", !!conn);
+    document.getElementById("disconnect-btn").classList.toggle("hidden", !conn);
+    document.getElementById("firmware-ver").textContent = conn ? conn.info.fw : "--";
+    document.getElementById("hw-name").textContent = conn ? conn.info.name : "--";
   }
 
   // ── Settings: Friend Sync ──
+  // Everyone who enters the same code plays the same scenes.
   var friendSyncEl = document.getElementById("friend-sync");
   var friendPanel = document.getElementById("friend-panel");
-  var shareCodeBtn = document.getElementById("share-code-btn");
-  var enterCodeBtn = document.getElementById("enter-code-btn");
   var shareCodeDisplay = document.getElementById("share-code-display");
   var enterCodeForm = document.getElementById("enter-code-form");
   var myCode = document.getElementById("my-code");
   var friendCodeInput = document.getElementById("friend-code-input");
-  var pairBtn = document.getElementById("pair-btn");
-  var friendsList = document.getElementById("friends-list");
 
-  friendSyncEl.checked = state.friendSync;
-  friendPanel.classList.toggle("hidden", !state.friendSync);
+  function renderCode() {
+    var has = state.syncCode > 0;
+    shareCodeDisplay.classList.toggle("hidden", !has);
+    myCode.textContent = has ? String(state.syncCode) : "";
+  }
+  function setCode(code) {
+    state.syncCode = code; save(); renderCode();
+    enterCodeForm.classList.add("hidden");
+    if (conn) send("sync", { on: true, code: code });
+    else toast("Connect to a controller first (Settings).");
+  }
 
   friendSyncEl.addEventListener("change", function () {
     state.friendSync = friendSyncEl.checked;
     friendPanel.classList.toggle("hidden", !state.friendSync);
     save();
+    send("sync", { on: state.friendSync });
   });
-
-  shareCodeBtn.addEventListener("click", function () {
-    shareCodeDisplay.classList.remove("hidden");
-    enterCodeForm.classList.add("hidden");
-    myCode.textContent = generateCode();
+  document.getElementById("share-code-btn").addEventListener("click", function () {
+    setCode(Math.floor(100000 + Math.random() * 900000));
   });
-
-  enterCodeBtn.addEventListener("click", function () {
+  document.getElementById("enter-code-btn").addEventListener("click", function () {
     enterCodeForm.classList.remove("hidden");
-    shareCodeDisplay.classList.add("hidden");
     friendCodeInput.value = "";
     friendCodeInput.focus();
   });
-
-  pairBtn.addEventListener("click", function () {
+  document.getElementById("pair-btn").addEventListener("click", function () {
     var code = friendCodeInput.value.trim();
-    if (code.length !== 6 || !/^\d+$/.test(code)) return;
-    state.friends.push({ code: code, name: "Friend #" + (state.friends.length + 1), online: true });
-    save();
-    renderFriends();
-    enterCodeForm.classList.add("hidden");
-    friendCodeInput.value = "";
+    if (!/^[1-9]\d{5}$/.test(code)) { toast("Enter the 6-digit code from your friend's app."); return; }
+    setCode(parseInt(code, 10));
   });
 
-  function generateCode() {
-    return String(Math.floor(100000 + Math.random() * 900000));
-  }
+  function send(cmd, args) { if (conn) conn.latest(cmd, args); }
 
-  function renderFriends() {
-    friendsList.innerHTML = "";
-    state.friends.forEach(function (f, i) {
-      var item = document.createElement("div");
-      item.className = "friend-item";
-      item.innerHTML =
-        '<div><div class="friend-name">' + f.name + "</div>" +
-        '<div class="friend-status' + (f.online ? "" : " offline") + '">' +
-        (f.online ? "Online" : "Offline") + "</div></div>" +
-        '<button class="btn btn-danger btn-sm">Remove</button>';
-      item.querySelector(".btn").addEventListener("click", function () {
-        state.friends.splice(i, 1);
-        save();
-        renderFriends();
-      });
-      friendsList.appendChild(item);
-    });
-  }
-  renderFriends();
-
-  // ── Command sender (placeholder for BLE writes) ──
-  function sendCommand(type, payload) {
-    if (!btConnected) return;
-    // In production, this writes to the BLE characteristic.
-    // For now, log to console for debugging.
-    console.log("[BLE TX]", type, payload);
-  }
-
-  // Init connection UI
+  renderControls();
+  renderAnims();
   updateConnectionUI();
 })();

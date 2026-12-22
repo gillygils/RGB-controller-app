@@ -1,87 +1,90 @@
-# OCC-RGB Controller Firmware
+# OCC-RGB controller firmware
 
-ESP32 firmware for the OCC RGB LED car controller. Pairs with the companion mobile app via BLE.
+Runs on an ESP32 and drives a WS2812B strip. The Animation Studio (`/editor/`)
+and the phone app (`/`) talk to it over USB or Bluetooth.
 
-## Hardware Requirements
+## Boards
 
-- ESP32 dev board (any variant)
-- WS2812B / NeoPixel addressable LED strip
-- Optional: microphone module on GPIO 36 (ADC) for music sync
-- GPIO inputs (active LOW, internal pull-up):
-  - **GPIO 25** - Left blinker signal
-  - **GPIO 26** - Right blinker signal
-  - **GPIO 27** - Brake signal
-  - **GPIO 5** - LED data pin
+| Build | For |
+|---|---|
+| `esp32s3` (default) | Any ESP32-S3 with at least 8MB flash: ESP32-S3-DevKitM-1 (same ESP32-S3-MINI-1 module as our own board), ESP32-S3-DevKitC-1 |
+| `esp32dev` | Original ESP32 boards with 4MB flash (ESP-WROOM-32, "DevKit V1") |
 
-All pin assignments and LED count are configurable in `src/config.h`.
+ESP32-C3, C6 and S2 boards are not supported.
 
-## Building
+## Wiring
 
-Requires [PlatformIO](https://platformio.org/).
+| Signal | ESP32-S3 | Original ESP32 |
+|---|---|---|
+| LED strip data | GPIO 5 | GPIO 5 |
+| Left blinker (pull to GND) | GPIO 6 | GPIO 25 |
+| Right blinker (pull to GND) | GPIO 7 | GPIO 26 |
+| Brake (pull to GND) | GPIO 8 | GPIO 27 |
+| Microphone for Music Sync (optional) | GPIO 1 | GPIO 36 |
+
+- **Never connect 12V car wires to a GPIO.** Use one optocoupler per signal that
+  pulls the pin to GND. On the bench, touching the pin to GND does the same job.
+- The strip needs its own 5V supply. Allow up to 60mA per LED at full white
+  (120 LEDs = 7.2A). Join the supply's ground to the ESP32's ground.
+- Put a 5V level shifter (74AHCT125 or 74HCT245) and a 330 ohm resistor in the
+  data line, and a 1000uF capacitor across the strip's power.
+- In the car: a fuse at the 12V tap and an automotive 12V to 5V converter.
+- The firmware starts with a 500mA limit so a short strip is safe on USB power.
+  Raise it in the Studio: Map mode, Power limit.
+
+## Installing it
+
+Install [VS Code](https://code.visualstudio.com/) with the PlatformIO extension,
+open this `firmware` folder, plug the board in and press Upload. Or:
 
 ```bash
-cd firmware
-pio run            # compile
-pio run -t upload  # flash to ESP32
-pio device monitor # serial monitor (115200 baud)
+pio run -t upload                 # ESP32-S3
+pio run -e esp32dev -t upload     # original ESP32
 ```
 
-## Architecture
+If upload can't connect, hold BOOT, tap RESET, release BOOT, and try again.
+
+## How the apps talk to it
+
+One text message per line, the same over USB (460800 baud) and Bluetooth.
+`controller.js` is the app side, `src/rgb_controller.cpp` the controller side.
 
 ```
-src/
-  main.cpp              - Setup, main loop, state machine, NVS persistence
-  config.h              - Pin definitions, enums, structs
-  ble_service.h/.cpp    - NimBLE GATT server with all characteristics
-  animations.h/.cpp     - 12 built-in scene animations (FastLED)
-  driving.h/.cpp        - DRL, blinker, brake GPIO logic with debounce
-  animation_player.h/.cpp - Custom animation JSON parser and playback engine
-  friend_sync.h/.cpp    - ESP-NOW broadcast for multi-controller sync
+app        {"id":1,"cmd":"hello"}
+controller {"id":1,"ok":true,"name":"OCC-RGB-1A2B","fw":"1.0.0","state":{...}}
+app        {"id":2,"cmd":"set","scene":3,"brightness":60}
+controller {"id":2,"ok":true}
+controller {"ev":"state",...}          sent to every app when something changes
+app        F<base64 of r,g,b per LED>  one live frame
+controller {"f":1}
 ```
 
-## BLE Characteristics
-
-| Characteristic | UUID suffix | Type | Description |
-|---|---|---|---|
-| Scene | `ab1` | Write | Scene ID byte (0=off, 1-12=scenes, 13=solid) |
-| Brightness | `ab2` | Write | 0-100 |
-| Speed | `ab3` | Write | 1-10 |
-| Color | `ab4` | Write | 3 bytes (R, G, B) |
-| Driving Config | `ab5` | Write | JSON matching app's `buildDrivingPayload()` |
-| Animation Data | `ab6` | Write | Chunked upload (0x01=start, 0x02=data, 0x03=end) |
-| Status | `ab7` | Read/Notify | Connection status byte |
-| Device Name | `ab8` | Read | "OCC-RGB-XXXX" |
-| Friend Sync | `ab9` | Write | 0x01+4-byte code / 0x02=enable / 0x03=disable |
-
-## Scenes
-
-Rainbow Wave, Breathing, Knight Rider, Strobe, Color Cycle, Music Sync, Underglow Pulse, Fire, Ocean Wave, Police, Comet, Twinkle
-
-## Driving Modes
-
-- **Startup**: Fade in, sequential fill, flash intro, rainbow sweep
-- **DRL**: Solid or breathing, configurable color
-- **Blinkers**: Sequential sweep, standard flash, or chase. 1-touch mode with 3 or 4 auto-cycles
-- **Brake**: Triple flash on press then solid, configurable color
-
-Driving signals (GPIO) override scene animations when active.
-
-## Custom Animations
-
-Accepts the JSON format exported by the animation editor. Supports keyframe interpolation with easing functions: linear, easeIn, easeOut, easeInOut, cubicIn, cubicOut.
-
-## Friend Sync
-
-ESP-NOW broadcast lets paired controllers play the same animation. Pair via 6-digit code exchanged over BLE.
-
-## Configuration Defaults
-
-| Setting | Default |
+| Command | Fields |
 |---|---|
-| LED count | 120 |
-| LED pin | GPIO 5 |
-| Brightness | 80% |
-| Speed | 5 |
-| DRL style | Solid white |
-| Blinker style | Sequential, orange |
-| Brake | Triple flash, red |
+| `hello` | |
+| `set` | `scene` 0-13, `brightness` 0-100, `speed` 1-10, `color` "#rrggbb" |
+| `driving` | `startup`, `drl`, `blinker`, `brake` |
+| `config` | `leds` 1-300, `maxMa` |
+| `up.begin` / `up.data` / `up.end` | `size`, `crc` / `off`, `d` (base64) / `play` |
+| `anim.list`, `anim.play`, `anim.delete` | `name` |
+| `live.stop` | |
+| `sync` | `on`, `code` |
+
+Bluetooth uses one service with two characteristics (ids in `src/config.h`):
+write to one, get notifications from the other. There is no pairing PIN yet, so
+anyone in range with the app can connect.
+
+What shows on the strip, highest first: turn signals, brake, live preview,
+startup animation, custom animation or scene, daytime lights. The left blinker
+is the first half of the strip, the right blinker the second half.
+
+## Tests without a board
+
+The controller logic also compiles as a PC program, with only the drivers
+swapped out.
+
+```bash
+pio run                  # once, fetches ArduinoJson
+node test/logic.js       # controller logic
+node test/e2e.js         # the real web pages talking to it (needs Playwright)
+```
