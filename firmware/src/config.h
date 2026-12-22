@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <FastLED.h>
 
-#define FW_VERSION         "1.0.0"
+#define FW_VERSION         "1.1.0"
 #define PROTO_VERSION      1
 
 // ---------------------------------------------------------------- pins
@@ -90,4 +90,5 @@ struct Settings {
     bool syncOn = false;
     uint32_t syncCode = 0;
     DrivingConfig driving;
+    bool rgbw = false;             // SK6812 RGBW: four values per LED instead of three
 };

@@ -24,6 +24,8 @@ ESP32-C3, C6 and S2 boards are not supported.
 
 - **Never connect 12V car wires to a GPIO.** Use one optocoupler per signal that
   pulls the pin to GND. On the bench, touching the pin to GND does the same job.
+- RGB (WS2812B) and RGBW (SK6812 RGBW) LEDs both work. Pick the type in the Studio:
+  Map mode, LED type. With the wrong one, LEDs seem to be split or out of step.
 - The strip needs its own 5V supply. Allow up to 60mA per LED at full white
   (120 LEDs = 7.2A). Join the supply's ground to the ESP32's ground.
 - Put a 5V level shifter (74AHCT125 or 74HCT245) and a 330 ohm resistor in the
@@ -64,7 +66,7 @@ controller {"f":1}
 | `hello` | |
 | `set` | `scene` 0-13, `brightness` 0-100, `speed` 1-10, `color` "#rrggbb" |
 | `driving` | `startup`, `drl`, `blinker`, `brake` |
-| `config` | `leds` 1-300, `maxMa` |
+| `config` | `leds` 1-300, `maxMa`, `rgbw` true/false |
 | `up.begin` / `up.data` / `up.end` | `size`, `crc` / `off`, `d` (base64) / `play` |
 | `anim.list`, `anim.play`, `anim.delete` | `name` |
 | `live.stop` | |

@@ -285,7 +285,7 @@ var RGB = (function () {
     var KEY = "rgb-demo";
     function fresh() {
       return { anims: {}, state: {
-        brightness: 80, speed: 5, scene: 0, anim: "", color: "#00d4ff", live: false, leds: 120, maxMa: 500,
+        brightness: 80, speed: 5, scene: 0, anim: "", color: "#00d4ff", live: false, leds: 120, maxMa: 500, rgbw: false,
         sync: { on: false, code: 0 },
         driving: { startup: "sequential", drl: { style: "solid", color: "#ffffff" },
           blinker: { style: "sequential", oneTouch: true, cycles: 3, color: "#ff8800" },
@@ -319,7 +319,7 @@ var RGB = (function () {
           break;
         case "driving":
           ["startup", "drl", "blinker", "brake"].forEach(function (k) { if (k in m) s.driving[k] = m[k]; }); break;
-        case "config": ["leds", "maxMa"].forEach(function (k) { if (k in m) s[k] = m[k]; }); break;
+        case "config": ["leds", "maxMa", "rgbw"].forEach(function (k) { if (k in m) s[k] = m[k]; }); break;
         case "sync": if ("on" in m) s.sync.on = m.on; if ("code" in m) s.sync.code = m.code; break;
         case "up.begin": up = []; dirty = false; break;
         case "up.data": fromB64(m.d).forEach(function (b) { up.push(b); }); dirty = false; break;

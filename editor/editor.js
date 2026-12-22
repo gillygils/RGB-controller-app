@@ -1518,6 +1518,7 @@
   var ctlBtn = document.getElementById("ctl-btn");
   var ctlMenu = document.getElementById("ctl-menu");
   var ledsInput = document.getElementById("ctl-leds");
+  var typeInput = document.getElementById("ctl-type");
   var maInput = document.getElementById("ctl-ma");
   var sendStatus = document.getElementById("send-status");
   var liveCheck = document.getElementById("live-preview");
@@ -1534,6 +1535,10 @@
     status.style.color = c ? "#59b84c" : "";
     document.getElementById("ctl-config").classList.toggle("hidden", !c);
     if (c) {
+      var old = c.state.rgbw === undefined;      // firmware 1.0
+      document.getElementById("ctl-type-row").classList.toggle("hidden", old);
+      document.getElementById("ctl-old").classList.toggle("hidden", !old);
+      typeInput.value = c.state.rgbw ? "rgbw" : "rgb";
       ledsInput.max = c.info.maxLeds;
       if (document.activeElement !== ledsInput) ledsInput.value = c.state.leds;
       if (document.activeElement !== maInput) maInput.value = c.state.maxMa;
@@ -1570,6 +1575,9 @@
   ledsInput.addEventListener("change", function () {
     if (S.conn) S.conn.latest("config", { leds: Math.max(1, Math.min(S.conn.info.maxLeds, parseInt(ledsInput.value) || 1)) });
     ledsInput.blur();
+  });
+  typeInput.addEventListener("change", function () {
+    if (S.conn) S.conn.latest("config", { rgbw: typeInput.value === "rgbw" });
   });
   maInput.addEventListener("change", function () {
     if (S.conn) S.conn.latest("config", { maxMa: Math.max(100, parseInt(maInput.value) || 500) });

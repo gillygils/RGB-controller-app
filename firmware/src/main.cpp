@@ -4,6 +4,14 @@
 #include <esp_mac.h>
 
 static char deviceName[20];
+static CLEDController* strip = nullptr;
+
+// RGBW LEDs make white with their own white chip. The color correction for RGB
+// strips would tint it, so it is only used for RGB.
+static void applyLedType(bool rgbw) {
+    if (rgbw) strip->setRgbw(RgbwDefault::value()).setCorrection(UncorrectedColor);
+    else strip->clearWhiteChannel().setCorrection(TypicalLEDStrip);
+}
 
 // On the S3, Serial is the chip's own USB port and Serial0 is the UART chip on
 // two-port dev boards. Original ESP32 boards only have the UART.
@@ -53,10 +61,10 @@ void setup() {
     pinMode(BLINKER_RIGHT_PIN, INPUT_PULLUP);
     pinMode(BRAKE_PIN, INPUT_PULLUP);
 
-    FastLED.addLeds<LED_TYPE, LED_PIN, COLOR_ORDER>(controllerLeds(), MAX_LEDS).setCorrection(TypicalLEDStrip);
+    controllerBegin(millis(), deviceName);     // loads the saved LED type
+    strip = &FastLED.addLeds<LED_TYPE, LED_PIN, COLOR_ORDER>(controllerLeds(), MAX_LEDS);
+    applyLedType(controllerSettings().rgbw);
     FastLED.clear(true);
-
-    controllerBegin(millis(), deviceName);
     bleBegin(deviceName);
     Serial.printf("%s firmware %s ready\n", deviceName, FW_VERSION);
 }
@@ -86,6 +94,8 @@ void loop() {
     static uint16_t lit = 0;
     if (s.leds < lit) for (uint16_t i = s.leds; i < MAX_LEDS; i++) controllerLeds()[i] = CRGB(0, 0, 0);
     lit = s.leds;
+    static bool rgbw = s.rgbw;
+    if (s.rgbw != rgbw) { rgbw = s.rgbw; applyLedType(rgbw); }
     FastLED.setMaxPowerInVoltsAndMilliamps(5, s.maxMa);
     FastLED.setBrightness(controllerBrightness() * 255 / 100);
     FastLED.show();

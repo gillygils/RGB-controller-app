@@ -83,11 +83,11 @@ const tests = {
     const { h, c, dir } = await fresh();
     const p = project(20, 3); p.name = "Ünïcode ✨ show";
     assert((await c.upload(RGB.animToBlob(p).bytes)).ok);
-    await c("set", { brightness: 33 }); await c("config", { leds: 144, maxMa: 9000 });
+    await c("set", { brightness: 33 }); await c("config", { leds: 144, maxMa: 9000, rgbw: true });
     h.tick(2000); await finish(h);
     const h2 = new Host(bin, dir), c2 = client(h2), m = await c2("hello");
     assert.strictEqual(m.state.anim, "Ünïcode ✨ show");
-    assert.deepStrictEqual([m.state.brightness, m.state.leds, m.state.maxMa, m.state.driving.drl.style], [33, 144, 9000, "off"]);
+    assert.deepStrictEqual([m.state.brightness, m.state.leds, m.state.maxMa, m.state.rgbw, m.state.driving.drl.style], [33, 144, 9000, true, "off"]);
     assert.strictEqual((await c2("anim.list")).items.length, 1);
     assert((await c2("anim.delete", { name: p.name })).ok);
     assert.strictEqual((await c2("anim.list")).items.length, 0);

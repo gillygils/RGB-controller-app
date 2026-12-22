@@ -143,6 +143,7 @@ static void writeState(JsonObject o) {
     o["live"] = live;
     o["leds"] = S.leds;
     o["maxMa"] = S.maxMa;
+    o["rgbw"] = S.rgbw;
     JsonObject y = o["sync"].to<JsonObject>();
     y["on"] = S.syncOn;
     y["code"] = S.syncCode;
@@ -199,6 +200,7 @@ static const char* cmdDriving(JsonDocument& in, uint32_t now) {
 static const char* cmdConfig(JsonDocument& in, uint32_t now) {
     if (in["leds"].is<int>()) S.leds = constrain(in["leds"].as<int>(), 1, MAX_LEDS);
     if (in["maxMa"].is<int>()) S.maxMa = constrain(in["maxMa"].as<int>(), 100, 60000);
+    S.rgbw = in["rgbw"] | S.rgbw;
     changed(now);
     return nullptr;
 }

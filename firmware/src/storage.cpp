@@ -27,7 +27,7 @@ static String pathFor(const char* name) {
 bool storeSettingsLoad(Settings& s) {
     Preferences p;
     if (!p.begin("rgb", true)) return false;
-    bool ok = p.getBytesLength("s1") == sizeof(Settings) && p.getBytes("s1", &s, sizeof(Settings)) == sizeof(Settings);
+    bool ok = p.getBytesLength("s2") == sizeof(Settings) && p.getBytes("s2", &s, sizeof(Settings)) == sizeof(Settings);
     p.end();
     return ok;
 }
@@ -35,7 +35,7 @@ bool storeSettingsLoad(Settings& s) {
 void storeSettingsSave(const Settings& s) {
     Preferences p;
     if (!p.begin("rgb", false)) return;
-    p.putBytes("s1", &s, sizeof(Settings));
+    p.putBytes("s2", &s, sizeof(Settings));
     p.end();
 }
 

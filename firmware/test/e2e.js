@@ -141,11 +141,15 @@ function fakePorts(ids) {
       await st.fill("#ctl-leds", "60"); await st.press("#ctl-leds", "Enter");
       await until("strip length", async () => (await h.dump()).leds.length === 60);
 
+      await st.selectOption("#ctl-type", "rgbw"); await sleep(400);
+      if (shots) await st.screenshot({ path: shots + "/studio-map.png" });
+
       // Pull the cable.
       await st.evaluate(() => window.__unplug());
       await until("studio notices", async () => (await st.textContent("#ctl-label")) === "Connect controller");
       await st.click("#ctl-btn"); await st.click("[data-connect=USB]");
       await until("reconnects", async () => (await st.textContent("#ctl-label")) === "OCC-RGB-TEST");
+      await st.click("[data-mode=map]"); assert.strictEqual(await st.inputValue("#ctl-type"), "rgbw", "controller kept the LED type");
       assert.deepStrictEqual(st.alerts, []);
       await h.end(); return "edit to LED in " + lag + " ms";
     },
