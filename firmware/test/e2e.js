@@ -117,7 +117,10 @@ function fakePorts(ids) {
       const ph = await open(mob, "phone", "/", h, [2]);
       await ph.click("[data-tab=settings]"); await ph.click("[data-connect=BLE]");
       await until("phone connected", async () => (await ph.textContent("#conn-device")) === "OCC-RGB-TEST");
-      if (shots) await ph.screenshot({ path: shots + "/phone-settings.png" });
+      assert.strictEqual(await ph.inputValue("#max-ma"), "500");
+      await ph.fill("#max-ma", "1600"); await ph.press("#max-ma", "Enter");
+      await until("power limit reaches the Studio too", async () => /1600 mA/.test(await st.textContent("#power-note")));
+      if (shots) await ph.screenshot({ path: shots + "/phone-settings.png", fullPage: true });
       await ph.click("[data-tab=scenes]");
       await until("phone lists it as playing", async () => /Night Drive.*Playing/.test(await ph.textContent("#anim-list")));
       if (shots) await ph.screenshot({ path: shots + "/phone-scenes.png" });

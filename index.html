@@ -181,6 +181,15 @@
           <button class="btn btn-danger btn-full hidden" id="disconnect-btn">Disconnect</button>
         </div>
 
+        <div class="card hidden" id="power-card">
+          <h3>LED Power</h3>
+          <div class="field">
+            <label for="max-ma">Power limit in milliamps</label>
+            <input type="number" id="max-ma" inputmode="numeric" min="100" max="60000" step="100">
+          </div>
+          <p class="hint">The controller dims the LEDs to stay under this. It can't tell what is powering them, so set it to about 80% of your 5V supply's rating: 1600 for 2A, 4000 for 5A. Keep it at 500 if the LEDs run off USB.</p>
+        </div>
+
         <div class="card">
           <h3>Friend Sync</h3>
           <div class="toggle-row">

@@ -7,10 +7,37 @@ static char deviceName[20];
 static CLEDController* strip = nullptr;
 
 // RGBW LEDs make white with their own white chip. The color correction for RGB
-// strips would tint it, so it is only used for RGB.
+// strips would tint it, so it is only used for RGB. The power model matters too:
+// without one, FastLED assumes 2.5x what the white chip really draws and dims
+// far more than the power limit asks for.
 static void applyLedType(bool rgbw) {
-    if (rgbw) strip->setRgbw(RgbwDefault::value()).setCorrection(UncorrectedColor);
-    else strip->clearWhiteChannel().setCorrection(TypicalLEDStrip);
+    if (rgbw) {
+        strip->setRgbw(RgbwDefault::value()).setCorrection(UncorrectedColor);
+        set_power_model(PowerModelRGBW());
+    } else {
+        strip->clearWhiteChannel().setCorrection(TypicalLEDStrip);
+        set_power_model(PowerModelRGB());
+    }
+}
+
+// Shows the frame on exactly the LEDs that exist. The power estimate charges for
+// every LED it is given, so handing it the whole buffer would waste the budget.
+static void showFrame(const Settings& s) {
+    FastLED.setMaxPowerInVoltsAndMilliamps(5, s.maxMa);
+    FastLED.setBrightness(controllerBrightness() * 255 / 100);
+    static uint16_t count = 0;
+    static bool rgbw = false;
+    if (s.leds != count || s.rgbw != rgbw) {
+        count = s.leds; rgbw = s.rgbw;
+        applyLedType(rgbw);
+        // Once, all the way down the wire, so LEDs no longer in use go dark.
+        CRGB* leds = controllerLeds();
+        for (uint16_t i = count; i < MAX_LEDS; i++) leds[i] = CRGB(0, 0, 0);
+        strip->setLeds(leds, MAX_LEDS);
+        FastLED.show();
+        strip->setLeds(leds, count);
+    }
+    FastLED.show();
 }
 
 // On the S3, Serial is the chip's own USB port and Serial0 is the UART chip on
@@ -63,7 +90,6 @@ void setup() {
 
     controllerBegin(millis(), deviceName);     // loads the saved LED type
     strip = &FastLED.addLeds<LED_TYPE, LED_PIN, COLOR_ORDER>(controllerLeds(), MAX_LEDS);
-    applyLedType(controllerSettings().rgbw);
     FastLED.clear(true);
     bleBegin(deviceName);
     Serial.printf("%s firmware %s ready\n", deviceName, FW_VERSION);
@@ -89,14 +115,5 @@ void loop() {
     shown = now;
 
     controllerDraw(now);
-    const Settings& s = controllerSettings();
-    // Always clock out the whole buffer: LEDs past the set length stay dark.
-    static uint16_t lit = 0;
-    if (s.leds < lit) for (uint16_t i = s.leds; i < MAX_LEDS; i++) controllerLeds()[i] = CRGB(0, 0, 0);
-    lit = s.leds;
-    static bool rgbw = s.rgbw;
-    if (s.rgbw != rgbw) { rgbw = s.rgbw; applyLedType(rgbw); }
-    FastLED.setMaxPowerInVoltsAndMilliamps(5, s.maxMa);
-    FastLED.setBrightness(controllerBrightness() * 255 / 100);
-    FastLED.show();
+    showFrame(controllerSettings());
 }

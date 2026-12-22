@@ -224,6 +224,7 @@
     put(brakeColorEl, state.brakeColor); brakeColorLabel.textContent = state.brakeColor.toUpperCase();
     friendSyncEl.checked = state.friendSync;
     friendPanel.classList.toggle("hidden", !state.friendSync);
+    if (conn) put(maxMaEl, conn.state.maxMa);
     renderCode();
     renderScenes();
   }
@@ -398,13 +399,22 @@
   });
 
   // ── Settings: Connection ──
+  var maxMaEl = document.getElementById("max-ma");
   var connectBtns = document.getElementById("connect-btns");
   connectBtns.querySelectorAll("[data-connect]").forEach(function (b) {
     b.addEventListener("click", function () { connect(b.dataset.connect); });
   });
   document.getElementById("disconnect-btn").addEventListener("click", function () { if (conn) conn.close(); });
 
+  maxMaEl.addEventListener("change", function () {
+    var ma = Math.max(100, Math.min(60000, parseInt(maxMaEl.value, 10) || 500));
+    maxMaEl.value = ma;
+    maxMaEl.blur();
+    send("config", { maxMa: ma });
+  });
+
   function updateConnectionUI() {
+    document.getElementById("power-card").classList.toggle("hidden", !conn);
     document.getElementById("conn-dot").classList.toggle("connected", !!conn);
     document.getElementById("conn-dot-lg").classList.toggle("connected", !!conn);
     document.getElementById("conn-label").textContent = !conn ? "Disconnected" : conn.kind === "Demo" ? "Demo" : "Connected";

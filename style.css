@@ -565,6 +565,17 @@ select:focus { outline: none; border-color: var(--accent); }
 .anim-open { display: block; text-align: center; }
 .connect-btns { display: flex; flex-direction: column; gap: 8px; }
 
+input[type="number"] {
+  font: inherit;
+  width: 100%;
+  padding: 12px 14px;
+  color: var(--text);
+  background: var(--bg-input);
+  border: 2px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+#power-card .hint { margin-top: 10px; }
+
 /* ── Toast ── */
 .toast {
   position: fixed;
