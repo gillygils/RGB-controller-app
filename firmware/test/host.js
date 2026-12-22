@@ -7,7 +7,7 @@ exports.build = function () {
   if (process.env.HOST_BIN) return process.env.HOST_BIN;
   const json = process.env.ARDUINOJSON || path.join(__dirname, "../.pio/libdeps/esp32s3/ArduinoJson/src");
   const bin = path.join(os.tmpdir(), "rgb-host-" + process.pid);
-  const src = ["anim", "driving", "animations", "rgb_controller"].map(f => path.join(__dirname, "../src", f + ".cpp"));
+  const src = ["anim", "driving", "looks", "rgb_controller"].map(f => path.join(__dirname, "../src", f + ".cpp"));
   execFileSync("g++", ["-std=c++17", "-O1", "-g", "-w", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined",
     "-I" + path.join(__dirname, "host"), "-I" + json, ...src, path.join(__dirname, "host/host.cpp"), "-o", bin], { stdio: "inherit" });
   return bin;
@@ -44,5 +44,5 @@ exports.Host = class {
 
 // controller.js as Node sees it, for tests without a browser.
 exports.loadRGB = () => new Function("window", "navigator", "localStorage",
-  fs.readFileSync(path.join(root, "effects.js"), "utf8") + fs.readFileSync(path.join(root, "controller.js"), "utf8") + "; RGB.FX = FX; return RGB;")({}, {}, {});
+  ["effects.js", "looks.js"].map(f => fs.readFileSync(path.join(root, f), "utf8")).join("") + fs.readFileSync(path.join(root, "controller.js"), "utf8") + "; RGB.FX = FX; RGB.LOOKS = LOOKS; return RGB;")({}, {}, {});
 exports.root = root;

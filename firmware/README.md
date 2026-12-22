@@ -16,7 +16,7 @@ ESP32-C3, C6 and S2 boards are not supported.
 
 | Signal | ESP32-S3 | Original ESP32 |
 |---|---|---|
-| LED strip data | GPIO 5 | GPIO 5 |
+| LED strip data (all LED types) | GPIO 5 | GPIO 5 |
 | Left blinker (pull to GND) | GPIO 6 | GPIO 25 |
 | Right blinker (pull to GND) | GPIO 7 | GPIO 26 |
 | Brake (pull to GND) | GPIO 8 | GPIO 27 |
@@ -24,8 +24,11 @@ ESP32-C3, C6 and S2 boards are not supported.
 
 - **Never connect 12V car wires to a GPIO.** Use one optocoupler per signal that
   pulls the pin to GND. On the bench, touching the pin to GND does the same job.
-- RGB (WS2812B) and RGBW (SK6812 RGBW) LEDs both work. Pick the type in the Studio:
-  Map mode, LED type. With the wrong one, LEDs seem to be split or out of step.
+- 5V RGB (WS2812B), 5V RGBW (SK6812 RGBW) and 12V RGB (WS2815) LEDs work. Pick the
+  type in the Studio: Map mode, LED type. If colors come out swapped, change
+  Color order there.
+- 12V LEDs: 12V goes to the LEDs only. The board gets just ground and data. If each
+  LED group has a second data wire (BI), join it to ground at the first LED.
 - The strip needs its own 5V supply. Allow up to 60mA per LED at full white
   (120 LEDs = 7.2A). Join the supply's ground to the ESP32's ground.
 - Put a 5V level shifter (74AHCT125 or 74HCT245) and a 330 ohm resistor in the
@@ -54,7 +57,7 @@ One text message per line, the same over USB (460800 baud) and Bluetooth.
 ```
 app        {"id":1,"cmd":"hello"}
 controller {"id":1,"ok":true,"name":"OCC-RGB-1A2B","fw":"1.0.0","state":{...}}
-app        {"id":2,"cmd":"set","scene":3,"brightness":60}
+app        {"id":2,"cmd":"set","power":true,"brightness":60}
 controller {"id":2,"ok":true}
 controller {"ev":"state",...}          sent to every app when something changes
 app        F<base64 of r,g,b per LED>  one live frame
@@ -64,9 +67,11 @@ controller {"f":1}
 | Command | Fields |
 |---|---|
 | `hello` | |
-| `set` | `scene` 0-13, `brightness` 0-100, `speed` 1-10, `color` "#rrggbb" |
+| `set` | `power`, `brightness` 0-100, `speed` 1-10 |
+| `look` | a ready-made scene: `name`, `fx`, `colors`, `size`, `cycle`, `flags` (see `looks.js`) |
+| `stop` | |
 | `driving` | `startup`, `drl`, `blinker`, `brake` |
-| `config` | `leds` 1-300, `maxMa`, `rgbw` true/false |
+| `config` | `leds` 1-300, `maxMa`, `rgbw`, `volts` 5 or 12, `order` "GRB" |
 | `up.begin` / `up.data` / `up.end` | `size`, `crc` / `off`, `d` (base64) / `play` |
 | `anim.list`, `anim.play`, `anim.delete` | `name` |
 | `live.stop` | |
@@ -77,7 +82,8 @@ write to one, get notifications from the other. There is no pairing PIN yet, so
 anyone in range with the app can connect.
 
 What shows on the strip, highest first: turn signals, brake, live preview,
-startup animation, custom animation or scene, daytime lights. The left blinker
+startup animation, custom animation or scene, daytime lights. Switched off in the
+app, only the turn signals and brake show. The left blinker
 is the first half of the strip, the right blinker the second half.
 
 ## Tests without a board
@@ -90,3 +96,9 @@ pio run                  # once, fetches ArduinoJson
 node test/logic.js       # controller logic
 node test/e2e.js         # the real web pages talking to it (needs Playwright)
 ```
+
+## Adding scenes
+
+Scenes are rows in `looks.js`: a name, one of 27 patterns, up to 6 colors, a size and
+a speed. New rows need no firmware change. Flashing scenes can trigger seizures in
+some people, and flashing or red and blue lights are illegal on the road in most places.

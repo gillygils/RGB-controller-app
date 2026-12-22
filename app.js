@@ -1,31 +1,17 @@
 (function () {
   "use strict";
 
-  // ── Scene definitions ──
-  var SCENES = [
-    { id: "rainbow",    icon: "🌈", name: "Rainbow Wave" },
-    { id: "breathing",  icon: "💨", name: "Breathing" },
-    { id: "chase",      icon: "➡️",  name: "Knight Rider" },
-    { id: "strobe",     icon: "⚡",        name: "Strobe" },
-    { id: "cycle",      icon: "🔄", name: "Color Cycle" },
-    { id: "music",      icon: "🎵", name: "Music Sync" },
-    { id: "pulse",      icon: "💜", name: "Underglow Pulse" },
-    { id: "fire",       icon: "🔥", name: "Fire" },
-    { id: "ocean",      icon: "🌊", name: "Ocean Wave" },
-    { id: "police",     icon: "🚨", name: "Police" },
-    { id: "comet",      icon: "☄️",  name: "Comet" },
-    { id: "twinkle",    icon: "✨",        name: "Twinkle" }
-  ];
-
   // ── State ──
   var state = load();
 
   function defaults() {
     return {
-      activeScene: null,
+      scene: "",           // name of the scene that is playing
+      colors: {},          // scene name -> the person's own colors
+      favorites: [],
+      power: true,
       brightness: 80,
       speed: 5,
-      customColor: "#00d4ff",
       startupAnim: "sequential",
       drlStyle: "solid",
       drlColor: "#ffffff",
@@ -94,8 +80,18 @@
     }
     var d = s.driving;
     var playing = s.anim;
-    state.activeScene = RGB.SCENE_IDS[s.scene];
-    state.brightness = s.brightness; state.speed = s.speed; state.customColor = s.color;
+    if (s.power === undefined) {          // firmware before 1.3
+      if (!applyState.told) toast("Update the controller's firmware to use the new scenes and the off switch.");
+      applyState.told = true;
+    }
+    state.power = s.power !== false;
+    state.scene = s.look ? s.look.name : "";
+    if (s.look) {
+      var known = LOOKS.find(s.look.name);
+      if (known && s.look.colors.join() !== known.colors.join()) state.colors[s.look.name] = s.look.colors;
+      else delete state.colors[s.look.name];
+    }
+    state.brightness = s.brightness; state.speed = s.speed;
     state.startupAnim = d.startup; state.drlStyle = d.drl.style; state.drlColor = d.drl.color;
     state.blinkerStyle = d.blinker.style; state.oneTouchBlinker = d.blinker.oneTouch;
     state.blinkerCycles = d.blinker.cycles; state.blinkerColor = d.blinker.color;
@@ -129,36 +125,155 @@
     panels.forEach(function (p) { p.classList.toggle("active", p.id === "tab-settings"); });
   });
 
+  // ── Power ──
+  function setPower(on) {
+    if (!conn) { toast("Connect to a controller first (Settings)."); return; }
+    state.power = on; save(); renderPower();
+    send("set", { power: on });
+  }
+  function renderPower() {
+    var on = state.power || !conn;
+    document.getElementById("power-btn").classList.toggle("off", !on);
+    document.getElementById("power-btn").setAttribute("aria-pressed", String(on));
+    document.getElementById("off-note").classList.toggle("hidden", on);
+  }
+  document.getElementById("power-btn").addEventListener("click", function () { setPower(!state.power); });
+  document.getElementById("off-note").addEventListener("click", function () { setPower(true); });
+
   // ── Scenes ──
   var sceneGrid = document.getElementById("scene-grid");
+  var chipsEl = document.getElementById("scene-chips");
+  var searchEl = document.getElementById("scene-search");
+  var sceneCat = "Popular";
+  var DOTS = 14;
 
-  SCENES.forEach(function (s) {
-    var card = document.createElement("div");
-    card.className = "scene-card" + (state.activeScene === s.id ? " active" : "");
-    card.dataset.scene = s.id;
-    card.innerHTML =
-      '<span class="scene-icon">' + s.icon + "</span>" +
-      '<span class="scene-name">' + s.name + "</span>" +
-      '<span class="playing">PLAYING</span>';
-    card.addEventListener("click", function () {
-      if (state.activeScene === s.id) {
-        state.activeScene = null;
-      } else {
-        state.activeScene = s.id;
-      }
-      save();
-      renderScenes();
-      playingAnim = ""; renderAnims();
-      send("set", { scene: state.activeScene ? RGB.SCENE_IDS.indexOf(state.activeScene) : 0 });
+  function colorsOf(s) { return state.colors[s.name] || s.colors; }
+
+  function playScene(s) {
+    if (!conn) { toast("Connect to a controller first (Settings)."); return; }
+    if (conn.info.looks === undefined || s.fx > conn.info.looks) { toast("Update the controller's firmware to play this scene."); return; }
+    state.scene = s.name; state.power = true;
+    save();
+    playingAnim = "";
+    renderScenes(); renderAnims(); renderPower();
+    send("look", LOOKS.pack(s, colorsOf(s)));
+  }
+  function stopAll() {
+    state.scene = ""; playingAnim = "";
+    save(); renderScenes(); renderAnims();
+    send("stop", {});
+  }
+  document.getElementById("stop-btn").addEventListener("click", stopAll);
+
+  // One card per scene, made once; filtering only shows and hides them.
+  var cards = LOOKS.SCENES.map(function (s) {
+    var el = document.createElement("div"), cv = document.createElement("canvas");
+    var name = document.createElement("span"), star = document.createElement("button");
+    el.className = "scene-card"; el.dataset.scene = s.name;
+    cv.width = DOTS * 8; cv.height = 8;
+    name.className = "scene-name"; name.textContent = s.name;
+    star.className = "scene-star"; star.setAttribute("aria-label", "Favorite " + s.name);
+    el.appendChild(cv); el.appendChild(name); el.appendChild(star);
+    el.addEventListener("click", function () { if (state.scene === s.name) stopAll(); else playScene(s); });
+    star.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var i = state.favorites.indexOf(s.name);
+      if (i < 0) state.favorites.push(s.name); else state.favorites.splice(i, 1);
+      save(); renderScenes();
     });
-    sceneGrid.appendChild(card);
+    sceneGrid.appendChild(el);
+    var card = { s: s, el: el, star: star, ctx: cv.getContext("2d"), seen: false, draw: null };
+    el.card = card;
+    return card;
   });
+  function resample(card) { card.draw = LOOKS.sampler({ fx: card.s.fx, colors: colorsOf(card.s), size: card.s.size, cycle: card.s.cycle, flags: card.s.flags }); }
+  cards.forEach(resample);
+
+  // Animate only the previews that are on screen.
+  var watcher = new IntersectionObserver(function (list) {
+    list.forEach(function (e) { e.target.card.seen = e.isIntersecting; });
+  });
+  cards.forEach(function (c) { watcher.observe(c.el); });
+  setInterval(function () {
+    if (document.hidden) return;
+    var now = Math.floor(performance.now()), level = 20000 + Math.floor(Math.abs(Math.sin(now / 170) * Math.sin(now / 410)) * 45000);
+    cards.forEach(function (c) {
+      if (!c.seen) return;
+      c.ctx.clearRect(0, 0, DOTS * 8, 8);
+      for (var i = 0; i < DOTS; i++) {
+        var p = c.draw(i, DOTS, now, level);
+        c.ctx.fillStyle = "rgb(" + Math.max(26, p[0]) + "," + Math.max(26, p[1]) + "," + Math.max(38, p[2]) + ")";
+        c.ctx.beginPath(); c.ctx.arc(i * 8 + 4, 4, 3.4, 0, 7); c.ctx.fill();
+      }
+    });
+  }, 50);
+
+  ["Favorites", "All"].concat(LOOKS.CATS).forEach(function (cat) {
+    var b = document.createElement("button");
+    b.className = "chip"; b.textContent = cat; b.dataset.cat = cat;
+    b.addEventListener("click", function () { sceneCat = cat; searchEl.value = ""; renderScenes(); });
+    chipsEl.appendChild(b);
+  });
+  searchEl.addEventListener("input", renderScenes);
 
   function renderScenes() {
-    var cards = sceneGrid.querySelectorAll(".scene-card");
+    var q = searchEl.value.trim().toLowerCase(), shown = 0;
     cards.forEach(function (c) {
-      c.classList.toggle("active", c.dataset.scene === state.activeScene);
+      var fav = state.favorites.indexOf(c.s.name) >= 0;
+      var show = q ? (c.s.name + " " + c.s.cat).toLowerCase().indexOf(q) >= 0
+        : sceneCat === "All" || (sceneCat === "Favorites" ? fav : c.s.cat === sceneCat);
+      c.el.classList.toggle("hidden", !show);
+      c.el.classList.toggle("active", state.scene === c.s.name);
+      c.star.classList.toggle("on", fav);
+      if (show) shown++;
     });
+    chipsEl.querySelectorAll(".chip").forEach(function (b) { b.classList.toggle("active", !q && b.dataset.cat === sceneCat); });
+    document.getElementById("scene-count").textContent = LOOKS.SCENES.length + " to choose from. Play one, then change its colors at the bottom.";
+    var empty = document.getElementById("scene-empty");
+    empty.classList.toggle("hidden", shown > 0);
+    empty.textContent = q ? "No scene matches that." : "Tap the star on a scene to keep it here.";
+    renderNow();
+  }
+
+  // What is playing, and its colors.
+  var nowFor = null;
+  function renderNow() {
+    var s = LOOKS.find(state.scene), box = document.getElementById("now-colors");
+    var on = !!conn && !!(state.scene || playingAnim);
+    document.getElementById("now-name").textContent = state.scene || playingAnim;
+    document.getElementById("now-bar").classList.toggle("hidden", !on);
+    document.getElementById("tab-scenes").classList.toggle("playing", on);
+    if (nowFor !== s) {
+      nowFor = s;
+      box.innerHTML = "";
+      if (s) {
+        s.colors.forEach(function (_, i) {
+          var input = document.createElement("input");
+          input.type = "color";
+          input.setAttribute("aria-label", "Color " + (i + 1) + " of " + s.colors.length);
+          input.addEventListener("input", function () {
+            var list = colorsOf(s).slice();
+            list[i] = input.value;
+            state.colors[s.name] = list;
+            save();
+            recolored(s);
+          });
+          box.appendChild(input);
+        });
+        var reset = document.createElement("button");
+        reset.className = "btn btn-outline btn-sm"; reset.textContent = "Original colors";
+        reset.addEventListener("click", function () { delete state.colors[s.name]; save(); recolored(s); renderNow(); });
+        box.appendChild(reset);
+      }
+    }
+    if (!s) return;
+    box.querySelectorAll("input").forEach(function (el, i) { if (document.activeElement !== el) el.value = colorsOf(s)[i]; });
+    box.querySelector("button").classList.toggle("hidden", !state.colors[s.name]);
+  }
+  function recolored(s) {
+    resample(cards.find(function (c) { return c.s === s; }));
+    document.getElementById("now-colors").querySelector("button").classList.toggle("hidden", !state.colors[s.name]);
+    send("look", LOOKS.pack(s, colorsOf(s)));
   }
 
   // Brightness
@@ -181,17 +296,6 @@
     send("set", { speed: state.speed });
   });
 
-  // Custom color
-  var customColorEl = document.getElementById("custom-color");
-  document.getElementById("apply-color").addEventListener("click", function () {
-    state.customColor = customColorEl.value;
-    state.activeScene = "solid";
-    save();
-    renderScenes();
-    playingAnim = ""; renderAnims();
-    send("set", { scene: RGB.SCENE_IDS.indexOf("solid"), color: state.customColor });
-  });
-
   // ── Driving Lights ──
   var startupEl = document.getElementById("startup-anim");
   var drlStyleEl = document.getElementById("drl-style");
@@ -211,7 +315,6 @@
     function put(el, v) { if (document.activeElement !== el || el.tagName === "SELECT") el.value = v; }
     brightnessEl.value = state.brightness; brightnessVal.textContent = state.brightness + "%";
     speedEl.value = state.speed; speedVal.textContent = state.speed;
-    put(customColorEl, state.customColor);
     put(startupEl, state.startupAnim);
     put(drlStyleEl, state.drlStyle);
     put(drlColorEl, state.drlColor); drlColorLabel.textContent = state.drlColor.toUpperCase();
@@ -226,7 +329,9 @@
     friendPanel.classList.toggle("hidden", !state.friendSync);
     if (conn) put(maxMaEl, conn.state.maxMa);
     renderCode();
+    cards.forEach(resample);
     renderScenes();
+    renderPower();
   }
 
   function bindSelect(el, key) {
@@ -319,6 +424,7 @@
     Object.keys(lib).forEach(function (n) { if (names.indexOf(n) < 0) names.push(n); });
     names.sort(function (a, b) { return a.localeCompare(b); });
     animList.innerHTML = "";
+    renderNow();
     if (!names.length) {
       var p = document.createElement("p");
       p.className = "hint";
@@ -356,8 +462,8 @@
     if (!conn) { toast("Connect to a controller first (Settings)."); return; }
     if (sending) return;
     try {
-      if (playingAnim === name) { await conn.request("set", { scene: 0 }); playingAnim = ""; }
-      else if (there) { await conn.request("anim.play", { name: name }); playingAnim = name; }
+      if (playingAnim === name) { await conn.request("stop"); playingAnim = ""; }
+      else if (there) { await conn.request("anim.play", { name: name }); playingAnim = name; state.scene = ""; renderScenes(); }
       else {
         var blob = RGB.animToBlob(library()[name], name);
         sending = { name: name, progress: 0 }; renderAnims();
@@ -414,6 +520,8 @@
   });
 
   function updateConnectionUI() {
+    renderPower();
+    renderNow();
     document.getElementById("power-card").classList.toggle("hidden", !conn);
     document.getElementById("conn-dot").classList.toggle("connected", !!conn);
     document.getElementById("conn-dot-lg").classList.toggle("connected", !!conn);

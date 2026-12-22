@@ -23,12 +23,15 @@ static String pathFor(const char* name) {
     return String(buf);
 }
 
-// Bump the key whenever the Settings struct changes shape.
+// Settings only ever grow, so an older, shorter copy is still good.
 bool storeSettingsLoad(Settings& s) {
     Preferences p;
     if (!p.begin("rgb", true)) return false;
-    bool ok = p.getBytesLength("s2") == sizeof(Settings) && p.getBytes("s2", &s, sizeof(Settings)) == sizeof(Settings);
+    size_t n = p.getBytesLength("s2");
+    uint8_t buf[sizeof(Settings) + 64];
+    bool ok = n >= SETTINGS_1_1_SIZE && n <= sizeof(buf) && p.getBytes("s2", buf, n) == n;
     p.end();
+    if (ok) memcpy((void*)&s, buf, min(n, sizeof(Settings)));
     return ok;
 }
 

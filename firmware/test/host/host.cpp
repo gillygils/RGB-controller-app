@@ -19,6 +19,8 @@ void halSend(int link, const char* d, size_t n) {
     for (size_t i = 0; i < n; i++) printf("%02x", (uint8_t)d[i]);
     printf("\n");
 }
+static uint16_t loudness = 0;
+uint16_t halLoudness() { return loudness; }
 uint16_t halPacketSize(int link) { return link >= 2 ? 182 : 512; }
 
 static std::string path(const char* name) {
@@ -45,8 +47,8 @@ static uint8_t* get(const std::string& p, size_t& n) {
 }
 bool storeSettingsLoad(Settings& s) {
     size_t n; uint8_t* d = get(dir + "/settings", n);
-    bool ok = d && n == sizeof(Settings);
-    if (ok) memcpy((void*)&s, d, n);
+    bool ok = d && n >= SETTINGS_1_1_SIZE;
+    if (ok) memcpy((void*)&s, d, min(n, sizeof(Settings)));
     free(d);
     return ok;
 }
@@ -98,6 +100,7 @@ int main(int argc, char** argv) {
     while (getline(&line, &cap, stdin) > 0) {
         switch (line[0]) {
             case 'R': { std::string b = unhex(line + 4); controllerRx(line[2] - '0', (const uint8_t*)b.data(), b.size(), hostNow); break; }
+            case 'M': loudness = atoi(line + 2); break;
             case 'X': controllerLinkReset(line[2] - '0'); break;
             case 'I': inputs = { line[2] == '1', line[3] == '1', line[4] == '1' }; break;
             case 'Y': airIn += unhex(line + 2); break;

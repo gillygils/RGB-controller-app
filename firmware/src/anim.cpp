@@ -3,9 +3,9 @@
 #include <string.h>
 
 static const size_t HEAD = 12, RUN = 7;
-static const uint8_t LAST_EFFECT = 10;
+static const uint8_t LAST_EFFECT = 10, VIDEO = 200;
 
-static bool hasEffects(const uint8_t* d) { return d[3] == '2'; }
+static bool hasEffects(const uint8_t* d) { return d[3] >= '2'; }
 static size_t blockSize(const uint8_t* d) { return hasEffects(d) ? 27 : 20; }
 
 static uint16_t rd16(const uint8_t* p) { return p[0] | (p[1] << 8); }
@@ -14,7 +14,7 @@ static uint32_t rd32(const uint8_t* p) {
 }
 
 bool animHeader(const uint8_t* d, size_t len, AnimInfo& o) {
-    if (len < HEAD || memcmp(d, "OCA", 3) != 0 || (d[3] != '1' && d[3] != '2')) return false;
+    if (len < HEAD || memcmp(d, "OCA", 3) != 0 || d[3] < '1' || d[3] > '3') return false;
     uint8_t nameLen = d[5];
     if (nameLen == 0 || nameLen > 32 || len < HEAD + nameLen) return false;
     o.loop = d[4] & 1;
@@ -33,12 +33,25 @@ bool animParse(const uint8_t* d, size_t len, AnimInfo& o) {
     size_t p = HEAD + d[5];
     for (uint16_t b = 0; b < o.blocks; b++) {
         if (len - p < BLOCK) return false;
-        if (hasEffects(d) && (d[p + 20] > LAST_EFFECT || (d[p + 20] && (!rd32(d + p + 21) || !rd16(d + p + 25))))) return false;
+        uint8_t effect = hasEffects(d) ? d[p + 20] : 0;
+        bool video = effect == VIDEO && d[3] >= '3';
+        if (effect && ((effect > LAST_EFFECT && !video) || !rd32(d + p + 21) || !rd16(d + p + 25))) return false;
+        size_t frames = video ? rd16(d + p + 25) : 0, first = p + BLOCK;
         if (d[p + 8] > 4 || d[p + 9] > 4) return false;
         size_t runs = rd16(d + p + 18);
         p += BLOCK;
         if (len - p < runs * RUN) return false;
         p += runs * RUN;
+        if (video) {
+            if (len - p < 4) return false;
+            size_t cols = rd16(d + p), colors = rd16(d + p + 2);
+            p += 4;
+            if (!cols || !colors || colors > 256 || len - p < colors * 3 + frames * cols) return false;
+            for (size_t k = 0; k < runs; k++) if (rd16(d + first + k * RUN + 2) >= cols) return false;
+            p += colors * 3;
+            for (size_t k = 0; k < frames * cols; k++) if (d[p + k] >= colors) return false;
+            p += frames * cols;
+        }
     }
     return p == len;
 }
@@ -109,6 +122,11 @@ void animRender(const uint8_t* d, size_t, uint32_t t, CRGB* leds, uint16_t n) {
         uint32_t start = rd32(h), length = rd32(h + 4), inDur = rd32(h + 10), outDur = rd32(h + 14);
         uint16_t runs = rd16(h + 18);
         p += BLOCK + (size_t)runs * RUN;
+        const uint8_t* clip = nullptr;
+        if (hasEffects(d) && h[20] == VIDEO) {
+            clip = d + p;
+            p += 4 + rd16(clip + 2) * 3 + (size_t)rd16(h + 25) * rd16(clip);
+        }
         if (t < start || t - start >= length) continue;
 
         float a = 1;
@@ -118,6 +136,18 @@ void animRender(const uint8_t* d, size_t, uint32_t t, CRGB* leds, uint16_t n) {
         if (a <= 0) continue;
 
         const uint8_t* r = h + BLOCK;
+        if (clip) {
+            size_t cols = rd16(clip), frame = (since / rd32(h + 21)) % rd16(h + 25);
+            const uint8_t* colors = clip + 4;
+            const uint8_t* row = colors + rd16(clip + 2) * 3 + frame * cols;
+            for (uint16_t k = 0; k < runs; k++, r += RUN) {
+                uint16_t i = rd16(r);
+                if (i >= n) continue;
+                const uint8_t* c = colors + row[rd16(r + 2)] * 3;
+                leds[i] = CRGB(mix(leds[i].r, c[0], a), mix(leds[i].g, c[1], a), mix(leds[i].b, c[2], a));
+            }
+            continue;
+        }
         if (hasEffects(d) && h[20]) {
             uint32_t cycle = rd32(h + 21);
             Effect f = { h[20], (uint32_t)((uint64_t)(since % cycle) * 65536 / cycle), since / cycle, rd16(h + 25) };

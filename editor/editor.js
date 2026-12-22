@@ -199,15 +199,33 @@
     return f;
   }
 
+  // Video blocks, unpacked once.
+  var clips = new WeakMap();
+  function clipColor(b, id, t) {
+    var v = b.video, c = clips.get(v);
+    if (!c) {
+      c = { bytes: atob(v.data), col: {} };
+      v.leds.forEach(function (l, i) { c.col[l] = i; });
+      clips.set(v, c);
+    }
+    var col = c.col[id];
+    if (col === undefined) return null;
+    return v.palette[c.bytes.charCodeAt((Math.floor(t / v.ms) % v.frames) * v.leds.length + col)];
+  }
+
   // Composite bottom row up; unset LEDs in a block are transparent, nothing below is off.
   function getLedColor(id) {
+    if (Video.active()) return Video.color(id);
     if (!S.blocks.length) return "#383838";
     var c = "#000000";
     for (var i = S.blocks.length - 1; i >= 0; i--) {
       var b = S.blocks[i], col = b.colors[id];
       if (!col) continue;
       var a = blockAlpha(b, S.playhead);
-      if (a > 0 && b.effect) {
+      if (a > 0 && b.video) {
+        col = clipColor(b, id, Math.floor(S.playhead) - b.start);
+        if (!col) continue;
+      } else if (a > 0 && b.effect) {
         var fx = FX.sample(fxOf(b), id, Math.floor(S.playhead) - b.start);
         a *= fx.a;
         if (fx.rgb) col = rgbToHex(fx.rgb[0], fx.rgb[1], fx.rgb[2]);
@@ -262,6 +280,13 @@
         mainCtx.stroke();
         mainCtx.setLineDash([]);
       }
+    }
+
+    if (Video.active()) {
+      mainCtx.save();
+      mainCtx.scale(S.zoom, S.zoom); mainCtx.translate(-S.viewX, -S.viewY);
+      Video.drawUnder(mainCtx);
+      mainCtx.restore();
     }
 
     // LED nodes
@@ -634,6 +659,7 @@
   var modeBtns = document.querySelectorAll(".mode-btn");
   function setMode(mode) {
     S.mode = mode;
+    if (mode !== "animate" && Video.active()) Video.close();
     if (mode !== "map") { S.probe = -1; S.scanning = false; updateScanUI(); }
     modeBtns.forEach(function (b) { b.classList.toggle("active", b.dataset.mode === mode); });
     document.getElementById("layout-tools").classList.toggle("hidden", mode !== "layout");
@@ -647,6 +673,12 @@
     if (mode === "map") renderZoneList();
     if (mode === "animate") { renderBlockProps(); renderTimeline(); }
     updateSelCount();
+    resizeCanvases();
+    // The timeline takes some of the height; keep the whole board in sight.
+    if (mode === "animate" && Object.keys(S.leds).some(function (id) {
+      var p = worldToScreen(S.leds[id].x, S.leds[id].y);
+      return p.x < 0 || p.y < 0 || p.x > mainCanvas.width || p.y > mainCanvas.height;
+    })) fitView();
     render();
   }
   modeBtns.forEach(function (btn) {
@@ -753,6 +785,22 @@
     refreshAnim();
   }
 
+  // A clip from the video tool, as a new block on top.
+  function addClip(clip, name, length) {
+    var colors = {};
+    clip.leds.forEach(function (id) { colors[id] = "#2aa198"; });     // which LEDs; the clip has the colors
+    var b = {
+      name: name, start: Math.round(S.playhead / 10) * 10, length: length,
+      inType: "hold", inDur: 250, outType: "hold", outDur: 250, colors: colors, video: clip
+    };
+    S.blocks.unshift(b);
+    S.nextBlock++;
+    fitDuration(blockEnd(b));
+    S.activeBlock = 0;
+    S.playhead = b.start;
+    refreshAnim();
+  }
+
   // Changes the effect on a block, filling the block with LEDs if it has none.
   function setEffect(b, type) {
     if (!type) { delete b.effect; return; }
@@ -780,6 +828,11 @@
 
   function renderEffectProps(b) {
     var fx = b.effect, t = fx && FX.type(fx.type);
+    var info = document.getElementById("vid-info");
+    info.classList.toggle("hidden", !b.video);
+    if (b.video) info.textContent = "Video clip: " + b.video.leds.length + " LEDs, " + b.video.frames + " frames. It repeats if the block is longer than " + (b.video.frames * b.video.ms / 1000).toFixed(1) + "s.";
+    document.getElementById("fx-head").classList.toggle("hidden", !!b.video);
+    fxType.classList.toggle("hidden", !!b.video);
     fxType.value = fx ? fx.type : "";
     document.getElementById("fx-opts").classList.toggle("hidden", !fx);
     if (!fx) return;
@@ -858,7 +911,7 @@
 
   function editBlockIndex() {
     var i = targetBlockIndex();
-    if (i < 0) return addBlock(true);
+    if (i < 0 || S.blocks[i].video) return addBlock(true);     // clips can't be painted; color goes on top
     if (i !== S.activeBlock || !blockActiveAt(S.blocks[i], S.playhead)) selectBlock(i);
     return i;
   }
@@ -1015,6 +1068,7 @@
     var ids = selectedIds();
     if (!ids.length) { closePop(); return; }
     var k = targetBlockIndex();
+    if (k >= 0 && S.blocks[k].video) k = -1;
     var cur = k >= 0 ? S.blocks[k].colors[ids[0]] : null;
     if (!cur && S.blocks.length) cur = getLedColor(ids[0]);
     if (cur) {
@@ -1177,7 +1231,7 @@
       c.beginPath(); c.rect(TL.labelW, 0, w, h); c.clip();
       var x0 = tlX(b.start), x1 = Math.max(x0 + 4, tlX(blockEnd(b)));
       var by = y + 4, bh = TL.rowH - 8;
-      c.fillStyle = b.effect ? (active ? "#6a5590" : "#4c4266") : (active ? "#4a6a8a" : "#3d4a58");
+      c.fillStyle = b.video ? (active ? "#2f7f78" : "#2b5753") : b.effect ? (active ? "#6a5590" : "#4c4266") : (active ? "#4a6a8a" : "#3d4a58");
       c.fillRect(x0, by, x1 - x0, bh);
       c.save();
       c.beginPath(); c.rect(x0, by, x1 - x0, bh); c.clip();
@@ -1194,7 +1248,7 @@
       if (fxName && tag.indexOf(fxName) < 0) tag += " (" + fxName + ")";
       c.fillText(tag, x0 + 6, by + 15);
       var sx = x0 + 12 + c.measureText(tag).width;
-      chain.forEach(function (led) {
+      if (!b.video) chain.forEach(function (led) {
         var col = b.colors[led.id];
         if (!col) return;
         c.fillStyle = col;
@@ -1388,7 +1442,7 @@
   // On a block: that block gets the effect. Anywhere else: a new block at that time.
   function fxDropAt(e) {
     var p = tlPos(e), hit = tlHit(p.x, p.y);
-    return { i: hit ? hit.i : -1, t: Math.max(0, snapTime(tlTimeRaw(p.x)).t) };
+    return { i: hit && !S.blocks[hit.i].video ? hit.i : -1, t: Math.max(0, snapTime(tlTimeRaw(p.x)).t) };
   }
   tlScroll.addEventListener("dragover", function (e) {
     if (!S.fxDrag) return;
@@ -1544,7 +1598,8 @@
           name: b.name, start: b.start, length: b.length,
           inType: b.inType, inDur: b.inDur, outType: b.outType, outDur: b.outDur,
           colors: colors,
-          effect: b.effect        // left out of the file when there is none
+          effect: b.effect,       // both left out of the file when there are none
+          video: b.video
         };
       })
     };
@@ -1594,7 +1649,8 @@
         inType: b.inType || "hold", inDur: b.inDur || 0,
         outType: b.outType || "hold", outDur: b.outDur || 0,
         colors: b.colors || {},
-        effect: b.effect && FX.type(b.effect.type) ? Object.assign(FX.create(b.effect.type), b.effect) : undefined
+        effect: b.effect && FX.type(b.effect.type) ? Object.assign(FX.create(b.effect.type), b.effect) : undefined,
+        video: b.video && b.video.frames > 0 && b.video.leds.length ? b.video : undefined
       };
     });
     S.nextBlock = S.blocks.length + 1;
@@ -1693,6 +1749,7 @@
   var ctlMenu = document.getElementById("ctl-menu");
   var ledsInput = document.getElementById("ctl-leds");
   var typeInput = document.getElementById("ctl-type");
+  var orderInput = document.getElementById("ctl-order");
   var maInput = document.getElementById("ctl-ma");
   var sendStatus = document.getElementById("send-status");
   var liveCheck = document.getElementById("live-preview");
@@ -1711,11 +1768,14 @@
     var note = document.getElementById("power-note");
     note.classList.toggle("hidden", !c || c.kind === "Demo");
     if (c) {
-      note.textContent = "Power limit: " + c.state.maxMa + " mA. The more LEDs are lit, the more it dims them to stay under it. Change it in Map mode.";
+      note.textContent = c.state.power === false ? "The lights are switched off. Click here to turn them on." : "Power limit: " + c.state.maxMa + " mA. The more LEDs are lit, the more it dims them to stay under it. Change it in Map mode.";
       var old = c.state.rgbw === undefined;      // firmware 1.0
       document.getElementById("ctl-type-row").classList.toggle("hidden", old);
       document.getElementById("ctl-old").classList.toggle("hidden", !old);
-      typeInput.value = c.state.rgbw ? "rgbw" : "rgb";
+      typeInput.value = c.state.rgbw ? "rgbw" : c.state.volts === 12 ? "rgb12" : "rgb";
+      typeInput.querySelector("[value=rgb12]").disabled = c.state.volts === undefined;
+      document.getElementById("ctl-order-row").classList.toggle("hidden", c.state.order === undefined);
+      orderInput.value = c.state.order || "GRB";
       ledsInput.max = c.info.maxLeds;
       if (document.activeElement !== ledsInput) ledsInput.value = c.state.leds;
       if (document.activeElement !== maInput) maInput.value = c.state.maxMa;
@@ -1754,8 +1814,12 @@
     ledsInput.blur();
   });
   typeInput.addEventListener("change", function () {
-    if (S.conn) S.conn.latest("config", { rgbw: typeInput.value === "rgbw" });
+    if (S.conn) S.conn.latest("config", { rgbw: typeInput.value === "rgbw", volts: typeInput.value === "rgb12" ? 12 : 5 });
   });
+  orderInput.addEventListener("change", function () { if (S.conn) S.conn.latest("config", { order: orderInput.value }); });
+  // Lighting LEDs from here switches the controller on if the phone had it off.
+  function wake() { if (S.conn && S.conn.state.power === false) S.conn.latest("set", { power: true }); }
+  document.getElementById("power-note").addEventListener("click", wake);
   maInput.addEventListener("change", function () {
     if (S.conn) S.conn.latest("config", { maxMa: Math.max(100, parseInt(maInput.value) || 500) });
     maInput.blur();
@@ -1763,7 +1827,7 @@
 
   // ── Live preview: the real LEDs copy the canvas ──
   var liveSent = null, liveAt = 0;
-  liveCheck.addEventListener("change", function () { S.livePreview = liveCheck.checked; });
+  liveCheck.addEventListener("change", function () { S.livePreview = liveCheck.checked; if (S.livePreview) wake(); });
 
   // Colors by LED address, or null when the canvas has nothing to show.
   function liveFrame() {
@@ -1772,7 +1836,7 @@
       rgb.fill(255, S.probe * 3, S.probe * 3 + 3);
       return rgb;
     }
-    if (S.mode !== "animate" || !S.livePreview || !S.blocks.length) return null;
+    if (S.mode !== "animate" || !S.livePreview || !(S.blocks.length || Video.active())) return null;
     Object.keys(S.leds).forEach(function (id) {
       var a = S.leds[id].address;
       if (a >= 0 && a < S.conn.state.leds) rgb.set(hexToRgb(getLedColor(id)), a * 3);
@@ -1822,7 +1886,20 @@
         if (S.selected[S.leds[k].id]) arr.push(S.leds[k]);
       });
       if (arr.length === 0) { alert("Select LEDs first"); return; }
-      arr.sort(function (a, b) { return a.y !== b.y ? a.y - b.y : a.x - b.x; });
+      // Group into rows: nodes within one node's height of each other belong together.
+      arr.sort(function (a, b) { return a.y - b.y; });
+      var rows = [];
+      arr.forEach(function (l) {
+        var row = rows[rows.length - 1];
+        if (row && l.y - row[0].y <= S.nodeR) row.push(l); else rows.push([l]);
+      });
+      var zigzag = document.getElementById("quick-zigzag").checked;
+      arr = [];
+      rows.forEach(function (row, i) {
+        row.sort(function (a, b) { return a.x - b.x; });
+        if (zigzag && i % 2) row.reverse();
+        arr = arr.concat(row);
+      });
       arr.forEach(function (led, i) { led.address = start + i; });
       render();
     });
@@ -1856,7 +1933,9 @@
     return !S.conn;
   }
   document.getElementById("btn-identify").addEventListener("click", function () {
-    if (!needController()) S.probe = Math.max(0, parseInt(document.getElementById("identify-addr").value) || 0);
+    if (needController()) return;
+    wake();
+    S.probe = Math.max(0, parseInt(document.getElementById("identify-addr").value) || 0);
   });
   document.getElementById("btn-all-off").addEventListener("click", function () { if (!S.scanning) S.probe = -1; });
 
@@ -1881,7 +1960,7 @@
       (empty ? empty + (empty > 1 ? " nodes have" : " node has") + " no address." : "Every node has an address.");
     scanResult.classList.remove("hidden");
   }
-  scanBtn.addEventListener("click", function () { if (!needController()) scanTo(0); });
+  scanBtn.addEventListener("click", function () { if (needController()) return; wake(); scanTo(0); });
   document.getElementById("btn-scan-skip").addEventListener("click", function () { if (S.scanning) scanNext(); });
   document.getElementById("btn-scan-stop").addEventListener("click", function () { scanTo(-1); });
   function updateScanUI() {
@@ -1934,6 +2013,20 @@
   document.getElementById("prop-animate").classList.add("hidden");
   document.getElementById("prop-map").classList.add("hidden");
   resizeCanvases();
+  Video.init({
+    canvas: mainCanvas, render: render, add: addClip,
+    leds: function () { return S.leds; },
+    nodeR: function () { return S.nodeR; },
+    zoom: function () { return S.zoom; },
+    chosen: function () { var ids = selectedIds(); closePop(); S.playing && document.getElementById("btn-play").click(); return ids.length ? ids : Object.keys(S.leds).map(Number); }
+  });
+  document.querySelectorAll("[data-board]").forEach(function (b) {
+    b.addEventListener("click", async function () {
+      if (Object.keys(S.leds).length && !confirm("Replace what is open with this board? Export first if you want to keep it.")) return;
+      try { loadProject(await (await fetch("../layouts/" + b.dataset.board + ".json")).json()); }
+      catch (e) { alert("Could not load that board."); }
+    });
+  });
   countLeds();
   renderBlockProps();
   updateZoom();

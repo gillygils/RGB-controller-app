@@ -10,6 +10,7 @@
 #define LINK_COUNT 5
 
 void halSend(int link, const char* data, size_t len);
+uint16_t halLoudness();              // 0-65535, from the microphone
 uint16_t halPacketSize(int link);   // biggest write the link accepts in one go
 
 bool storeSettingsLoad(Settings& s);
@@ -19,11 +20,12 @@ uint8_t* storeAnimLoad(const char* name, size_t& len);          // malloc'd, or 
 bool storeAnimDelete(const char* name);
 void storeAnimList(void (*each)(const uint8_t* head, size_t headLen, size_t size, void* ctx), void* ctx);
 
-struct __attribute__((packed)) SyncPacket {
+struct SyncPacket {
     uint32_t magic;
     uint32_t code;
     uint32_t rev;        // higher = more recent change
-    uint8_t scene, brightness, speed, r, g, b;
+    Look look;
+    uint8_t brightness, speed;
 };
 void syncEnable(bool on);
 void syncSend(const SyncPacket& p);

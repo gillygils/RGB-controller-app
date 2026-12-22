@@ -9,9 +9,6 @@ var RGB = (function () {
   var TX      = "8f1d0003-6c3a-4b0e-9a57-2e7d43c1b0a6";
   var BAUD    = 460800;
 
-  // Position = scene number in the firmware.
-  var SCENE_IDS = [null, "rainbow", "breathing", "chase", "strobe", "cycle", "music",
-                   "pulse", "fire", "ocean", "police", "comet", "twinkle", "solid"];
   var RAMP = { hold: 0, linear: 1, easeIn: 2, easeOut: 3, easeInOut: 4 };
 
   // ── Small helpers ──
@@ -50,7 +47,7 @@ var RGB = (function () {
     }
     if (!project.blocks.length) throw new Error("This animation has no blocks yet.");
     var addr = {}, unmapped = {}, top = -1;
-    var fancy = project.blocks.some(function (b) { return b.effect; });
+    var format = project.blocks.some(function (b) { return b.video; }) ? 3 : project.blocks.some(function (b) { return b.effect; }) ? 2 : 1;
     (project.layout.leds || []).forEach(function (l) { addr[l.id] = l.address == null ? -1 : l.address; });
 
     var out = [];
@@ -59,7 +56,7 @@ var RGB = (function () {
     function u32(v) { v = Math.max(0, Math.round(v || 0)); u16(v & 65535); u16(v >>> 16); }
 
     var bytes = new TextEncoder().encode(cleanName(name || project.name));
-    [79, 67, 65, fancy ? 50 : 49].forEach(u8);         // "OCA1", or "OCA2" when effects are used
+    [79, 67, 65, 48 + format].forEach(u8);             // "OCA1", "OCA2" with effects, "OCA3" with video
     u8(project.loop === false ? 0 : 1);
     u8(bytes.length);
     u16(project.blocks.length);
@@ -68,32 +65,43 @@ var RGB = (function () {
 
     // The file lists the top layer first; the controller paints bottom up.
     project.blocks.slice().reverse().forEach(function (b) {
-      var px = {}, fx = b.effect ? FX.prepare(b, project.layout.leds) : null, pos = {};
+      var px = {}, vid = b.video, fx = b.effect && !vid ? FX.prepare(b, project.layout.leds) : null, pos = {};
       Object.keys(b.colors || {}).forEach(function (id) {
         if (!(id in addr)) return;
         if (addr[id] < 0) { unmapped[id] = true; return; }
         px[addr[id]] = parseInt(b.colors[id].slice(1), 16);
         if (fx) pos[addr[id]] = fx.pos[id];
+        if (vid) {
+          pos[addr[id]] = vid.leds.indexOf(Number(id));
+          if (pos[addr[id]] < 0) delete px[addr[id]];       // added after the clip was made
+        }
       });
       var runs = [];
       Object.keys(px).map(Number).sort(function (a, c) { return a - c; }).forEach(function (a) {
         var last = runs[runs.length - 1];
         top = Math.max(top, a);
-        if (!fx && last && last.at + last.n === a && last.c === px[a]) last.n++;
+        if (!fx && !vid && last && last.at + last.n === a && last.c === px[a]) last.n++;
         else runs.push({ at: a, n: 1, c: px[a], p: pos[a] });
       });
       u32(b.start); u32(b.length);
       u8(RAMP[b.inType] || 0); u8(RAMP[b.outType] || 0);
       u32(b.inDur); u32(b.outDur);
       u16(runs.length);
-      if (fancy) { u8(fx ? fx.n : 0); u32(fx ? fx.cycle : 0); u16(fx ? fx.size : 0); }
+      if (format > 1) {
+        u8(vid ? 200 : fx ? fx.n : 0); u32(vid ? vid.ms : fx ? fx.cycle : 0); u16(vid ? vid.frames : fx ? fx.size : 0);
+      }
       // Effects need each LED's place in the pattern, so those are listed one by one.
-      runs.forEach(function (r) { u16(r.at); u16(fx ? r.p : r.n); u8(r.c >> 16); u8(r.c >> 8); u8(r.c); });
+      runs.forEach(function (r) { u16(r.at); u16(fx || vid ? r.p : r.n); u8(r.c >> 16); u8(r.c >> 8); u8(r.c); });
+      if (vid) {
+        u16(vid.leds.length); u16(vid.palette.length);
+        vid.palette.forEach(function (h) { var n = parseInt(h.slice(1), 16); u8(n >> 16); u8(n >> 8); u8(n); });
+        fromB64(vid.data).forEach(u8);
+      }
     });
     if (top < 0) {
       throw new Error("None of the colored LEDs has an address yet. In the Studio's Map mode, select your LEDs and press Number Selected.");
     }
-    return { bytes: Uint8Array.from(out), name: new TextDecoder().decode(bytes), unmapped: Object.keys(unmapped).length, topAddress: top, format: fancy ? 2 : 1 };
+    return { bytes: Uint8Array.from(out), name: new TextDecoder().decode(bytes), unmapped: Object.keys(unmapped).length, topAddress: top, format: format };
   }
 
   // ── Connection: everything above the cable ──
@@ -150,6 +158,8 @@ var RGB = (function () {
 
     // For sliders: while one message is on its way, only the newest value waits.
     self.latest = function (cmd, args) {
+      // Stopping or switching off beats a scene change still waiting its turn.
+      if ((cmd === "stop" || args.power === false) && latest.look) latest.look.next = null;
       var slot = latest[cmd];
       if (slot) { slot.next = Object.assign(slot.next || {}, args); return; }
       slot = latest[cmd] = { next: null };
@@ -175,8 +185,8 @@ var RGB = (function () {
 
     // Saves on the controller and starts playing it.
     self.upload = async function (blob, progress) {
-      if (self.info && blob.bytes.length > self.info.maxAnim) throw new Error("This animation is too big for the controller");
-      if (self.info && blob.format > (self.info.anim || 1)) throw new Error("This animation uses effects, which this controller's firmware can't play yet. Update the firmware first.");
+      if (self.info && blob.bytes.length > self.info.maxAnim) throw new Error("This animation is too big for the controller (" + Math.ceil(blob.bytes.length / 1024) + " KB, the limit is " + Math.floor(self.info.maxAnim / 1024) + " KB). Shorten its video clips or use fewer frames per second.");
+      if (self.info && blob.format > (self.info.anim || 1)) throw new Error("This animation uses " + (blob.format > 2 ? "video" : "effects") + ", which this controller's firmware can't play yet. Update the firmware first.");
       var STEP = 384;
       await self.request("up.begin", { size: blob.bytes.length, crc: crc32(blob.bytes) });
       for (var off = 0; off < blob.bytes.length; off += STEP) {
@@ -287,10 +297,10 @@ var RGB = (function () {
   // ── Demo: a pretend controller kept in this browser ──
   // Shared by the Studio and the phone app when both are opened in one browser.
   function connectDemo() {
-    var KEY = "rgb-demo";
+    var KEY = "rgb-demo-2";
     function fresh() {
       return { anims: {}, state: {
-        brightness: 80, speed: 5, scene: 0, anim: "", color: "#00d4ff", live: false, leds: 120, maxMa: 500, rgbw: false,
+        power: true, brightness: 80, speed: 5, look: null, anim: "", live: false, leds: 120, maxMa: 500, rgbw: false, volts: 5, order: "GRB",
         sync: { on: false, code: 0 },
         driving: { startup: "sequential", drl: { style: "solid", color: "#ffffff" },
           blinker: { style: "sequential", oneTouch: true, cycles: 3, color: "#ff8800" },
@@ -309,35 +319,37 @@ var RGB = (function () {
     function handle(line) {
       if (line[0] === "F") {
         reply({ f: 1 });
-        if (!live) { live = true; push(load()); }
+        if (!live && load().state.power) { live = true; push(load()); }
         return;
       }
       var m = JSON.parse(line), db = load(), s = db.state, out = { id: m.id, ok: true }, dirty = true;
       function fail(e) { out.ok = false; out.err = e; dirty = false; }
       switch (m.cmd) {
         case "hello":
-          Object.assign(out, { name: "Demo controller", fw: "demo", proto: 1, anim: 2, maxLeds: 300, maxAnim: 49152, packet: 512, state: s });
+          Object.assign(out, { name: "Demo controller", fw: "demo", proto: 2, anim: 3, looks: LOOKS.COUNT, maxLeds: 300, maxAnim: 49152, packet: 512, state: s });
           dirty = false; break;
         case "set":
-          ["brightness", "speed", "color", "scene"].forEach(function (k) { if (k in m) s[k] = m[k]; });
-          if ("scene" in m) { s.anim = ""; live = false; }
+          ["brightness", "speed", "power"].forEach(function (k) { if (k in m) s[k] = m[k]; });
+          if (!s.power) live = false;
           break;
+        case "look": s.look = { name: m.name, colors: m.colors }; s.anim = ""; s.power = true; live = false; break;
+        case "stop": s.look = null; s.anim = ""; live = false; break;
         case "driving":
           ["startup", "drl", "blinker", "brake"].forEach(function (k) { if (k in m) s.driving[k] = m[k]; }); break;
-        case "config": ["leds", "maxMa", "rgbw"].forEach(function (k) { if (k in m) s[k] = m[k]; }); break;
+        case "config": ["leds", "maxMa", "rgbw", "volts", "order"].forEach(function (k) { if (k in m) s[k] = m[k]; }); break;
         case "sync": if ("on" in m) s.sync.on = m.on; if ("code" in m) s.sync.code = m.code; break;
         case "up.begin": up = []; dirty = false; break;
         case "up.data": fromB64(m.d).forEach(function (b) { up.push(b); }); dirty = false; break;
         case "up.end":
           var name = new TextDecoder().decode(Uint8Array.from(up.slice(12, 12 + up[5])));
           db.anims[name] = { duration: up[8] | up[9] << 8 | up[10] << 16 | up[11] << 24, loop: !!(up[4] & 1), size: up.length };
-          s.anim = name; s.scene = 0; live = false; break;
+          s.anim = name; s.look = null; s.power = true; live = false; break;
         case "anim.list":
           out.items = Object.keys(db.anims).map(function (n) { return Object.assign({ name: n }, db.anims[n]); });
           dirty = false; break;
         case "anim.play":
           if (!db.anims[m.name]) { fail("Not on the controller"); break; }
-          s.anim = m.name; s.scene = 0; live = false; break;
+          s.anim = m.name; s.look = null; s.power = true; live = false; break;
         case "anim.delete":
           if (!db.anims[m.name]) { fail("Not on the controller"); break; }
           delete db.anims[m.name]; if (s.anim === m.name) s.anim = ""; break;
@@ -353,7 +365,7 @@ var RGB = (function () {
   }
 
   return {
-    SCENE_IDS: SCENE_IDS, animToBlob: animToBlob, cleanName: cleanName,
+    animToBlob: animToBlob, cleanName: cleanName,
     connectUSB: connectUSB, connectBLE: connectBLE, connectDemo: connectDemo,
     // Closing the browser's device picker is not an error worth showing.
     cancelled: function (e) { return e && e.name === "NotFoundError"; }

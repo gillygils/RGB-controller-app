@@ -13,6 +13,9 @@
 //     u8 effect  u32 cycle  u16 size
 // With an effect (not 0) every run is a single LED, and its second number is the
 // LED's place in the pattern (0-65535) instead of a count. See effects.js.
+// "OCA3" adds video. Effect 200 is a clip: `cycle` is ms per frame, `size` the
+// number of frames, and each run's second number is the LED's column. After the runs:
+//     u16 columns  u16 colors  colors x (r,g,b)  frames x columns bytes (color numbers)
 // Ramp types: 0 immediate, 1 linear, 2 ease in, 3 ease out, 4 easy ease.
 struct AnimInfo {
     char name[33];

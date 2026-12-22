@@ -94,6 +94,11 @@
             <label class="checkbox-row"><input type="checkbox" id="snap-grid"> Snap to grid</label>
             <label>Grid spacing <input type="number" id="snap-size" value="20" min="5" max="100" step="5">px</label>
           </div>
+          <div class="prop-section">
+            <h4>Boards</h4>
+            <p class="prop-hint">Start from a board that is already drawn.</p>
+            <button class="tool-btn small full" data-board="gils-fang-84">Gils Fang (84 LEDs)</button>
+          </div>
         </div>
 
         <div id="prop-map" class="hidden">
@@ -106,11 +111,17 @@
             <div id="ctl-config" class="hidden">
               <label id="ctl-type-row">LED type
                 <select id="ctl-type">
-                  <option value="rgb">RGB (WS2812B)</option>
-                  <option value="rgbw">RGBW (SK6812 RGBW)</option>
+                  <option value="rgb">5V RGB (WS2812B)</option>
+                  <option value="rgbw">5V RGBW (SK6812 RGBW)</option>
+                  <option value="rgb12">12V RGB (WS2815)</option>
                 </select>
               </label>
-              <p class="prop-hint hidden" id="ctl-old">Update the controller firmware to use RGBW LEDs.</p>
+              <label id="ctl-order-row">Color order
+                <select id="ctl-order">
+                  <option>GRB</option><option>RGB</option><option>BRG</option><option>RBG</option><option>GBR</option><option>BGR</option>
+                </select>
+              </label>
+              <p class="prop-hint hidden" id="ctl-old">Update the controller firmware to use RGBW and 12V LEDs.</p>
               <label>LEDs on the strip <input type="number" id="ctl-leds" min="1" max="300"></label>
               <label>Power limit <input type="number" id="ctl-ma" min="100" max="60000" step="100">mA</label>
               <p class="prop-hint">LEDs dim to stay under this. Keep it at 500 while the strip runs off USB. With its own supply, set it to about 80% of what the supply is rated for.</p>
@@ -121,6 +132,7 @@
             <h4>Quick Number</h4>
             <p class="prop-hint">Select nodes, set a start address. Numbers left-to-right, top-to-bottom.</p>
             <label>Start address <input type="number" id="quick-start" value="0" min="0" max="9999"></label>
+            <label class="checkbox-row"><input type="checkbox" id="quick-zigzag"> Zigzag: every other row runs right to left</label>
             <button class="tool-btn small full" id="btn-quick-number">Number Selected</button>
           </div>
 
@@ -172,6 +184,41 @@
 
         <div id="prop-animate" class="hidden">
           <h3>Animate Mode</h3>
+          <div id="video-panel" class="hidden">
+            <div class="prop-section">
+              <h4 id="vid-title">Video</h4>
+              <p class="prop-hint">Drag the picture on the canvas to line it up with your LEDs. The LEDs show what they will get, on the real board too if live preview is on.</p>
+              <div id="vid-eye">
+                <label>Shape <select id="vid-eye-style">
+                  <option value="angry">Angry</option>
+                  <option value="cat">Cat</option>
+                  <option value="round">Round</option>
+                  <option value="fill">Fill the whole board</option>
+                </select></label>
+                <label>Color <input type="color" id="vid-eye-color" value="#39ff14"></label>
+                <label class="checkbox-row"><input type="checkbox" id="vid-eye-pair"> Two eyes</label>
+              </div>
+              <label>Size <input type="range" id="vid-size" min="-70" max="70" value="0"></label>
+              <label>Turn <input type="range" id="vid-turn" min="-180" max="180" value="0"></label>
+              <label class="checkbox-row"><input type="checkbox" id="vid-flip"> Mirror left to right</label>
+            </div>
+            <div class="prop-section">
+              <div class="field-row" id="vid-cut">
+                <label>Start <input type="number" id="vid-start" min="0" step="0.1" value="0">s</label>
+                <label>Length <input type="number" id="vid-length" min="0.1" step="0.1" value="1">s</label>
+              </div>
+              <label>Frames per second <select id="vid-fps">
+                <option value="100">10</option><option value="66">15</option><option value="50" selected>20</option><option value="33">30</option>
+              </select></label>
+              <label>Brightness <input type="range" id="vid-bright" min="30" max="300" value="110"></label>
+              <label>Contrast <input type="range" id="vid-contrast" min="60" max="300" value="160"></label>
+            </div>
+            <div class="prop-section">
+              <button class="tool-btn small full accent" id="vid-add">Put on the timeline</button>
+              <p class="prop-hint" id="vid-status"></p>
+              <button class="tool-btn small full" id="vid-cancel">Cancel</button>
+            </div>
+          </div>
           <p class="prop-hint">Blocks are like After Effects layers. Drag a block to move it, drag its edges to change its length. Click a node (or drag-select several) to set colors in the selected block. Higher rows cover lower ones.</p>
 
           <div class="prop-section">
@@ -184,6 +231,15 @@
             <div class="fx-grid" id="fx-grid"></div>
           </div>
 
+          <div class="prop-section">
+            <h4>Video</h4>
+            <p class="prop-hint">Plays a picture across your layout. Use videos you made or have permission to use.</p>
+            <div class="btn-row" style="margin-top:0">
+              <label class="tool-btn small" style="justify-content:center">Video file<input type="file" id="video-file" accept="video/*" hidden></label>
+              <button class="tool-btn small" id="btn-eye">Blinking eye</button>
+            </div>
+          </div>
+
           <div class="prop-section" id="block-props">
             <h4>Block</h4>
             <label>Name <input type="text" id="block-name"></label>
@@ -191,7 +247,8 @@
               <label>Start <input type="number" id="block-start" min="0" step="50"></label>
               <label>Length <input type="number" id="block-length" min="50" step="50"></label>
             </div>
-            <h4 class="sub">Effect</h4>
+            <p class="prop-hint hidden" id="vid-info"></p>
+            <h4 class="sub" id="fx-head">Effect</h4>
             <select id="fx-type"></select>
             <div id="fx-opts">
               <label>Direction <select id="fx-order"></select></label>
@@ -276,7 +333,9 @@
   </div>
 
 <script src="../effects.js"></script>
+<script src="../looks.js"></script>
 <script src="../controller.js"></script>
+<script src="video.js"></script>
 <script src="editor.js"></script>
 </body>
 </html>

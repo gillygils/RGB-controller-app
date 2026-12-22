@@ -1,11 +1,11 @@
 #include "rgb_controller.h"
 #include "anim.h"
-#include "animations.h"
+#include "looks.h"
 #include <ArduinoJson.h>
 #include <string>
 
 // Protocol: one message per line, the same over USB and Bluetooth.
-//   app -> controller   {"id":7,"cmd":"set","scene":3}
+//   app -> controller   {"id":7,"cmd":"set","brightness":60}
 //   controller -> app   {"id":7,"ok":true}   or   {"id":7,"ok":false,"err":"..."}
 //   controller -> app   {"ev":"state",...}   whenever something changes
 //   app -> controller   F<base64 r,g,b,r,g,b...>   one live frame, answered {"f":1}
@@ -40,6 +40,9 @@ static CRGB liveLeds[MAX_LEDS];
 static bool saveDue = false, stateDue = false;
 static uint32_t changedAt = 0, stateAt = 0;
 static uint32_t syncRev = 0, syncAt = 0;
+static uint32_t lookClock = 0, lookRest = 0, lookAt = 0;       // runs faster or slower with the speed setting
+
+static_assert(offsetof(Settings, power) == SETTINGS_1_1_SIZE, "older saved settings would be misread");
 
 // ------------------------------------------------------------- helpers
 static void toHex(CRGB c, char* out) { snprintf(out, 8, "#%02x%02x%02x", c.r, c.g, c.b); }
@@ -109,20 +112,31 @@ static void stopAnim() {
     S.anim[0] = 0;
 }
 
+static void stopLook() { S.look = Look(); }
+
 static bool startAnim(uint8_t* data, size_t len, uint32_t now) {   // takes ownership
     AnimInfo info;
     if (!data || !animParse(data, len, info)) { free(data); return false; }
     free(anim);
     anim = data; animLen = len; animInfo = info; animStart = now;
     strcpy(S.anim, info.name);
-    S.scene = SCENE_NONE;
+    stopLook();
+    S.power = true;
     return true;
+}
+
+static bool orderValid(const char* o) {
+    return strlen(o) == 3 && strchr(o, 'R') && strchr(o, 'G') && strchr(o, 'B');
 }
 
 static void sanitize() {
     S.brightness = constrain(S.brightness, 0, 100);
     S.speed = constrain(S.speed, 1, 10);
-    if (S.scene >= SCENE_COUNT) S.scene = SCENE_NONE;
+    S.look.name[sizeof(S.look.name) - 1] = 0;
+    if (S.look.name[0] && !lookValid(S.look)) stopLook();
+    if (S.volts != 12) S.volts = 5;
+    S.order[3] = 0;
+    if (!orderValid(S.order)) strcpy(S.order, "GRB");
     S.leds = constrain(S.leds, 1, MAX_LEDS);
     S.maxMa = constrain(S.maxMa, 100, 60000);
     S.anim[MAX_NAME] = 0;
@@ -137,13 +151,21 @@ static void writeState(JsonObject o) {
     char hex[8];
     o["brightness"] = S.brightness;
     o["speed"] = S.speed;
-    o["scene"] = S.scene;
+    o["power"] = S.power;
     o["anim"] = (const char*)S.anim;
-    toHex(S.color, hex); o["color"] = hex;
+    o["look"] = nullptr;
+    if (S.look.name[0]) {
+        JsonObject l = o["look"].to<JsonObject>();
+        l["name"] = (const char*)S.look.name;
+        JsonArray c = l["colors"].to<JsonArray>();
+        for (uint8_t i = 0; i < S.look.count; i++) { toHex(S.look.colors[i], hex); c.add(hex); }
+    }
     o["live"] = live;
     o["leds"] = S.leds;
     o["maxMa"] = S.maxMa;
     o["rgbw"] = S.rgbw;
+    o["volts"] = S.volts;
+    o["order"] = (const char*)S.order;
     JsonObject y = o["sync"].to<JsonObject>();
     y["on"] = S.syncOn;
     y["code"] = S.syncCode;
@@ -168,14 +190,45 @@ static void writeState(JsonObject o) {
 static const char* cmdSet(JsonDocument& in, uint32_t now) {
     if (in["brightness"].is<int>()) S.brightness = constrain(in["brightness"].as<int>(), 0, 100);
     if (in["speed"].is<int>()) S.speed = constrain(in["speed"].as<int>(), 1, 10);
-    if (in["color"].is<const char*>() && !parseHex(in["color"], S.color)) return "Bad color";
-    if (in["scene"].is<int>()) {
-        int s = in["scene"];
-        if (s < 0 || s >= SCENE_COUNT) return "Unknown scene";
-        stopAnim();
-        live = false;
-        S.scene = s;
+    if (in["power"].is<bool>()) {
+        S.power = in["power"];
+        if (!S.power) live = false;
     }
+    syncRev++;
+    changed(now);
+    return nullptr;
+}
+
+static const char* cmdLook(JsonDocument& in, uint32_t now) {
+    Look l;
+    const char* name = in["name"] | "";
+    size_t len = strlen(name);
+    if (!len || len >= sizeof(l.name)) return "Bad scene name";
+    for (size_t i = 0; i < len; i++) if ((uint8_t)name[i] < 32 || name[i] == 127) return "Bad scene name";
+    memcpy(l.name, name, len);
+    l.fx = in["fx"] | 0;
+    l.size = in["size"] | 50;
+    l.flags = in["flags"] | 0;
+    l.cycle = in["cycle"] | 1000;
+    for (JsonVariant c : in["colors"].as<JsonArray>()) {
+        if (l.count == LOOK_COLORS || !parseHex(c.as<const char*>(), l.colors[l.count])) return "Bad scene colors";
+        l.count++;
+    }
+    if (!lookValid(l)) return "This controller's firmware is too old for that scene";
+    // A new color on the scene that is already playing should not restart it.
+    if (strcmp(l.name, S.look.name) != 0) { lookClock = lookRest = 0; lookAt = now; }
+    stopAnim();
+    live = false;
+    S.look = l;
+    S.power = true;
+    syncRev++;
+    changed(now);
+    return nullptr;
+}
+
+static const char* cmdStop(uint32_t now) {
+    stopAnim(); stopLook();
+    live = false;
     syncRev++;
     changed(now);
     return nullptr;
@@ -201,6 +254,11 @@ static const char* cmdConfig(JsonDocument& in, uint32_t now) {
     if (in["leds"].is<int>()) S.leds = constrain(in["leds"].as<int>(), 1, MAX_LEDS);
     if (in["maxMa"].is<int>()) S.maxMa = constrain(in["maxMa"].as<int>(), 100, 60000);
     S.rgbw = in["rgbw"] | S.rgbw;
+    if (in["volts"].is<int>()) S.volts = in["volts"].as<int>() == 12 ? 12 : 5;
+    if (in["order"].is<const char*>()) {
+        if (!orderValid(in["order"])) return "Bad color order";
+        strcpy(S.order, in["order"]);
+    }
     changed(now);
     return nullptr;
 }
@@ -303,13 +361,16 @@ static void handleJson(int link, const char* line, size_t len, uint32_t now) {
         out["name"] = devName;
         out["fw"] = FW_VERSION;
         out["proto"] = PROTO_VERSION;
-        out["anim"] = 2;     // newest animation format we play
+        out["anim"] = 3;     // newest animation format we play
+        out["looks"] = LOOK_COUNT;
         out["maxLeds"] = MAX_LEDS;
         out["maxAnim"] = MAX_ANIM_BYTES;
         out["packet"] = halPacketSize(link);
         writeState(out["state"].to<JsonObject>());
     }
     else if (!strcmp(cmd, "set"))         err = cmdSet(in, now);
+    else if (!strcmp(cmd, "look"))        err = cmdLook(in, now);
+    else if (!strcmp(cmd, "stop"))        err = cmdStop(now);
     else if (!strcmp(cmd, "driving"))     err = cmdDriving(in, now);
     else if (!strcmp(cmd, "config"))      err = cmdConfig(in, now);
     else if (!strcmp(cmd, "sync"))        err = cmdSync(in, now);
@@ -335,7 +396,7 @@ static void handleJson(int link, const char* line, size_t len, uint32_t now) {
 static void handleFrame(int link, const char* b64, size_t len, uint32_t now) {
     static uint8_t raw[MAX_LEDS * 3];
     int n = b64decode(b64, len, raw, sizeof(raw));
-    if (n >= 0) {
+    if (n >= 0 && S.power) {
         for (int i = 0; i < MAX_LEDS; i++) {
             liveLeds[i] = i * 3 + 2 < n ? CRGB(raw[i * 3], raw[i * 3 + 1], raw[i * 3 + 2]) : CRGB(0, 0, 0);
         }
@@ -356,7 +417,7 @@ void controllerBegin(uint32_t now, const char* deviceName) {
         uint8_t* data = storeAnimLoad(S.anim, len);
         if (!startAnim(data, len, now)) S.anim[0] = 0;
     }
-    animations_init();
+    lookAt = now;
     drivingBegin(now);
     if (S.syncOn) syncEnable(true);
 }
@@ -386,17 +447,20 @@ void controllerLinkReset(int link) {
 
 static void syncTick(uint32_t now) {
     if (!S.syncOn || !S.syncCode) return;
-    SyncPacket mine = { 0x3143434F, S.syncCode, syncRev, S.scene, S.brightness, S.speed, S.color.r, S.color.g, S.color.b };
-    SyncPacket p;
+    SyncPacket mine, p;
+    memset((void*)&mine, 0, sizeof(mine));
+    mine.magic = 0x3243434F; mine.code = S.syncCode; mine.rev = syncRev;
+    mine.look = S.look; mine.brightness = S.brightness; mine.speed = S.speed;
     while (syncReceive(p)) {
         if (p.magic != mine.magic || p.code != mine.code) continue;
         // The latest change wins everywhere; ties settle the same way on every car.
-        int newer = p.rev != mine.rev ? (p.rev > mine.rev ? 1 : -1) : memcmp(&p.scene, &mine.scene, 6);
+        int newer = p.rev != mine.rev ? (p.rev > mine.rev ? 1 : -1) : memcmp(&p.look, &mine.look, offsetof(SyncPacket, speed) + 1 - offsetof(SyncPacket, look));
         if (newer <= 0) continue;
-        if (p.scene >= SCENE_COUNT) continue;
+        p.look.name[sizeof(p.look.name) - 1] = 0;
+        if (p.look.name[0] && !lookValid(p.look)) continue;
         stopAnim();
-        S.scene = p.scene; S.brightness = p.brightness; S.speed = p.speed;
-        S.color = CRGB(p.r, p.g, p.b);
+        if (strcmp(p.look.name, S.look.name) != 0) { lookClock = lookRest = 0; lookAt = now; }
+        S.look = p.look; S.brightness = p.brightness; S.speed = p.speed;
         sanitize();
         syncRev = p.rev;
         mine = p;
@@ -423,11 +487,17 @@ void controllerTick(uint32_t now, const DriveInputs& inputs) {
 
 void controllerDraw(uint32_t now) {
     uint16_t n = S.leds;
-    if (live) {
+    static const uint16_t RATE[10] = { 25, 40, 60, 80, 100, 130, 170, 210, 250, 300 };   // percent
+    lookRest += (now - lookAt) * RATE[S.speed - 1];
+    lookAt = now; lookClock += lookRest / 100; lookRest %= 100;
+
+    if (!S.power) {
+        fill_solid(leds, n, CRGB(0, 0, 0));
+    } else if (live) {
         for (uint16_t i = 0; i < n; i++) leds[i] = liveLeds[i];
     } else if (!drivingStartup(now, leds, n, S.driving)) {
         if (anim) animRender(anim, animLen, (now - animStart) % animInfo.duration, leds, n);
-        else if (S.scene != SCENE_NONE) animations_run((SceneId)S.scene, leds, n, S.speed, S.color);
+        else if (S.look.name[0]) lookDraw(S.look, leds, n, lookClock, S.look.fx == LOOK_MUSIC ? halLoudness() : 0);
         else drivingDrl(leds, n, S.driving);
     }
     drivingSignals(now, leds, n, S.driving);   // the car's signals always win

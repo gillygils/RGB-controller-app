@@ -41,6 +41,7 @@ function project(leds, blocks, duration = 3000, loop = true, effects = false) {
   }
   return p;
 }
+const L = RGB.LOOKS, play = (c, name, colors) => c("look", L.pack(L.find(name), colors));
 const base = { drl: { style: "off" }, startup: "none" };
 async function fresh(dir = tmp()) {
   const h = new Host(bin, dir), c = client(h);
@@ -54,12 +55,12 @@ const tests = {
     // The Studio's own drawing code, lifted out of editor.js.
     const src = fs.readFileSync(path.join(root, "editor/editor.js"), "utf8");
     const cut = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); assert(i > 0 && j > i, a); return src.slice(i, j); };
-    const studio = new Function("S", "FX", cut("  var EASE = {", "  function dist(") + cut("  function blockAlpha(", "  // ══") + "return getLedColor;");
+    const studio = new Function("S", "FX", "Video", cut("  var EASE = {", "  function dist(") + cut("  function blockAlpha(", "  // ══") + "return getLedColor;");
     const { h, c } = await fresh();
     let worst = 0, checked = 0, differs = 0, bright = 0;
     for (let round = 0; round < 40; round++) {
       const p = round < 15 ? project(60, 1 + rnd(8)) : project(60, 1 + round % 4, 3000, true, round);
-      const S = { blocks: p.blocks, playhead: 0, leds: Object.fromEntries(p.layout.leds.map(l => [l.id, l])) }, color = studio(S, RGB.FX);
+      const S = { blocks: p.blocks, playhead: 0, leds: Object.fromEntries(p.layout.leds.map(l => [l.id, l])) }, color = studio(S, RGB.FX, { active: () => false });
       const r = await c.upload(RGB.animToBlob(p).bytes);
       assert(r.ok, r.err);
       let t = 0;
@@ -86,11 +87,11 @@ const tests = {
     const { h, c, dir } = await fresh();
     const p = project(20, 3); p.name = "Ünïcode ✨ show";
     assert((await c.upload(RGB.animToBlob(p).bytes)).ok);
-    await c("set", { brightness: 33 }); await c("config", { leds: 144, maxMa: 9000, rgbw: true });
+    await c("set", { brightness: 33 }); await c("config", { leds: 144, maxMa: 9000, rgbw: true, volts: 12, order: "RGB" });
     h.tick(2000); await finish(h);
     const h2 = new Host(bin, dir), c2 = client(h2), m = await c2("hello");
     assert.strictEqual(m.state.anim, "Ünïcode ✨ show");
-    assert.deepStrictEqual([m.state.brightness, m.state.leds, m.state.maxMa, m.state.rgbw, m.state.driving.drl.style], [33, 144, 9000, true, "off"]);
+    assert.deepStrictEqual([m.state.brightness, m.state.leds, m.state.maxMa, m.state.rgbw, m.state.volts, m.state.order, m.state.driving.drl.style], [33, 144, 9000, true, 12, "RGB", "off"]);
     assert.strictEqual((await c2("anim.list")).items.length, 1);
     assert((await c2("anim.delete", { name: p.name })).ok);
     assert.strictEqual((await c2("anim.list")).items.length, 0);
@@ -122,7 +123,7 @@ const tests = {
     const red = d => d.leds.every(x => x === "ff0000");
     await c("driving", { brake: { flash: false } });
     const modes = {
-      scene: () => c("set", { scene: 1 }),
+      scene: () => play(c, "Rainbow Wave"),
       custom: () => c.upload(RGB.animToBlob(project(60, 4)).bytes),
       live: async () => h.rx(0, "F" + Buffer.alloc(360, 9).toString("base64") + "\n"),
     };
@@ -132,7 +133,7 @@ const tests = {
       h.car(0, 0, 1); h.tick(60); assert(red(await h.dump()), "brake over " + m);
       h.car(0, 0, 0); h.tick(60); assert(!red(await h.dump()), m + " returns");
     }
-    await c("set", { scene: 0 });
+    await c("stop");
     // Brake flash: three flashes, then solid.
     await c("driving", { brake: { flash: true } });
     h.car(0, 0, 1); let prev = false, rises = 0;
@@ -168,7 +169,7 @@ const tests = {
 
   async "live frames: shown, then released"() {
     const { h, c } = await fresh();
-    await c("set", { scene: 13, color: "#112233" });
+    await play(c, "Solid Color", ["#112233"]);
     h.rx(0, "F" + Buffer.from([1, 2, 3, 4, 5, 6]).toString("base64") + "\n"); h.tick(20);
     let d = await h.dump(); assert.deepStrictEqual(d.leds.slice(0, 3), ["010203", "040506", OFF]);
     h.tick(3200); d = await h.dump(); assert(d.leds.every(x => x === "112233"), "times out to the scene");
@@ -177,17 +178,89 @@ const tests = {
     await finish(h);
   },
 
-  async "every scene at odd strip lengths"() {
+  async "every scene: same picture in the app and on the LEDs"() {
     const { h, c } = await fresh();
-    for (const leds of [300, 1, 2, 3, 120, 7, 300]) {
+    let checked = 0, worst = 0;
+    const speeds = [[5, 100], [10, 300], [1, 25]];
+    for (const leds of [65, 1, 2, 300]) {
       await c("config", { leds });
-      for (let s = 0; s <= 13; s++) for (const speed of [1, 10]) {
-        assert((await c("set", { scene: s, speed })).ok);
-        h.tick(400); assert.strictEqual((await h.dump()).leds.length, leds);
+      for (const [i, s] of L.SCENES.entries()) {
+        const [speed, rate] = speeds[leds === 65 ? i % 3 : 0], level = rnd(65536);
+        await c("set", { speed }); h.cmd("M " + level);
+        assert((await play(c, s.name)).ok, s.name);
+        const draw = L.sampler(s); let t = 0;
+        // The clock starts when the scene does; steps of 400ms keep whole numbers.
+        for (let k = 0; k < (leds === 65 ? 12 : 3); k++) {
+          const step = 400 * (1 + rnd(8)); h.tick(step); t += step * rate / 100;
+          const got = (await h.dump()).leds;
+          for (let n = 0; n < leds; n++) {
+            const want = draw(n, leds, t, level);
+            for (let q = 0; q < 3; q++) { const d = Math.abs(want[q] - parseInt(got[n].substr(q * 2, 2), 16)); checked++; if (d > worst) worst = d; if (d > 1) throw new Error(`${s.name}: LED ${n}/${leds} at ${t}ms wants ${want}, got ${got[n]}`); }
+          }
+        }
       }
-      h.car(1, 1, 1); h.tick(200); h.car(0, 0, 0); h.tick(100);
+      h.car(1, 1, 1); h.tick(200); h.car(0, 0, 0); h.tick(2000);
     }
     await finish(h);
+    return `${L.SCENES.length} scenes, ${checked} values, worst difference ${worst}`;
+  },
+
+  async "recoloring a scene keeps it running; stop and off"() {
+    const { h, c, dir } = await fresh();
+    const dark = d => d.leds.every(x => x === OFF);
+    await play(c, "Red Hunter"); h.tick(700);
+    await play(c, "Red Hunter", ["#00ff00", "#000018"]); h.tick(4);
+    const want = L.sampler({ ...L.find("Red Hunter"), colors: ["#00ff00", "#000018"] });
+    assert.strictEqual((await h.dump()).leds[30], want(30, 120, 704).map(v => v.toString(16).padStart(2, "0")).join(""), "did not restart");
+    assert.deepStrictEqual((await c("hello")).state.look, { name: "Red Hunter", colors: ["#00ff00", "#000018"] });
+    await c("set", { power: false }); h.tick(20); assert(dark(await h.dump()), "off is dark");
+    h.rx(0, "F" + Buffer.alloc(360, 9).toString("base64") + "\n"); h.tick(20); assert(dark(await h.dump()), "off beats live preview");
+    h.car(0, 0, 1); h.tick(500); assert((await h.dump()).leds.every(x => x === "ff0000"), "brake still works while off"); h.car(0, 0, 0); h.tick(60);
+    h.tick(2000); await finish(h);
+    const h2 = new Host(bin, dir), c2 = client(h2); h2.tick(3000);
+    assert.strictEqual((await c2("hello")).state.power, false); assert(dark(await h2.dump()), "still off after a power cycle");
+    await c2("set", { power: true }); h2.tick(20); assert(!dark(await h2.dump()), "scene is back");
+    await c2("stop"); assert.strictEqual((await c2("hello")).state.look, null);
+    await c2("set", { power: false }); await play(c2, "Fire"); assert.strictEqual((await c2("hello")).state.power, true, "playing something turns it on");
+    for (const bad of [{ fx: 99 }, { colors: [] }, { colors: Array(7).fill("#ffffff") }, { colors: ["red"] }, { name: "" }, { name: "x".repeat(40) }, { size: 0 }, { cycle: 0 }])
+      assert(!(await c2("look", { ...L.pack(L.find("Fire")), ...bad })).ok, JSON.stringify(bad));
+    await finish(h2);
+  },
+
+  async "updating from firmware 1.2 keeps the settings"() {
+    const dir = tmp(), old = Buffer.alloc(68);
+    old[0] = 66; old[1] = 7;                                  // brightness, speed
+    old.writeUInt16LE(65, 40); old.writeUInt16LE(1600, 42);   // LEDs, power limit
+    old[52] = 1; old[53] = 2; old[57] = 0; old[58] = 1; old[59] = 3; old[63] = 1; old[67] = 1;   // startup, daytime lights off, ..., RGBW
+    fs.writeFileSync(path.join(dir, "settings"), old);
+    const h = new Host(bin, dir), s = (await client(h)("hello")).state;
+    assert.deepStrictEqual([s.brightness, s.speed, s.leds, s.maxMa, s.rgbw, s.driving.drl.style], [66, 7, 65, 1600, true, "off"]);
+    assert.deepStrictEqual([s.power, s.volts, s.order, s.look], [true, 5, "GRB", null]);
+    await finish(h);
+  },
+
+  async "video clips"() {
+    const { h, c } = await fresh();
+    const p = project(10, 1), ids = p.layout.leds.map(l => l.id), palette = [...Array(200)].map(hex);
+    const data = crypto.randomBytes(8 * 10).map(v => v % 200);
+    p.blocks = [{ name: "clip", start: 100, length: 2000, inType: "hold", outType: "hold", inDur: 0, outDur: 0, colors: Object.fromEntries(ids.map(i => [i, "#ffffff"])), video: { ms: 50, frames: 8, leds: ids, palette, data: data.toString("base64") } },
+      { name: "under", start: 0, length: 3000, inType: "hold", outType: "hold", inDur: 0, outDur: 0, colors: Object.fromEntries(ids.map(i => [i, "#010203"])) }];
+    const good = RGB.animToBlob(p);
+    assert.strictEqual(good.format, 3); assert((await c.upload(good.bytes)).ok);
+    for (let t = 0, k = 0; k < 40; k++) {
+      const got = (await h.dump()).leds, f = Math.floor((t - 100) / 50) % 8;
+      p.layout.leds.forEach((l, i) => assert.strictEqual("#" + got[l.address], t >= 100 && t < 2100 ? palette[data[f * 10 + i]] : "#010203", "at " + t));
+      h.tick(52); t += 52;
+    }
+    let ok = 0;
+    for (let i = 0; i < 300; i++) {
+      let b = Uint8Array.from(good.bytes);
+      for (let k = 0; k < 2; k++) b[12 + b[5] + rnd(rnd(2) ? 60 : b.length - 40)] = rnd(256);
+      if (rnd(4) === 0) b = b.slice(0, rnd(b.length));
+      if (b.length && (await c.upload(b)).ok) { ok++; h.tick(150); }
+    }
+    await finish(h);
+    return ok + " of 300 damaged clips still made sense and played safely";
   },
 
   async "bad input is refused, never fatal"() {
@@ -197,8 +270,7 @@ const tests = {
     assert(!(await c("up.begin", { size: 1e6, crc: 0 })).ok);
     assert(!(await c("up.data", { off: 0, d: "AAAA" })).ok);
     assert(!(await c("anim.play", { name: "nope" })).ok);
-    assert(!(await c("set", { scene: 99 })).ok);
-    assert(!(await c("wat")).ok);
+        assert(!(await c("wat")).ok);
     let accepted = 0;
     for (let i = 0; i < 400; i++) {        // damaged animations with a matching checksum
       let b = Uint8Array.from(good);
@@ -220,12 +292,13 @@ const tests = {
     const step = async n => { for (let i = 0; i < n; i++) { a.h.tick(100); b.h.tick(100); await a.h.dump(); await b.h.dump(); } };
     a.h.onSync = p => b.h.cmd("Y " + p); b.h.onSync = p => a.h.cmd("Y " + p);
     await a.c("sync", { on: true, code: 123456 }); await b.c("sync", { on: true, code: 123456 });
-    const scenes = async () => [(await a.c("hello")).state.scene, (await b.c("hello")).state.scene];
-    await a.c("set", { scene: 4 }); await step(12); assert.deepStrictEqual(await scenes(), [4, 4]);
-    await b.c("set", { scene: 9 }); await step(12); assert.deepStrictEqual(await scenes(), [9, 9]);
-    await a.c("set", { scene: 2 }); await b.c("set", { scene: 7 }); await step(12);      // both at once
+    const scenes = async () => [(await a.c("hello")).state.look?.name, (await b.c("hello")).state.look?.name];
+    await play(a.c, "Strobe"); await step(12); assert.deepStrictEqual(await scenes(), ["Strobe", "Strobe"]);
+    await play(b.c, "Ocean Wave", ["#ff0000", "#00ff00", "#123456"]); await step(12); assert.deepStrictEqual(await scenes(), ["Ocean Wave", "Ocean Wave"]);
+    assert.strictEqual((await a.c("hello")).state.look.colors[2], "#123456", "colors travel too");
+    await play(a.c, "Fire"); await play(b.c, "Comet"); await step(12);      // both at once
     const s = await scenes(); assert.strictEqual(s[0], s[1]); await step(12); assert.deepStrictEqual(await scenes(), s, "no ping-pong");
-    await b.c("sync", { code: 999999 }); await b.c("set", { scene: 3 }); await step(12); assert.notStrictEqual((await scenes())[0], 3, "other codes ignored");
+    await b.c("sync", { code: 999999 }); await play(b.c, "Twinkle"); await step(12); assert.notStrictEqual((await scenes())[0], "Twinkle", "other codes ignored");
     await finish(a.h); await finish(b.h);
   },
 };

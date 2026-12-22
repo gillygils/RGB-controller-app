@@ -6,32 +6,43 @@
 static char deviceName[20];
 static CLEDController* strip = nullptr;
 
+// The strip is set up as GRB, FastLED's order for WS2812B. For LEDs wired
+// differently, swap the colors so each one leaves in the right place.
+static CRGB wireOrder(CRGB c, const char* o) {
+    auto get = [&](char ch) { return ch == 'R' ? c.r : ch == 'G' ? c.g : c.b; };
+    return CRGB(get(o[1]), get(o[0]), get(o[2]));
+}
+
 // RGBW LEDs make white with their own white chip. The color correction for RGB
 // strips would tint it, so it is only used for RGB. The power model matters too:
 // without one, FastLED assumes 2.5x what the white chip really draws and dims
 // far more than the power limit asks for.
-static void applyLedType(bool rgbw) {
-    if (rgbw) {
+static void applyLedType(const Settings& s) {
+    if (s.rgbw) {
         strip->setRgbw(RgbwDefault::value()).setCorrection(UncorrectedColor);
         set_power_model(PowerModelRGBW());
     } else {
-        strip->clearWhiteChannel().setCorrection(TypicalLEDStrip);
-        set_power_model(PowerModelRGB());
+        strip->clearWhiteChannel().setCorrection(wireOrder(CRGB(TypicalLEDStrip), s.order));
+        // 12V (WS2815): about 18mA at full white, 2mA when dark; rounded up.
+        set_power_model(s.volts == 12 ? PowerModelRGB(100, 100, 100, 24) : PowerModelRGB());
     }
 }
 
 // Shows the frame on exactly the LEDs that exist. The power estimate charges for
 // every LED it is given, so handing it the whole buffer would waste the budget.
 static void showFrame(const Settings& s) {
-    FastLED.setMaxPowerInVoltsAndMilliamps(5, s.maxMa);
+    CRGB* leds = controllerLeds();
+    if (strcmp(s.order, "GRB") != 0) for (uint16_t i = 0; i < s.leds; i++) leds[i] = wireOrder(leds[i], s.order);
+    FastLED.setMaxPowerInVoltsAndMilliamps(s.volts, s.maxMa);
     FastLED.setBrightness(controllerBrightness() * 255 / 100);
     static uint16_t count = 0;
     static bool rgbw = false;
-    if (s.leds != count || s.rgbw != rgbw) {
-        count = s.leds; rgbw = s.rgbw;
-        applyLedType(rgbw);
+    static uint8_t volts = 0;
+    static char order[4] = "";
+    if (s.leds != count || s.rgbw != rgbw || s.volts != volts || strcmp(s.order, order) != 0) {
+        count = s.leds; rgbw = s.rgbw; volts = s.volts; strcpy(order, s.order);
+        applyLedType(s);
         // Once, all the way down the wire, so LEDs no longer in use go dark.
-        CRGB* leds = controllerLeds();
         for (uint16_t i = count; i < MAX_LEDS; i++) leds[i] = CRGB(0, 0, 0);
         strip->setLeds(leds, MAX_LEDS);
         FastLED.show();
@@ -66,6 +77,16 @@ void halSend(int link, const char* data, size_t len) {
 #if HAS_TWO_PORTS
     if (Serial) Serial.write((const uint8_t*)data, len);
 #endif
+}
+
+// Swing between the quietest and loudest sample of each frame, smoothed.
+uint16_t halLoudness() {
+    static uint16_t smooth = 0;
+    uint16_t lo = 4095, hi = 0;
+    for (int i = 0; i < 40; i++) { uint16_t v = analogRead(MIC_PIN); lo = min(lo, v); hi = max(hi, v); }
+    uint32_t now = min((uint32_t)65535, (uint32_t)(hi - lo) * 32);
+    smooth = now > smooth ? now : smooth - (smooth - now) / 6;
+    return smooth;
 }
 
 uint16_t halPacketSize(int link) { return link >= BLE_LINK_FIRST ? blePacketSize(link) : 512; }

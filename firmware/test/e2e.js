@@ -62,7 +62,8 @@ function fakePorts(ids) {
   async function board() {
     const h = new Host(bin, tmp()), pages = [];
     h.timer = setInterval(() => h.tick(20), 20);
-    h.onSend = (link, d) => pages.forEach(p => p.links.includes(link) && p.page.evaluate(([l, x]) => window.__rx && window.__rx(l, x), [link, d.toString("hex")]).catch(() => {}));
+    h.onState = d => { for (const l of d.toString().split("\n")) if (l.startsWith("{")) try { const m = JSON.parse(l); if (m.ev) h.last = m; } catch (e) {} };
+    h.onSend = (link, d) => { if (link === 0) h.onState(d); return pages.forEach(p => p.links.includes(link) && p.page.evaluate(([l, x]) => window.__rx && window.__rx(l, x), [link, d.toString("hex")]).catch(() => {})); };
     h.attach = async (page, links) => { pages.push({ page, links }); await page.exposeFunction("__tx", (l, x) => { h.rx(l, Buffer.from(x, "hex")); }); await page.addInitScript(fakePorts, ids); };
     h.end = async () => { clearInterval(h.timer); await h.stop(); };
     return h;
@@ -123,10 +124,24 @@ function fakePorts(ids) {
       if (shots) await ph.screenshot({ path: shots + "/phone-settings.png", fullPage: true });
       await ph.click("[data-tab=scenes]");
       await until("phone lists it as playing", async () => /Night Drive.*Playing/.test(await ph.textContent("#anim-list")));
-      if (shots) await ph.screenshot({ path: shots + "/phone-scenes.png" });
       await until("saved copy has the edit", async () => (await seen(0)) === "00ff00");      // after the startup sweep
-      await ph.click("[data-scene=strobe]");
+      await ph.click("[data-scene=Strobe]");
       await until("strobe", async () => { const l = (await h.dump()).leds; return l.every(x => x === "ffffff"); });
+      // Find a scene, change its color, favorite it.
+      await ph.fill("#scene-search", "solid col"); assert.strictEqual(await ph.locator(".scene-card:not(.hidden)").count(), 1);
+      await ph.click('[data-scene="Solid Color"]'); await until("solid", async () => (await seen(3)) === "00d4ff");
+      await ph.evaluate(() => { const i = document.querySelector("#now-colors input"); i.value = "#123456"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+      await until("scene recolored", async () => (await seen(3)) === "123456");
+      await ph.click("text=Original colors"); await until("original color", async () => (await seen(3)) === "00d4ff");
+      await ph.click('[data-scene="Solid Color"] .scene-star'); await ph.fill("#scene-search", ""); await ph.click("[data-cat=Favorites]");
+      assert.strictEqual(await ph.locator(".scene-card:not(.hidden)").count(), 1);
+      await ph.click("[data-cat='Car Show']"); await ph.click('[data-scene="Neon Green Eyes"]');
+      if (shots) { await sleep(300); await ph.screenshot({ path: shots + "/phone-scenes.png" }); await ph.locator("#scene-grid").scrollIntoViewIfNeeded(); await ph.evaluate(() => document.getElementById("scene-search").scrollIntoView()); await sleep(200); await ph.screenshot({ path: shots + "/phone-scenes2.png" }); }
+      // Off and on.
+      await ph.click("#power-btn"); await until("off", async () => (await h.dump()).leds.every(x => x === "000000"));
+      await until("studio knows", async () => /switched off/.test(await st.textContent("#power-note")));
+      await ph.click("#off-note"); await until("on", async () => (await h.dump()).leds.some(x => x === "39ff14"));
+      await until("anim list back", async () => /Night Drive/.test(await ph.textContent("#anim-list")));
       await ph.click(".anim-main"); await until("back to custom", async () => (await seen(0)) === "00ff00");
       await ph.evaluate(() => { const b = document.getElementById("brightness"); for (let v = 80; v >= 17; v--) { b.value = v; b.dispatchEvent(new Event("input", { bubbles: true })); } });
       await until("brightness follows the slider", async () => (await h.dump()).brightness === 17);
@@ -168,6 +183,45 @@ function fakePorts(ids) {
       await st.click("[data-mode=map]"); assert.strictEqual(await st.inputValue("#ctl-type"), "rgbw", "controller kept the LED type");
       assert.deepStrictEqual(st.alerts, []);
       await h.end(); return "edit to LED in " + lag + " ms";
+    },
+
+    async "video on the fang board, 12V LEDs"() {
+      const h = await board(), ctx = await browser.newContext({ viewport: { width: 1360, height: 900 } }), st = await open(ctx, "studio video", "/editor/", h, [0]);
+      await st.click("[data-board=gils-fang-84]"); await until("board loaded", async () => /84 LEDs/.test(await st.textContent("#led-count")));
+      await st.click("[data-mode=map]"); await st.keyboard.press("Control+a"); await st.check("#quick-zigzag"); await st.click("#btn-quick-number");
+      const saved = async () => { const [d] = await Promise.all([st.waitForEvent("download"), st.click("#btn-export")]); return JSON.parse(fs.readFileSync(await d.path())); };
+      let p = await saved(); assert.deepStrictEqual(p.layout.leds.slice(0, 24).map(l => l.address), [0,1,2,3,4,5,6,7,8,9,10, 21,20,19,18,17,16,15,14,13,12,11, 22,23]);
+      assert.strictEqual(new Set(p.layout.leds.map(l => l.address)).size, 84);
+      await st.click("#ctl-btn"); await st.click("[data-connect=USB]"); await until("connected", async () => (await st.textContent("#ctl-label")) === "OCC-RGB-TEST");
+      await st.selectOption("#ctl-type", "rgb12"); await st.selectOption("#ctl-order", "RGB");
+      await until("12V set", () => st.evaluate(() => 1).then(async () => { const m = h.last; return m && m.volts === 12 && m.order === "RGB" && !m.rgbw; }));
+
+      // A real video file: red left half and blue right half, then all green.
+      await st.click("[data-mode=animate]");
+      await st.setInputFiles("#video-file", process.env.CLIP || path.join(__dirname, "clip.webm"));
+      await until("placing", () => st.isVisible("#video-panel"));
+      const px = async () => { const l = (await h.dump()).leds; return p.layout.leds.map(x => l[x.address].match(/../g).map(v => parseInt(v, 16))); };
+      const near = (c, r, g, b) => Math.abs(c[0] - r) < 40 && Math.abs(c[1] - g) < 40 && Math.abs(c[2] - b) < 40;
+      await until("preview on the real LEDs while placing", async () => { const c = await px(); return near(c[0], 255, 0, 0) && near(c[10], 0, 0, 255); });
+      if (shots) await st.screenshot({ path: shots + "/studio-video.png" });
+      await st.click("#vid-add"); await until("on the timeline", async () => !(await st.isVisible("#video-panel")), 20000);
+      p = await saved(); assert(p.blocks[0].video.frames >= 38 && p.blocks[0].video.frames <= 41, "frames " + p.blocks[0].video.frames);
+      await st.click("#btn-send"); await until("saved", async () => /^Saved/.test(await st.textContent("#send-status")), 15000);
+      await until("clip: red and blue", async () => { const c = await px(); return near(c[0], 255, 0, 0) && near(c[10], 0, 0, 255); });
+      await until("clip: green", async () => (await px()).every(c => near(c, 0, 255, 0)));
+
+      // The built-in eye blinks.
+      await st.check("#live-preview"); await st.click("#btn-eye"); await st.selectOption("#vid-eye-style", "fill"); 
+      const lit = async () => (await px()).filter(c => c[1] > 100).length;
+      await until("eye open", async () => (await lit()) > 45); await until("eye shut", async () => (await lit()) < 8, 9000);
+      await st.selectOption("#vid-eye-style", "angry"); await sleep(700);
+      if (shots) await st.screenshot({ path: shots + "/studio-eye.png" });
+      await st.click("#vid-add"); await until("eye added", async () => !(await st.isVisible("#video-panel")), 20000);
+      p = await saved(); assert.strictEqual(p.blocks[0].name, "Blinking eye");
+      await st.click("#btn-send"); await until("saved", async () => /^Saved/.test(await st.textContent("#send-status")), 20000);
+      if (shots) await st.screenshot({ path: shots + "/studio-eye2.png" });
+      assert.deepStrictEqual(st.alerts, []);
+      await h.end(); return Math.round(p.blocks[0].video.frames) + " frame eye";
     },
 
     async "effects: drag in, tweak, same on the LEDs live and saved"() {
@@ -244,7 +298,7 @@ function fakePorts(ids) {
       const ph = await open(ctx, "phone3", "/");
       await ph.click("[data-tab=settings]"); await ph.click("[data-connect=Demo]"); await ph.click("[data-tab=scenes]");
       await until("listed", async () => /Night Drive/.test(await ph.textContent("#anim-list")));
-      await ph.click("[data-scene=fire]"); await until("scene active", () => ph.locator("[data-scene=fire].active").count());
+      await ph.click("[data-scene=Fire]"); await until("scene active", () => ph.locator("[data-scene=Fire].active").count());
       await ph.click(".anim-main"); await until("playing", async () => /Playing/.test(await ph.textContent("#anim-list")));
     },
 

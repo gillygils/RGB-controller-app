@@ -14,6 +14,9 @@
 
     <header class="app-header">
       <h1>RGB Controller</h1>
+      <button class="power-btn" id="power-btn" aria-label="Lights on or off" aria-pressed="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v9M6.6 6.6a8 8 0 1 0 10.8 0"/></svg>
+      </button>
       <button class="conn-badge" id="conn-badge" aria-label="Connection status">
         <span class="conn-dot" id="conn-dot"></span>
         <span id="conn-label">Disconnected</span>
@@ -23,18 +26,7 @@
     <!-- ===== SCENES TAB ===== -->
     <section class="tab-content active" id="tab-scenes">
       <div class="tab-scroll">
-        <div class="section-head">
-          <h2>Scenes</h2>
-          <p class="hint">Tap an animation to play it</p>
-        </div>
-
-        <div class="scene-grid" id="scene-grid"></div>
-
-        <div class="card">
-          <h3>My Animations</h3>
-          <div id="anim-list" class="anim-list"></div>
-          <label class="btn btn-outline btn-full anim-open">Open animation file<input type="file" id="anim-file" accept=".json,application/json" hidden></label>
-        </div>
+        <button class="off-note hidden" id="off-note">The lights are off. Tap to turn them on.</button>
 
         <div class="card controls-card">
           <div class="control-row">
@@ -50,12 +42,26 @@
         </div>
 
         <div class="card">
-          <h3>Custom Color</h3>
-          <div class="color-picker-wrap">
-            <input type="color" id="custom-color" value="#00d4ff">
-            <button class="btn btn-accent" id="apply-color">Apply Solid Color</button>
-          </div>
+          <h3>My Animations</h3>
+          <div id="anim-list" class="anim-list"></div>
+          <label class="btn btn-outline btn-full anim-open">Open animation file<input type="file" id="anim-file" accept=".json,application/json" hidden></label>
         </div>
+
+        <div class="section-head">
+          <h2>Scenes</h2>
+          <p class="hint" id="scene-count"></p>
+        </div>
+        <input type="search" id="scene-search" class="scene-search" placeholder="Search scenes" aria-label="Search scenes">
+        <div class="chips" id="scene-chips"></div>
+        <div class="scene-grid" id="scene-grid"></div>
+        <p class="hint hidden" id="scene-empty"></p>
+      </div>
+      <div class="now-bar hidden" id="now-bar">
+        <div class="now-head">
+          <span class="now-name" id="now-name"></span>
+          <button class="btn btn-outline btn-sm" id="stop-btn">Stop</button>
+        </div>
+        <div class="now-colors" id="now-colors"></div>
       </div>
     </section>
 
@@ -258,6 +264,7 @@
 <div id="toast" class="toast hidden" role="status"></div>
 
 <script src="effects.js"></script>
+<script src="looks.js"></script>
 <script src="controller.js"></script>
 <script src="app.js"></script>
 </body>

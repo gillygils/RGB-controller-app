@@ -630,3 +630,10 @@ body {
 .fx-tile canvas { width: 60px; height: 8px; pointer-events: none; }
 #fx-opts { margin-top: 6px; }
 #fx-opts input[type="range"] { flex: 1; min-width: 0; }
+
+/* ── Video ── */
+#prop-animate.placing > :not(h3):not(#video-panel) { display: none; }
+#video-panel input[type="range"] { flex: 1; min-width: 0; }
+#video-panel input[type="number"] { width: 54px; }
+#video-panel input[type="color"] { width: 40px; height: 24px; padding: 0; background: none; border: 1px solid var(--border); }
+#power-note { cursor: default; }

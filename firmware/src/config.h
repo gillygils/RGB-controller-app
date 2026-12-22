@@ -2,8 +2,8 @@
 #include <Arduino.h>
 #include <FastLED.h>
 
-#define FW_VERSION         "1.2.1"
-#define PROTO_VERSION      1
+#define FW_VERSION         "1.3.0"
+#define PROTO_VERSION      2
 
 // ---------------------------------------------------------------- pins
 // Inputs are ACTIVE LOW with the internal pull-up: pull the pin to GND to
@@ -55,11 +55,18 @@
 
 #define ESPNOW_CHANNEL     1
 
-// Scene numbers are part of the protocol; controller.js uses the same ones.
-enum SceneId : uint8_t {
-    SCENE_NONE = 0, SCENE_RAINBOW, SCENE_BREATHING, SCENE_CHASE, SCENE_STROBE,
-    SCENE_CYCLE, SCENE_MUSIC, SCENE_PULSE, SCENE_FIRE, SCENE_OCEAN,
-    SCENE_POLICE, SCENE_COMET, SCENE_TWINKLE, SCENE_SOLID, SCENE_COUNT
+// A ready-made scene: see looks.js for the list and looks.h for the drawing.
+#define LOOK_COLORS 6
+#define LOOK_REV    1
+#define LOOK_MIRROR 2
+#define LOOK_HARD   4      // no blending between colors
+#define LOOK_BG     8      // the last color is the background
+struct Look {
+    char name[25] = "";    // "" = no scene
+    uint8_t fx = 0, count = 0, size = 0, flags = 0;
+    CRGB colors[LOOK_COLORS];
+    uint8_t pad = 0;
+    uint16_t cycle = 1000;
 };
 
 enum StartupAnim : uint8_t { STARTUP_NONE, STARTUP_FADE, STARTUP_SEQUENTIAL, STARTUP_FLASH, STARTUP_RAINBOW, STARTUP_COUNT };
@@ -82,8 +89,8 @@ struct DrivingConfig {
 struct Settings {
     uint8_t brightness = 80;       // 0-100
     uint8_t speed = 5;             // 1-10
-    uint8_t scene = SCENE_NONE;
-    CRGB color = CRGB(0, 212, 255);
+    uint8_t unused1 = 0;           // were scene number and color before 1.3
+    CRGB unused2;
     char anim[MAX_NAME + 1] = "";  // custom animation playing, "" = none
     uint16_t leds = DEFAULT_LEDS;
     uint16_t maxMa = DEFAULT_MAX_MA;
@@ -91,4 +98,11 @@ struct Settings {
     uint32_t syncCode = 0;
     DrivingConfig driving;
     bool rgbw = false;             // SK6812 RGBW: four values per LED instead of three
+    // Add new settings only at the end: storage.cpp fills in the defaults for
+    // anything an older firmware had not saved yet.
+    bool power = true;             // off = dark, except for the car's signals
+    uint8_t volts = 5;             // 5 or 12
+    char order[4] = "GRB";         // color order on the wire
+    Look look;
 };
+#define SETTINGS_1_1_SIZE 68       // what firmware 1.1 and 1.2 saved
