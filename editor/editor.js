@@ -1651,6 +1651,15 @@
     });
   }
 
+  // Reset addresses
+  document.getElementById("btn-clear-addr").addEventListener("click", function () {
+    var mapped = Object.keys(S.leds).filter(function (k) { return S.leds[k].address >= 0; });
+    if (!mapped.length) return;
+    if (!confirm("Remove the address from all " + mapped.length + " mapped LEDs? Your layout, zones and animation stay as they are.")) return;
+    mapped.forEach(function (k) { S.leds[k].address = -1; });
+    scanTo(-1);
+  });
+
   // Identify
   function needController() {
     if (!S.conn) alert("Connect a controller first (top right).");

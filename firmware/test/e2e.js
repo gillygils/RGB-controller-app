@@ -141,6 +141,10 @@ function fakePorts(ids) {
       await st.fill("#ctl-leds", "60"); await st.press("#ctl-leds", "Enter");
       await until("strip length", async () => (await h.dump()).leds.length === 60);
 
+      const addrs = async () => { const [d] = await Promise.all([st.waitForEvent("download"), st.click("#btn-export")]); const p = JSON.parse(fs.readFileSync(await d.path())); assert.strictEqual(p.blocks.length, 2); return p.layout.leds.map(l => l.address); };
+      assert((await addrs()).some(a => a >= 0));
+      await st.click("#btn-start-scan"); await st.click("#btn-clear-addr");
+      assert((await addrs()).every(a => a === -1), "addresses wiped"); assert(await st.isVisible("#btn-start-scan"), "scan stopped");
       await st.selectOption("#ctl-type", "rgbw"); await sleep(400);
       if (shots) await st.screenshot({ path: shots + "/studio-map.png" });
 
