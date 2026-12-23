@@ -32,18 +32,19 @@
 <body>
 <main>
   <h1>Line-up simulator</h1>
-  <p class="sub">Seen from above. Drag the vehicles to swap places. The number on each is the spot its controller believes it has.</p>
+  <p class="sub"><span id="view">Seen from above.</span> Drag the vehicles to swap places. The number on each is the spot its controller believes it has.</p>
   <canvas id="road" aria-label="Vehicles seen from above"></canvas>
   <p id="say" role="status"></p>
   <div class="actions">
     <button id="go">Line up</button>
+    <button id="pass">Someone passes</button>
     <button id="shuffle">Shuffle the vehicles</button>
   </div>
   <div class="panel">
     <div class="row"><span>Formation</span><div class="seg" data-key="form"><button data-v="side">Side by side</button><button data-v="convoy">Front to back</button></div></div>
-    <div class="row"><span>Where the lights are</span><div class="seg" data-key="lights"><button data-v="across">Front and rear</button><button data-v="along">Down the sides</button></div></div>
+    <div class="row"><span>Where the lights are</span><div class="seg" data-key="lights"><button data-v="full">Full underglow</button><button data-v="along">Sides only</button><button data-v="across">Front and rear</button><button data-v="drl">DRLs</button></div></div>
     <div class="row"><span>Behavior</span><div class="seg" data-key="mode"><button data-v="1">Travel</button><button data-v="0">Together</button><button data-v="2">Mirror</button><button data-v="3">Take turns</button><button data-v="4">Follow</button></div><p class="why" id="why"></p></div>
-    <div class="row"><span>How they learn their spot</span><div class="seg" data-key="how"><button data-v="tap">People tap</button><button data-v="sensor">Sensors</button></div><p class="why" id="how-why"></p></div>
+    <div class="row"><span>How they learn their spot</span><div class="seg" data-key="how"><button data-v="tap">People tap</button><button data-v="gps">GPS</button><button data-v="sensor">Sensors</button></div><p class="why" id="how-why"></p></div>
     <label class="row"><span>Scene</span><select id="scene"></select></label>
     <label class="row"><span>Speed</span><input type="range" id="speed" min="1" max="10" value="5"></label>
     <div class="row"><span>Vehicles</span><div class="seg" data-key="n"><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button><button data-v="5">5</button><button data-v="6">6</button></div></div>
@@ -51,6 +52,6 @@
   </div>
 </main>
 <script src="../looks.js?v=2a496420"></script>
-<script src="lineup.js?v=42a110c3"></script>
+<script src="lineup.js?v=a7694e21"></script>
 </body>
 </html>
