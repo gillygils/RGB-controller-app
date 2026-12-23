@@ -338,7 +338,16 @@
     put(brakeColorEl, state.brakeColor); brakeColorLabel.textContent = state.brakeColor.toUpperCase();
     friendSyncEl.checked = state.friendSync;
     friendPanel.classList.toggle("hidden", !state.friendSync);
-    if (conn) put(maxMaEl, conn.state.maxMa);
+    if (conn) {
+      var c = conn.state, old = c.order === undefined;       // firmware before 1.3
+      put(maxMaEl, c.maxMa);
+      put(ledCountEl, c.leds);
+      ledTypeEl.value = c.rgbw ? "rgbw" : c.volts === 12 ? "rgb12" : "rgb";
+      ledOrderEl.value = c.order || "GRB";
+      document.getElementById("led-old").classList.toggle("hidden", !old);
+      document.getElementById("led-type-row").classList.toggle("hidden", old);
+      document.getElementById("led-order-row").classList.toggle("hidden", old);
+    }
     renderCode();
     cards.forEach(resample);
     renderScenes();
@@ -517,6 +526,22 @@
 
   // ── Settings: Connection ──
   var maxMaEl = document.getElementById("max-ma");
+  var ledTypeEl = document.getElementById("led-type");
+  var ledCountEl = document.getElementById("led-count");
+  var ledOrderEl = document.getElementById("led-order");
+  ledTypeEl.addEventListener("change", function () {
+    send("config", { rgbw: ledTypeEl.value === "rgbw", volts: ledTypeEl.value === "rgb12" ? 12 : 5 });
+  });
+  ledOrderEl.addEventListener("change", function () { send("config", { order: ledOrderEl.value }); });
+  ledCountEl.addEventListener("change", function () {
+    var n = Math.max(1, Math.min(conn ? conn.info.maxLeds : 300, parseInt(ledCountEl.value, 10) || 1));
+    ledCountEl.value = n;
+    ledCountEl.blur();
+    send("config", { leds: n });
+  });
+  document.querySelectorAll("[data-test]").forEach(function (b) {
+    b.addEventListener("click", function () { send("look", LOOKS.pack(LOOKS.find(b.dataset.test))); });
+  });
   var connectBtns = document.getElementById("connect-btns");
   connectBtns.querySelectorAll("[data-connect]").forEach(function (b) {
     b.addEventListener("click", function () { connect(b.dataset.connect); });

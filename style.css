@@ -645,6 +645,8 @@ input[type="number"] {
   border-radius: var(--radius-sm);
 }
 #power-card .hint { margin-top: 10px; }
+.color-test { display: flex; gap: 8px; margin-top: 4px; }
+.color-test .btn { flex: 1; }
 
 /* ── Toast ── */
 .toast {

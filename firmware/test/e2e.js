@@ -121,7 +121,15 @@ function fakePorts(ids) {
       assert.strictEqual(await ph.inputValue("#max-ma"), "500");
       await ph.fill("#max-ma", "1600"); await ph.press("#max-ma", "Enter");
       await until("power limit reaches the Studio too", async () => /1600 mA/.test(await st.textContent("#power-note")));
-      if (shots) await ph.screenshot({ path: shots + "/phone-settings.png", fullPage: true });
+      // LED setup from the phone, back to how it was afterwards.
+      await ph.selectOption("#led-type", "rgb12"); await ph.selectOption("#led-order", "RGB"); await ph.fill("#led-count", "84"); await ph.press("#led-count", "Enter");
+      await until("LED setup saved", async () => h.last.volts === 12 && !h.last.rgbw && h.last.order === "RGB" && h.last.leds === 84);
+      if (shots) { await ph.locator("#power-card").scrollIntoViewIfNeeded(); await ph.locator("#power-card").screenshot({ path: shots + "/phone-settings.png" }); }
+      await ph.click("[data-test='Solid Green']"); await until("color test", async () => (await h.dump()).leds.every(x => x === "00ff00"));
+      await ph.selectOption("#led-type", "rgbw"); await until("RGBW is 5V", async () => h.last.volts === 5 && h.last.rgbw);
+      await ph.selectOption("#led-type", "rgb"); await ph.selectOption("#led-order", "GRB"); await ph.fill("#led-count", "120"); await ph.press("#led-count", "Enter");
+      await until("LED setup restored", async () => h.last.leds === 120 && h.last.order === "GRB");
+      await st.click("#btn-send"); await until("custom animation again", async () => h.last.anim === "Night Drive");
       await ph.click("[data-tab=scenes]");
       await until("phone lists it as playing", async () => /Night Drive.*Playing/.test(await ph.textContent("#anim-list")));
       await until("saved copy has the edit", async () => (await seen(0)) === "00ff00");      // after the startup sweep

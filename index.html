@@ -183,12 +183,37 @@
         </div>
 
         <div class="card hidden" id="power-card">
-          <h3>LED Power</h3>
+          <h3>LED Setup</h3>
+          <p class="hint hidden" id="led-old">Update the controller's firmware to set the LED type and color order here.</p>
+          <div class="field" id="led-type-row">
+            <label for="led-type">LED type</label>
+            <select id="led-type">
+              <option value="rgb">5V RGB (WS2812B)</option>
+              <option value="rgbw">5V RGBW (SK6812 RGBW)</option>
+              <option value="rgb12">12V RGB (SK6813HV, WS2815)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="led-count">Number of LEDs</label>
+            <input type="number" id="led-count" inputmode="numeric" min="1" max="300">
+          </div>
+          <div class="field" id="led-order-row">
+            <label for="led-order">Color order</label>
+            <select id="led-order">
+              <option>GRB</option><option>RGB</option><option>BRG</option><option>RBG</option><option>GBR</option><option>BGR</option>
+            </select>
+            <div class="color-test">
+              <button class="btn btn-outline btn-sm" data-test="Solid Red">Red</button>
+              <button class="btn btn-outline btn-sm" data-test="Solid Green">Green</button>
+              <button class="btn btn-outline btn-sm" data-test="Solid Blue">Blue</button>
+            </div>
+            <p class="hint">Tap a color. If the LEDs show a different one, try another order until all three match.</p>
+          </div>
           <div class="field">
             <label for="max-ma">Power limit in milliamps</label>
             <input type="number" id="max-ma" inputmode="numeric" min="100" max="60000" step="100">
           </div>
-          <p class="hint">The controller dims the LEDs to stay under this. It can't tell what is powering them, so set it to about 80% of your 5V supply's rating: 1600 for 2A, 4000 for 5A. Keep it at 500 if the LEDs run off USB.</p>
+          <p class="hint">The controller dims the LEDs to stay under this. It can't tell what is powering them, so set it to about 80% of your supply's rating: 1600 for 2A, 4000 for 5A. Keep it at 500 if the LEDs run off USB.</p>
         </div>
 
         <div class="card">
