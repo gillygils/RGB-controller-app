@@ -24,9 +24,12 @@ ESP32-C3, C6 and S2 boards are not supported.
 
 - **Never connect 12V car wires to a GPIO.** Use one optocoupler per signal that
   pulls the pin to GND. On the bench, touching the pin to GND does the same job.
-- 5V RGB (WS2812B), 5V RGBW (SK6812 RGBW) and 12V RGB (WS2815) LEDs work. Pick the
+- 5V RGB (WS2812B), 5V RGBW (SK6812 RGBW) and 12V RGB (SK6813HV, WS2815) LEDs work. Pick the
   type in the Studio: Map mode, LED type. If colors come out swapped, change
   Color order there.
+- SK6813HV: rated for 10.8-13.2V and damaged above 13V, but a running car is often
+  above 14V, so it needs a regulated 12V supply, not the battery. Its data input wants
+  at least 4V, so use the 5V level shifter. Allow 29mA per LED at full white.
 - 12V LEDs: 12V goes to the LEDs only. The board gets just ground and data. If each
   LED group has a second data wire (BI), join it to ground at the first LED.
 - The strip needs its own 5V supply. Allow up to 60mA per LED at full white

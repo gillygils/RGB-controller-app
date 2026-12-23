@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <FastLED.h>
 
-#define FW_VERSION         "1.3.0"
+#define FW_VERSION         "1.3.1"
 #define PROTO_VERSION      2
 
 // ---------------------------------------------------------------- pins

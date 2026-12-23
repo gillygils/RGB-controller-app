@@ -23,8 +23,9 @@ static void applyLedType(const Settings& s) {
         set_power_model(PowerModelRGBW());
     } else {
         strip->clearWhiteChannel().setCorrection(wireOrder(CRGB(TypicalLEDStrip), s.order));
-        // 12V (WS2815): about 18mA at full white, 2mA when dark; rounded up.
-        set_power_model(s.volts == 12 ? PowerModelRGB(100, 100, 100, 24) : PowerModelRGB());
+        // 12V: SK6813HV is rated 9mA per color plus 2mA idle, at 12V. WS2815
+        // draws less, so it stays under the limit too.
+        set_power_model(s.volts == 12 ? PowerModelRGB(108, 108, 108, 24) : PowerModelRGB());
     }
 }
 
