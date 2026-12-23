@@ -8,6 +8,7 @@
     return {
       scene: "",           // name of the scene that is playing
       colors: {},          // scene name -> the person's own colors
+      speeds: {},          // scene name -> speed, when it is not the normal 5
       favorites: [],
       power: true,
       brightness: 80,
@@ -90,6 +91,7 @@
       var known = LOOKS.find(s.look.name);
       if (known && s.look.colors.join() !== known.colors.join()) state.colors[s.look.name] = s.look.colors;
       else delete state.colors[s.look.name];
+      if (s.speed !== 5) state.speeds[s.look.name] = s.speed; else delete state.speeds[s.look.name];
     }
     state.brightness = s.brightness; state.speed = s.speed;
     state.startupAnim = d.startup; state.drlStyle = d.drl.style; state.drlColor = d.drl.color;
@@ -157,6 +159,8 @@
     playingAnim = "";
     renderScenes(); renderAnims(); renderPower();
     send("look", LOOKS.pack(s, colorsOf(s)));
+    var speed = state.speeds[s.name] || 5;
+    if (speed !== state.speed) { state.speed = speed; save(); showLevels(); send("set", { speed: speed }); }
   }
   function stopAll() {
     state.scene = ""; playingAnim = "";
@@ -228,7 +232,7 @@
       if (show) shown++;
     });
     chipsEl.querySelectorAll(".chip").forEach(function (b) { b.classList.toggle("active", !q && b.dataset.cat === sceneCat); });
-    document.getElementById("scene-count").textContent = LOOKS.SCENES.length + " to choose from. Play one, then change its colors at the bottom.";
+    document.getElementById("scene-count").textContent = LOOKS.SCENES.length + " to choose from. Play one, then change its colors, speed and brightness at the bottom.";
     var empty = document.getElementById("scene-empty");
     empty.classList.toggle("hidden", shown > 0);
     empty.textContent = q ? "No scene matches that." : "Tap the star on a scene to keep it here.";
@@ -239,10 +243,12 @@
   var nowFor = null;
   function renderNow() {
     var s = LOOKS.find(state.scene), box = document.getElementById("now-colors");
-    var on = !!conn && !!(state.scene || playingAnim);
-    document.getElementById("now-name").textContent = state.scene || playingAnim;
-    document.getElementById("now-bar").classList.toggle("hidden", !on);
-    document.getElementById("tab-scenes").classList.toggle("playing", on);
+    document.getElementById("now-name").textContent = state.scene || playingAnim || "Nothing playing";
+    document.getElementById("stop-btn").classList.toggle("hidden", !state.scene && !playingAnim);
+    // An animation from the Studio has its own timing.
+    document.getElementById("speed-row").classList.toggle("hidden", !state.scene);
+    document.getElementById("now-bar").classList.toggle("hidden", !conn);
+    document.getElementById("tab-scenes").classList.toggle("playing", !!conn);
     if (nowFor !== s) {
       nowFor = s;
       box.innerHTML = "";
@@ -261,7 +267,7 @@
           box.appendChild(input);
         });
         var reset = document.createElement("button");
-        reset.className = "btn btn-outline btn-sm"; reset.textContent = "Original colors";
+        reset.className = "btn btn-outline btn-sm"; reset.textContent = "Reset"; reset.setAttribute("aria-label", "Original colors");
         reset.addEventListener("click", function () { delete state.colors[s.name]; save(); recolored(s); renderNow(); });
         box.appendChild(reset);
       }
@@ -292,6 +298,7 @@
   speedEl.addEventListener("input", function () {
     state.speed = parseInt(speedEl.value, 10);
     speedVal.textContent = state.speed;
+    if (state.scene) state.speeds[state.scene] = state.speed;
     save();
     send("set", { speed: state.speed });
   });
@@ -310,11 +317,15 @@
   var brakeColorEl = document.getElementById("brake-color");
   var brakeColorLabel = document.getElementById("brake-color-label");
 
+  function showLevels() {
+    brightnessEl.value = state.brightness; brightnessVal.textContent = state.brightness + "%";
+    speedEl.value = state.speed; speedVal.textContent = state.speed;
+  }
+
   // Show the current state on every control.
   function renderControls() {
     function put(el, v) { if (document.activeElement !== el || el.tagName === "SELECT") el.value = v; }
-    brightnessEl.value = state.brightness; brightnessVal.textContent = state.brightness + "%";
-    speedEl.value = state.speed; speedVal.textContent = state.speed;
+    showLevels();
     put(startupEl, state.startupAnim);
     put(drlStyleEl, state.drlStyle);
     put(drlColorEl, state.drlColor); drlColorLabel.textContent = state.drlColor.toUpperCase();

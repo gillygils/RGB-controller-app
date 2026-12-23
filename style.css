@@ -218,12 +218,16 @@ body {
   border-top: 1px solid var(--border);
   z-index: 25;
 }
-#tab-scenes.playing .tab-scroll { padding-bottom: calc(var(--nav-height) + var(--safe-bottom) + 150px); }
+#tab-scenes.playing .tab-scroll { padding-bottom: calc(var(--nav-height) + var(--safe-bottom) + 200px); }
 .now-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; }
 .now-name { font-weight: 700; overflow-wrap: anywhere; }
 .now-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .now-colors:not(:empty) { margin-top: 10px; }
-.now-colors input[type="color"] { width: 40px; height: 40px; }
+.now-colors input[type="color"] { width: 36px; height: 36px; }
+.now-sliders { display: flex; gap: 16px; margin-top: 10px; }
+.now-sliders label { flex: 1; min-width: 0; font-size: .75rem; font-weight: 700; color: var(--text-muted); }
+.now-sliders label span { float: right; color: var(--accent); }
+.now-sliders input { display: block; width: 100%; margin: 8px 0 4px; }
 
 /* ── Controls ── */
 .controls-card { display: flex; flex-direction: column; gap: 14px; }

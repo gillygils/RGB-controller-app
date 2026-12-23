@@ -28,19 +28,6 @@
       <div class="tab-scroll">
         <button class="off-note hidden" id="off-note">The lights are off. Tap to turn them on.</button>
 
-        <div class="card controls-card">
-          <div class="control-row">
-            <label for="brightness">Brightness</label>
-            <input type="range" id="brightness" min="0" max="100" value="80">
-            <span class="range-val" id="brightness-val">80%</span>
-          </div>
-          <div class="control-row">
-            <label for="speed">Speed</label>
-            <input type="range" id="speed" min="1" max="10" value="5">
-            <span class="range-val" id="speed-val">5</span>
-          </div>
-        </div>
-
         <div class="card">
           <h3>My Animations</h3>
           <div id="anim-list" class="anim-list"></div>
@@ -56,12 +43,20 @@
         <div class="scene-grid" id="scene-grid"></div>
         <p class="hint hidden" id="scene-empty"></p>
       </div>
-      <div class="now-bar hidden" id="now-bar">
+      <div class="now-bar hidden" id="now-bar" aria-label="Now playing">
         <div class="now-head">
           <span class="now-name" id="now-name"></span>
           <button class="btn btn-outline btn-sm" id="stop-btn">Stop</button>
         </div>
         <div class="now-colors" id="now-colors"></div>
+        <div class="now-sliders">
+          <label for="brightness">Brightness <span id="brightness-val">80%</span>
+            <input type="range" id="brightness" min="0" max="100" value="80">
+          </label>
+          <label for="speed" id="speed-row">Speed <span id="speed-val">5</span>
+            <input type="range" id="speed" min="1" max="10" value="5">
+          </label>
+        </div>
       </div>
     </section>
 

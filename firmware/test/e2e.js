@@ -132,11 +132,19 @@ function fakePorts(ids) {
       await ph.click('[data-scene="Solid Color"]'); await until("solid", async () => (await seen(3)) === "00d4ff");
       await ph.evaluate(() => { const i = document.querySelector("#now-colors input"); i.value = "#123456"; i.dispatchEvent(new Event("input", { bubbles: true })); });
       await until("scene recolored", async () => (await seen(3)) === "123456");
-      await ph.click("text=Original colors"); await until("original color", async () => (await seen(3)) === "00d4ff");
+      await ph.click("[aria-label='Original colors']"); await until("original color", async () => (await seen(3)) === "00d4ff");
       await ph.click('[data-scene="Solid Color"] .scene-star'); await ph.fill("#scene-search", ""); await ph.click("[data-cat=Favorites]");
       assert.strictEqual(await ph.locator(".scene-card:not(.hidden)").count(), 1);
       await ph.click("[data-cat='Car Show']"); await ph.click('[data-scene="Neon Green Eyes"]');
       if (shots) { await sleep(300); await ph.screenshot({ path: shots + "/phone-scenes.png" }); await ph.locator("#scene-grid").scrollIntoViewIfNeeded(); await ph.evaluate(() => document.getElementById("scene-search").scrollIntoView()); await sleep(200); await ph.screenshot({ path: shots + "/phone-scenes2.png" }); }
+      // Speed belongs to the scene, brightness to the lights.
+      const slide = (id, v) => ph.locator("#" + id).evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }, v);
+      assert(await ph.locator("#speed").isVisible() && await ph.locator("#brightness").isVisible(), "sliders in reach while scrolled down");
+      await slide("speed", 9); await slide("brightness", 40);
+      await until("speed and brightness set", async () => h.last && h.last.speed === 9 && h.last.brightness === 40);
+      await ph.click('[data-scene="Demon Eyes"]'); await until("another scene at normal speed", async () => h.last.look.name === "Demon Eyes" && h.last.speed === 5 && h.last.brightness === 40);
+      await ph.click('[data-scene="Neon Green Eyes"]'); await until("its speed is remembered", async () => h.last.look.name === "Neon Green Eyes" && h.last.speed === 9 && h.last.brightness === 40);
+      assert.strictEqual(await ph.textContent("#speed-val"), "9");
       // Off and on.
       await ph.click("#power-btn"); await until("off", async () => (await h.dump()).leds.every(x => x === "000000"));
       await until("studio knows", async () => /switched off/.test(await st.textContent("#power-note")));
