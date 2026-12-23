@@ -3,7 +3,7 @@
 (function () {
   "use strict";
   var LEDS = 26, RATE = [.25, .4, .6, .8, 1, 1.3, 1.7, 2.1, 2.5, 3];
-  var GOOD = ["Knight Rider", "Comet", "Rainbow Wave", "Red Hunter", "Drift King", "Ping Pong", "Stacker", "Color Wipe", "Police", "Heartbeat", "Ocean Wave", "Theater Chase"];
+  var GOOD = ["Knight Rider", "Pink Loop", "Comet", "Rainbow Wave", "Red Hunter", "Drift King", "Ping Pong", "Stacker", "Color Wipe", "Police", "Heartbeat", "Ocean Wave", "Theater Chase"];
   var S = { form: "side", lights: "full", mode: "1", how: "tap", n: "3", kind: "car" };
   var cars = [], clock = 0, last = 0, asking = 0, drag = null, settle = 0;
   var cv = document.getElementById("road"), c = cv.getContext("2d"), W = 0, H = 0;
@@ -24,10 +24,14 @@
 
   // ── Where the LEDs are ──
   // x: -0.5 left to 0.5 right, y: -0.5 tail to 0.5 nose, j: 0..1 along its own strip.
+  // part and f: which side of the vehicle, and how far along it, going nose, right, tail, left.
   var AROUND = 84;
   function layout() {
     var out = [], i, p;
-    function add(x, y, j) { out.push({ x: x, y: y, j: j }); }
+    function add(x, y, j) {
+      var part = x > .52 ? 1 : x < -.52 ? 3 : y > 0 ? 0 : 2;
+      out.push({ x: x, y: y, j: j, part: part, f: part === 0 ? x + .5 : part === 1 ? .5 - y : part === 2 ? .5 - x : y + .5 });
+    }
     if (S.lights === "across") for (i = 0; i < LEDS; i++) { p = (i + .5) / LEDS; add(p - .5, .53, p); add(p - .5, -.53, p); }
     if (S.lights === "along") for (i = 0; i < LEDS; i++) { p = (i + .5) / LEDS; add(-.56, .5 - p, p); add(.56, .5 - p, p); }
     if (S.lights === "full") {
@@ -51,9 +55,34 @@
   // Do the lights reach along the line, or does each vehicle make one step of it?
   function lined() { return S.lights === "full" || (S.form === "side") === (S.lights !== "along"); }
 
+  // Big loop: once around the outside of the whole group. Sides that face
+  // another vehicle are not part of it (-1).
+  function around(d, k, n) {
+    var r = S.kind === "bike" ? .34 : .46, convoy = S.form === "convoy", front = k === 0, last = k === n - 1, end = n - 1 - k;
+    if (convoy) {
+      if (d.part === 0) return front ? d.f * r : -1;
+      if (d.part === 1) return r + k + d.f;
+      if (d.part === 2) return last ? r + n + d.f * r : -1;
+      return 2 * r + n + end + d.f;
+    }
+    if (d.part === 0) return (k + d.f) * r;
+    if (d.part === 1) return last ? n * r + d.f : -1;
+    if (d.part === 2) return n * r + 1 + (end + d.f) * r;
+    return front ? 2 * n * r + 1 + d.f : -1;
+  }
+
   // ── Colors, worked out like the controllers do ──
   function rgb(v, n, draw, look, dots) {
     var k = v.spot - 1, i, j, mode = Number(S.mode), t = Math.floor(clock), N = S.lights === "full" ? AROUND : LEDS;
+    if (mode === 5) {
+      var w = S.kind === "bike" ? .34 : .46, len = S.form === "convoy" ? 2 * (w + n) : 2 * (n * w + 1), M = Math.round(len * 60);
+      var rest = (look.flags & 8) && look.colors.length > 1 ? parseInt(look.colors[look.colors.length - 1].slice(1), 16) : 0;
+      t = Math.floor(t * 2 * (w + 1) / len);             // the same pace however long the line is
+      return dots.map(function (d) {
+        var s = around(d, k, n);
+        return s < 0 ? [rest >> 16, (rest >> 8) & 255, rest & 255] : draw(Math.min(M - 1, Math.floor(s / len * M)), M, t, 30000);
+      });
+    }
     if (mode === 1 && !lined()) {
       var top = [0, 0, 0];
       for (j = 0; j < 8; j++) { var q = draw(k * 8 + j, n * 8, t, 30000); if (q[0] + q[1] + q[2] > top[0] + top[1] + top[2]) top = q; }
@@ -208,7 +237,11 @@
     }
     el.textContent = text; el.className = kind;
     $("view").textContent = S.lights === "drl" && !convoy ? "Seen from the front." : "Seen from above.";
-    $("why").textContent = S.mode !== "1" ? "" : S.lights === "full"
+    $("why").textContent = S.mode === "5"
+      ? cars.length === 1 ? "The light runs all the way around the vehicle."
+        : convoy ? "One loop around the whole line: front and sides on the first, sides in the middle, sides and rear on the last."
+        : "One loop around the whole group: the outer sides, all the fronts and all the rears."
+      : S.mode !== "1" ? "" : S.lights === "full"
       ? "The light sweeps through each vehicle from one end to the other, then on to the next."
       : lined() ? "The lights run the same way as the line, so the light moves LED by LED from one vehicle to the next."
       : "The lights don't run along the line, so each whole vehicle lights up in turn, like one big pixel.";
@@ -221,7 +254,7 @@
     $("go").disabled = !!auto();
     $("go").style.opacity = auto() ? .4 : 1;
     $("pass").style.display = convoy ? "" : "none";
-    $("pass").disabled = !!asking || !!pass;
+    $("pass").disabled = !!asking || !!pass || cars.length < 2;
   }
 
   // ── Controls ──
@@ -233,6 +266,7 @@
       if (!v) return;
       S[key] = v; mark();
       if (key === "n") make(Number(v));
+      if (key === "mode" && v === "5" && $("scene").value === "Knight Rider") $("scene").value = "Pink Loop";
       if (key === "how" && asking) cancel();
       settle = performance.now() + 700;
       cars.forEach(function (o) { o.passing = false; });
@@ -259,6 +293,7 @@
     say();
   });
   $("shuffle").addEventListener("click", function () {
+    if (cars.length < 2) return;
     if (asking) cancel();
     var order = cars.map(function (v) { return v.slot; }), same = order.join();
     do { order.sort(function () { return Math.random() - .5; }); } while (order.join() === same);

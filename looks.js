@@ -166,7 +166,7 @@ var LOOKS = (function () {
       ["Carbon Pulse", 3, "ffffff 0a0a0c", 50, 2400, BG], ["Stacker", 24, "ff0020 0060ff ffffff", 40, 4000], ["Nitro Purge", 16, "80e0ff ffffff c0f0ff", 45, 800],
       ["Midnight Purple", 14, "10002a 6000ff c040ff", 35, 5000], ["Gold Rush", 5, "ffb000 201000", 45, 1500, BG], ["Track Lights", 9, "ffffff", 12, 500],
       ["Tail Glow", 3, "ff0000 280000", 50, 2200, BG], ["Launch Control", 24, "ff0000 ffc000 00ff00", 28, 2600], ["Halo Spin", 4, "ffffff 0030ff", 45, 1200, BG],
-      ["Ghost Rider", 13, "001020 0060ff 40e0ff ffffff", 60, 700], ["Demon Eyes", 27, "ff0000", 50, 4000], ["Neon Green Eyes", 27, "39ff14", 50, 3500], ["Ice Blue Eyes", 27, "40c0ff", 50, 4500]
+      ["Ghost Rider", 13, "001020 0060ff 40e0ff ffffff", 60, 700], ["Demon Eyes", 27, "ff0000", 50, 4000], ["Pink Loop", 4, "ff2d95 ffffff", 18, 2400, BG], ["Neon Green Eyes", 27, "39ff14", 50, 3500], ["Ice Blue Eyes", 27, "40c0ff", 50, 4500]
     ],
     "Nature": [
       ["Lightning Storm", 21, "ffffff c0d0ff 000618", 55, 900, BG], ["Rain", 16, "2060ff 60a0ff 4080ff", 12, 900, REV], ["Snowfall", 16, "ffffff c0e0ff ffffff", 10, 2600, REV],

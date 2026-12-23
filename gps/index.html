@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Phone GPS check</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 16px/1.5 system-ui, -apple-system, Roboto, sans-serif; background: #0d0d14; color: #e8e8f0; padding: 20px 18px 40px; max-width: 520px; margin: 0 auto; }
+  h1 { font-size: 1.35rem; }
+  p { color: #9090a8; margin: 4px 0 16px; }
+  button { font: inherit; font-weight: 700; width: 100%; padding: 14px; color: #001018; background: #00d4ff; border: 0; border-radius: 12px; }
+  dl { margin: 18px 0; background: #1a1a2e; border-radius: 12px; padding: 4px 16px; }
+  dl div { display: flex; justify-content: space-between; gap: 12px; padding: 11px 0; }
+  dl div + div { border-top: 1px solid #2a2a40; }
+  dt { color: #9090a8; } dd { font-weight: 700; text-align: right; }
+  #verdict { color: #e8e8f0; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Phone GPS check</h1>
+<p>Shows whether this browser can use the phone's GPS, and how good it is. Your location stays on this page; nothing is sent anywhere.</p>
+<button id="go">Start</button>
+<dl>
+  <div><dt>Bluetooth in this browser</dt><dd id="ble"></dd></div>
+  <div><dt>Accuracy</dt><dd id="acc">not started</dd></div>
+  <div><dt>Best so far</dt><dd id="best">-</dd></div>
+  <div><dt>Updates</dt><dd id="rate">-</dd></div>
+  <div><dt>Speed</dt><dd id="speed">-</dd></div>
+  <div><dt>Direction of travel</dt><dd id="head">-</dd></div>
+</dl>
+<p id="verdict" role="status">Best tried outside, while someone else drives or while walking.</p>
+<script>
+(function () {
+  function $(id) { return document.getElementById(id); }
+  var times = [], best = Infinity, moving = false;
+  $("ble").textContent = navigator.bluetooth ? "Yes" : "No";
+  function ft(m) { return Math.round(m * 3.281) + " ft"; }
+  $("go").addEventListener("click", function () {
+    if (!navigator.geolocation) { $("verdict").textContent = "This browser doesn't offer GPS to web pages."; return; }
+    this.disabled = true; this.textContent = "Listening...";
+    $("acc").textContent = "waiting for GPS";
+    navigator.geolocation.watchPosition(function (p) {
+      var c = p.coords, now = performance.now();
+      times.push(now); times = times.filter(function (t) { return now - t < 10000; });
+      best = Math.min(best, c.accuracy);
+      $("acc").textContent = "within " + ft(c.accuracy);
+      $("best").textContent = "within " + ft(best);
+      $("rate").textContent = times.length > 1 ? ((times.length - 1) / ((now - times[0]) / 1000)).toFixed(1) + " per second" : "1 so far";
+      $("speed").textContent = c.speed == null ? "none yet" : Math.round(c.speed * 2.237) + " mph";
+      $("head").textContent = c.heading == null || isNaN(c.heading) ? "none yet" : ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(c.heading / 45) % 8] + " (" + Math.round(c.heading) + "\u00b0)";
+      moving = moving || c.heading > 0;
+      $("verdict").textContent = !moving ? "GPS works here. Now move, to see whether it gives a direction."
+        : best <= 7 ? "Good enough to tell who is ahead in a moving line." : "It works, but it is too rough right now. Try with a clear view of the sky.";
+    }, function (e) {
+      $("acc").textContent = "none";
+      $("verdict").textContent = e.code === 1 ? "GPS was refused. Allow location for this browser in the phone's Settings, then reload." : "No GPS signal yet. Try outside.";
+      $("go").disabled = false; $("go").textContent = "Try again";
+    }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+  });
+})();
+</script>
+</body>
+</html>
