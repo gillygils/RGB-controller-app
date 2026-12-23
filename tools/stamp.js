@@ -4,7 +4,7 @@
 const fs = require("fs"), path = require("path"), crypto = require("crypto");
 const root = path.join(__dirname, ".."), check = process.argv.includes("--check");
 let stale = 0;
-for (const page of ["index.html", "editor/index.html"]) {
+for (const page of ["index.html", "editor/index.html", "lineup/index.html"]) {
   const file = path.join(root, page), old = fs.readFileSync(file, "utf8"), all = crypto.createHash("sha1");
   let html = old.replace(/((?:src|href)=")([^"?]+\.(?:js|css))(?:\?v=\w+)?"/g, (_, a, f) => {
     const data = fs.readFileSync(path.join(path.dirname(file), f));

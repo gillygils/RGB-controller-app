@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Line-up simulator</title>
+<style>
+  :root { --bg: #0d0d14; --card: #1a1a2e; --line: #2a2a40; --text: #e8e8f0; --dim: #9090a8; --accent: #00d4ff; --good: #00e676; --warn: #ffb020; }
+  * { box-sizing: border-box; margin: 0; }
+  body { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); padding: 16px max(16px, env(safe-area-inset-left)) 40px; }
+  main { max-width: 1000px; margin: 0 auto; }
+  h1 { font-size: 1.35rem; }
+  .sub { color: var(--dim); margin: 2px 0 14px; }
+  #road { display: block; width: 100%; height: 300px; background: #12121c; border: 1px solid var(--line); border-radius: 14px; touch-action: none; cursor: grab; }
+  #say { min-height: 3em; padding: 10px 2px; font-weight: 600; }
+  #say.warn { color: var(--warn); }
+  #say.good { color: var(--good); }
+  .panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px 24px; padding: 16px; background: var(--card); border-radius: 14px; margin-top: 4px; }
+  .row { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .row > span { font-size: .8rem; font-weight: 700; color: var(--dim); }
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; }
+  button, select { font: inherit; font-weight: 600; font-size: .88rem; min-height: 40px; padding: 6px 13px; color: var(--text); background: var(--bg); border: 2px solid var(--line); border-radius: 10px; cursor: pointer; }
+  button.on { border-color: var(--accent); color: var(--accent); }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #go { background: var(--accent); border-color: var(--accent); color: #001018; padding: 6px 20px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  select, input[type=range] { width: 100%; }
+  input[type=range] { accent-color: var(--accent); height: 30px; }
+  .why { color: var(--dim); font-size: .85rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Line-up simulator</h1>
+  <p class="sub">Seen from above. Drag the vehicles to swap places. The number on each is the spot its controller believes it has.</p>
+  <canvas id="road" aria-label="Vehicles seen from above"></canvas>
+  <p id="say" role="status"></p>
+  <div class="actions">
+    <button id="go">Line up</button>
+    <button id="shuffle">Shuffle the vehicles</button>
+  </div>
+  <div class="panel">
+    <div class="row"><span>Formation</span><div class="seg" data-key="form"><button data-v="side">Side by side</button><button data-v="convoy">Front to back</button></div></div>
+    <div class="row"><span>Where the lights are</span><div class="seg" data-key="lights"><button data-v="across">Front and rear</button><button data-v="along">Down the sides</button></div></div>
+    <div class="row"><span>Behavior</span><div class="seg" data-key="mode"><button data-v="1">Travel</button><button data-v="0">Together</button><button data-v="2">Mirror</button><button data-v="3">Take turns</button><button data-v="4">Follow</button></div><p class="why" id="why"></p></div>
+    <div class="row"><span>How they learn their spot</span><div class="seg" data-key="how"><button data-v="tap">People tap</button><button data-v="sensor">Sensors</button></div><p class="why" id="how-why"></p></div>
+    <label class="row"><span>Scene</span><select id="scene"></select></label>
+    <label class="row"><span>Speed</span><input type="range" id="speed" min="1" max="10" value="5"></label>
+    <div class="row"><span>Vehicles</span><div class="seg" data-key="n"><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button><button data-v="5">5</button><button data-v="6">6</button></div></div>
+    <div class="row"><span>Type</span><div class="seg" data-key="kind"><button data-v="car">Cars</button><button data-v="bike">Bikes</button></div></div>
+  </div>
+</main>
+<script src="../looks.js?v=2a496420"></script>
+<script src="lineup.js?v=42a110c3"></script>
+</body>
+</html>
