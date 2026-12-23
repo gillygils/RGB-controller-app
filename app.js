@@ -243,7 +243,7 @@
   var nowFor = null;
   function renderNow() {
     var s = LOOKS.find(state.scene), box = document.getElementById("now-colors");
-    document.getElementById("now-name").textContent = state.scene || playingAnim || "Nothing playing";
+    document.getElementById("now-name").textContent = conn && conn.state.live ? "Live preview from the Studio" : state.scene || playingAnim || "Nothing playing";
     document.getElementById("stop-btn").classList.toggle("hidden", !state.scene && !playingAnim);
     // An animation from the Studio has its own timing.
     document.getElementById("speed-row").classList.toggle("hidden", !state.scene);

@@ -1790,6 +1790,17 @@
       var c = await RGB["connect" + kind]();
       S.conn = c;
       c.on("state", updateConnUI);
+      // Live preview would paint over a scene picked on the phone, so give way.
+      var playing = JSON.stringify([c.state.look, c.state.anim]);
+      c.on("state", function (s) {
+        var now = JSON.stringify([s.look, s.anim]), other = now !== playing && !saving && (s.look || s.anim);
+        playing = now;
+        if (!other || !liveSent) return;
+        liveCheck.checked = S.livePreview = false;
+        S.probe = -1; S.scanning = false; updateScanUI(); render();
+        sendStatus.style.color = "";
+        sendStatus.textContent = "\u201c" + (s.anim || s.look.name) + "\u201d was started from the phone app, so live preview stepped aside. Tick it to take the lights back.";
+      });
       c.on("close", function () {
         if (S.conn !== c) return;
         S.conn = null; S.probe = -1; S.scanning = false; liveSent = null;
@@ -1826,7 +1837,7 @@
   });
 
   // ── Live preview: the real LEDs copy the canvas ──
-  var liveSent = null, liveAt = 0;
+  var liveSent = null, liveAt = 0, saving = false;
   liveCheck.addEventListener("change", function () { S.livePreview = liveCheck.checked; if (S.livePreview) wake(); });
 
   // Colors by LED address, or null when the canvas has nothing to show.
@@ -1861,7 +1872,7 @@
     var btn = this;
     function say(text, bad) { sendStatus.textContent = text; sendStatus.style.color = bad ? "#d4453a" : ""; }
     if (!S.conn) { say("Connect a controller first.", true); return; }
-    btn.disabled = true;
+    btn.disabled = saving = true;
     try {
       var blob = RGB.animToBlob(projectData());
       say("Sending...");
@@ -1874,6 +1885,7 @@
       say("Saved. The controller is playing \u201c" + blob.name + "\u201d. Tick live preview to go back to editing on the LEDs." + note);
     } catch (e) { say(e.message, true); }
     btn.disabled = false;
+    setTimeout(function () { saving = false; }, 500);     // our own change comes back as news
   });
 
   // Quick Number

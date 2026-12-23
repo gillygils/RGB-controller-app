@@ -145,6 +145,13 @@ function fakePorts(ids) {
       assert.strictEqual(await ph.locator(".scene-card:not(.hidden)").count(), 1);
       await ph.click("[data-cat='Car Show']"); await ph.click('[data-scene="Neon Green Eyes"]');
       if (shots) { await sleep(300); await ph.screenshot({ path: shots + "/phone-scenes.png" }); await ph.locator("#scene-grid").scrollIntoViewIfNeeded(); await ph.evaluate(() => document.getElementById("scene-search").scrollIntoView()); await sleep(200); await ph.screenshot({ path: shots + "/phone-scenes2.png" }); }
+      // The Studio's live preview gives way to a scene picked on the phone.
+      await st.check("#live-preview"); await until("studio took over", async () => h.last.live && (await seen(0)) === "00ff00");
+      await until("phone says so", async () => /Studio/.test(await ph.textContent("#now-name")));
+      await ph.click('[data-scene="Red Hunter"]'); await until("studio stepped aside", async () => !(await st.isChecked("#live-preview")));
+      assert(/Red Hunter/.test(await st.textContent("#send-status")));
+      await sleep(1200); assert(!h.last.live && h.last.look.name === "Red Hunter", "and stays aside");
+      await ph.click('[data-scene="Neon Green Eyes"]'); await until("eyes", async () => h.last.look.name === "Neon Green Eyes");
       // Speed belongs to the scene, brightness to the lights.
       const slide = (id, v) => ph.locator("#" + id).evaluate((el, v) => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); }, v);
       assert(await ph.locator("#speed").isVisible() && await ph.locator("#brightness").isVisible(), "sliders in reach while scrolled down");
