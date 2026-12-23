@@ -3,7 +3,6 @@
 (function () {
   "use strict";
   var LEDS = 26, RATE = [.25, .4, .6, .8, 1, 1.3, 1.7, 2.1, 2.5, 3];
-  var GOOD = ["Knight Rider", "Pink Loop", "Comet", "Rainbow Wave", "Red Hunter", "Drift King", "Ping Pong", "Stacker", "Color Wipe", "Police", "Heartbeat", "Ocean Wave", "Theater Chase"];
   var S = { form: "side", lights: "full", mode: "1", how: "tap", n: "3", kind: "car" };
   var cars = [], clock = 0, last = 0, asking = 0, drag = null, settle = 0;
   var cv = document.getElementById("road"), c = cv.getContext("2d"), W = 0, H = 0;
@@ -274,9 +273,10 @@
     });
     mark();
   });
-  GOOD.concat(LOOKS.SCENES.map(function (s) { return s.name; }).filter(function (n) { return GOOD.indexOf(n) < 0; })).forEach(function (n) {
-    var o = document.createElement("option"); o.textContent = n; $("scene").appendChild(o);
+  LOOKS.SCENES.forEach(function (l) {
+    var o = document.createElement("option"); o.textContent = l.name; $("scene").appendChild(o);
   });
+  $("scene").value = "Knight Rider";
   $("scene").addEventListener("change", function () { clock = 0; });
 
   var before = null;

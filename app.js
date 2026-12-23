@@ -629,7 +629,7 @@
     { name: "Follow", text: "The same, each a moment behind the last" }
   ];
   var GROUP_SCENES = ["Knight Rider", "Comet", "Rainbow Wave", "Cylon Blue", "Red Hunter", "Drift King", "Ping Pong", "Stacker",
-    "Rainbow Comet", "Curtain", "Color Wipe", "Meteor Shower", "Heartbeat", "Police", "Ocean Wave", "Theater Chase"];
+    "Rainbow Comet", "Curtain", "Color Wipe", "Meteor Shower", "Heartbeat", "Police", "Ocean Wave", "Theater Chase"].sort(LOOKS.byName);
   var CAR = 9;               // dots per vehicle in the previews
 
   // What dot i of vehicle v shows, the way the controllers work it out.

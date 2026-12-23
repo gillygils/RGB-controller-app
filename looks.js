@@ -221,8 +221,11 @@ var LOOKS = (function () {
     });
   });
 
+  function byName(a, b) { return a.localeCompare(b, "en", { sensitivity: "base" }); }
+  SCENES.sort(function (a, b) { return byName(a.name, b.name); });
+
   return {
-    SCENES: SCENES, CATS: Object.keys(CATS), COUNT: 27, MUSIC: 26, sampler: sampler,
+    SCENES: SCENES, byName: byName, CATS: Object.keys(CATS), COUNT: 27, MUSIC: 26, sampler: sampler,
     find: function (name) { return SCENES.find(function (s) { return s.name === name; }); },
     // What the controller needs, with other colors if given.
     pack: function (s, colors) {

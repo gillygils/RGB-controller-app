@@ -138,6 +138,12 @@ function fakePorts(ids) {
       await until("saved copy has the edit", async () => (await seen(0)) === "00ff00");      // after the startup sweep
       await ph.click("[data-scene=Strobe]");
       await until("strobe", async () => { const l = (await h.dump()).leds; return l.every(x => x === "ffffff"); });
+      // Every list of scenes is in alphabetical order.
+      for (const cat of ["All", "Popular", "Holidays"]) {
+        await ph.click(`[data-cat="${cat}"]`);
+        const names = await ph.locator("#scene-grid .scene-card:not(.hidden) .scene-name").allTextContents();
+        assert(names.length > 5); assert.deepStrictEqual(names, names.slice().sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" })), cat);
+      }
       // Find a scene, change its color, favorite it.
       await ph.fill("#scene-search", "solid col"); assert.strictEqual(await ph.locator("#scene-grid .scene-card:not(.hidden)").count(), 1);
       await ph.click('[data-scene="Solid Color"]'); await until("solid", async () => (await seen(3)) === "00d4ff");
