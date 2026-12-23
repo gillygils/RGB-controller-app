@@ -231,12 +231,15 @@ const tests = {
     const dir = tmp(), old = Buffer.alloc(68);
     old[0] = 66; old[1] = 7;                                  // brightness, speed
     old.writeUInt16LE(65, 40); old.writeUInt16LE(1600, 42);   // LEDs, power limit
-    old[52] = 1; old[53] = 2; old[57] = 0; old[58] = 1; old[59] = 3; old[63] = 1; old[67] = 1;   // startup, daytime lights off, ..., RGBW
+    old[52] = 1; old[53] = 0; old[57] = 0; old[58] = 1; old[59] = 3; old[63] = 1; old[67] = 1;   // startup, daytime lights still on, ..., RGBW
     fs.writeFileSync(path.join(dir, "settings"), old);
     const h = new Host(bin, dir), s = (await client(h)("hello")).state;
     assert.deepStrictEqual([s.brightness, s.speed, s.leds, s.maxMa, s.rgbw, s.driving.drl.style], [66, 7, 65, 1600, true, "off"]);
     assert.deepStrictEqual([s.power, s.volts, s.order, s.look], [true, 5, "GRB", null]);
-    await finish(h);
+    // Off after the update, but a later choice sticks.
+    const c = client(h); h.tick(2500); assert((await h.dump()).leds.every(x => x === OFF), "dark with nothing playing");
+    await c("driving", { drl: { style: "solid" } }); h.tick(2000); await finish(h);
+    const h2 = new Host(bin, dir); assert.strictEqual((await client(h2)("hello")).state.driving.drl.style, "solid"); await finish(h2);
   },
 
   async "video clips"() {

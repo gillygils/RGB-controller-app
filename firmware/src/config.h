@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <FastLED.h>
 
-#define FW_VERSION         "1.3.1"
+#define FW_VERSION         "1.4.0"
 #define PROTO_VERSION      2
 
 // ---------------------------------------------------------------- pins
@@ -75,7 +75,7 @@ enum BlinkerStyle : uint8_t { BLINKER_SEQUENTIAL, BLINKER_STANDARD, BLINKER_CHAS
 
 struct DrivingConfig {
     StartupAnim startupAnim = STARTUP_SEQUENTIAL;
-    DrlStyle drlStyle = DRL_SOLID;
+    DrlStyle drlStyle = DRL_OFF;       // what shows when nothing is playing
     CRGB drlColor = CRGB(255, 255, 255);
     BlinkerStyle blinkerStyle = BLINKER_SEQUENTIAL;
     bool oneTouchBlinker = true;
@@ -104,5 +104,6 @@ struct Settings {
     uint8_t volts = 5;             // 5 or 12
     char order[4] = "GRB";         // color order on the wire
     Look look;
+    uint32_t rev = 0;              // see controllerBegin()
 };
 #define SETTINGS_1_1_SIZE 68       // what firmware 1.1 and 1.2 saved

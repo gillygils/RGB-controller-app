@@ -171,17 +171,23 @@ function fakePorts(ids) {
       await ph.click(".anim-main"); await until("back to custom", async () => (await seen(0)) === "00ff00");
       await ph.evaluate(() => { const b = document.getElementById("brightness"); for (let v = 80; v >= 17; v--) { b.value = v; b.dispatchEvent(new Event("input", { bubbles: true })); } });
       await until("brightness follows the slider", async () => (await h.dump()).brightness === 17);
-      await ph.click(".anim-main"); await until("stopped, daytime lights back", async () => (await h.dump()).leds.every(x => x === "ffffff"));
-      await ph.click("[data-tab=driving]"); await ph.selectOption("#drl-style", "off");
-      await until("driving setting applied", async () => (await seen(50)) === "000000");
+      await ph.click(".anim-main"); await until("stopped means dark", async () => (await h.dump()).leds.every(x => x === "000000"));
+      await ph.click("[data-tab=driving]"); await ph.selectOption("#drl-style", "solid");
+      await until("daytime lights on", async () => (await seen(50)) === "ffffff");
+      await ph.selectOption("#drl-style", "off"); await until("and off", async () => (await seen(50)) === "000000");
+      await ph.click("[data-tab=scenes]"); await ph.click('[data-scene="Neon Green Eyes"]'); await until("a scene is on while mapping starts", async () => (await seen(3)) === "39ff14");
 
       // Map mode: lights one LED at a time and moves on when a node is clicked.
-      await st.click("[data-mode=map]"); await st.click("#btn-start-scan");
+      const dark = async () => (await h.dump()).leds.every(x => x === "000000");
+      await st.click("[data-mode=map]"); await until("map mode clears the LEDs", dark);
+      for (let i = 0; i < 20; i++) { await sleep(60); assert(await dark(), "the scene stays away while mapping"); }
+      await st.click("#btn-start-scan");
       const only = async a => { const l = (await h.dump()).leds; return l.every((x, i) => x === (i === a ? "ffffff" : "000000")); };
       await until("LED 0 lit", () => only(0));
       await click(0); await until("LED 1 lit", () => only(1));
       await st.click("#btn-scan-skip"); await until("LED 2 lit", () => only(2));
-      await st.click("#btn-scan-stop"); await until("scan ends", async () => (await h.dump()).leds.every(x => x === "000000"));
+      await st.click("#btn-scan-stop"); await until("scan ends", dark);
+      for (let i = 0; i < 15; i++) { await sleep(60); assert(await dark(), "still dark after the scan"); }
       await st.fill("#ctl-leds", "60"); await st.press("#ctl-leds", "Enter");
       await until("strip length", async () => (await h.dump()).leds.length === 60);
 

@@ -316,7 +316,7 @@ var RGB = (function () {
       return { anims: {}, state: {
         power: true, brightness: 80, speed: 5, look: null, anim: "", live: false, leds: 120, maxMa: 500, rgbw: false, volts: 5, order: "GRB",
         sync: { on: false, code: 0 },
-        driving: { startup: "sequential", drl: { style: "solid", color: "#ffffff" },
+        driving: { startup: "sequential", drl: { style: "off", color: "#ffffff" },
           blinker: { style: "sequential", oneTouch: true, cycles: 3, color: "#ff8800" },
           brake: { flash: true, color: "#ff0000" } } } };
     }

@@ -411,6 +411,13 @@ void controllerBegin(uint32_t now, const char* deviceName) {
     devName = deviceName;
     Settings loaded;
     if (storeSettingsLoad(loaded)) S = loaded;
+    if (S.rev < 1) {
+        // Until 1.4 the daytime lights were on unless switched off, so the LEDs
+        // stayed white after stopping a scene. Now they are off unless chosen.
+        S.driving.drlStyle = DRL_OFF;
+        S.rev = 1;
+        saveDue = true; changedAt = now;
+    }
     sanitize();
     if (S.anim[0]) {
         size_t len = 0;

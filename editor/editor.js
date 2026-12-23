@@ -31,6 +31,7 @@
     conn: null,        // RGB connection (see ../controller.js), null = not connected
     probe: -1,         // address lit by Identify / Scan, -1 = none
     livePreview: true,
+    mapHold: true,     // Map mode keeps the LEDs dark between steps
     // animation
     // blocks: {name, start, length, inType, inDur, outType, outDur, colors: {ledId: "#rrggbb"}}
     // index 0 is the top layer; LEDs a block doesn't set show through to lower blocks.
@@ -493,7 +494,7 @@
           S.selected[hit.id] = true;
         }
         // Light the real LED, so the mapping can be checked by clicking around.
-        S.probe = hit.address;
+        S.probe = hit.address; S.mapHold = true;
         updateSelCount();
         render();
         return;
@@ -660,6 +661,7 @@
   function setMode(mode) {
     S.mode = mode;
     if (mode !== "animate" && Video.active()) Video.close();
+    if (mode === "map") S.mapHold = true;
     if (mode !== "map") { S.probe = -1; S.scanning = false; updateScanUI(); }
     modeBtns.forEach(function (b) { b.classList.toggle("active", b.dataset.mode === mode); });
     document.getElementById("layout-tools").classList.toggle("hidden", mode !== "layout");
@@ -1806,7 +1808,7 @@
         playing = now;
         if (!other || !liveSent) return;
         liveCheck.checked = S.livePreview = false;
-        S.probe = -1; S.scanning = false; updateScanUI(); render();
+        S.probe = -1; S.scanning = S.mapHold = false; updateScanUI(); render();
         sendStatus.style.color = "";
         sendStatus.textContent = "\u201c" + (s.anim || s.look.name) + "\u201d was started from the phone app, so live preview stepped aside. Tick it to take the lights back.";
       });
@@ -1849,21 +1851,23 @@
   var liveSent = null, liveAt = 0, saving = false;
   liveCheck.addEventListener("change", function () { S.livePreview = liveCheck.checked; if (S.livePreview) wake(); });
 
-  // Colors by LED address, or null when the canvas has nothing to show.
+  // Colors by LED address, or null to leave the LEDs to the controller.
   function liveFrame() {
     var rgb = new Uint8Array(S.conn.state.leds * 3);
     if (S.probe >= 0) {
       rgb.fill(255, S.probe * 3, S.probe * 3 + 3);
       return rgb;
     }
-    if (S.mode !== "animate" || !S.livePreview || !(S.blocks.length || Video.active())) return null;
+    if (S.mode === "map" && S.mapHold) return rgb;
+    if (S.mode !== "animate" || !S.livePreview) return null;
+    if (!S.blocks.length && !Video.active()) return rgb;       // empty canvas, dark LEDs
     Object.keys(S.leds).forEach(function (id) {
       var a = S.leds[id].address;
       if (a >= 0 && a < S.conn.state.leds) rgb.set(hexToRgb(getLedColor(id)), a * 3);
     });
     return rgb;
   }
-  setInterval(function () {
+  function pump() {
     if (!S.conn) return;
     var f = liveFrame(), now = performance.now();
     if (!f) {
@@ -1874,7 +1878,14 @@
     // decide the Studio is gone and go back to its own scene.
     var same = liveSent && liveSent.length === f.length && f.every(function (v, i) { return v === liveSent[i]; });
     if ((!same || now - liveAt > 700) && S.conn.frame(f)) { liveSent = f; liveAt = now; }
-  }, 20);
+  }
+  setInterval(pump, 20);
+  // Browsers slow the timer above right down when this window is covered or in
+  // the background, and the controller would go back to its scene. A worker's isn't.
+  try {
+    var ticker = new Worker(URL.createObjectURL(new Blob(["setInterval(function () { postMessage(0); }, 500)"], { type: "text/javascript" })));
+    ticker.onmessage = pump;
+  } catch (e) {}
 
   // ── Save to controller ──
   document.getElementById("btn-send").addEventListener("click", async function () {
@@ -1956,9 +1967,10 @@
   document.getElementById("btn-identify").addEventListener("click", function () {
     if (needController()) return;
     wake();
+    S.mapHold = true;
     S.probe = Math.max(0, parseInt(document.getElementById("identify-addr").value) || 0);
   });
-  document.getElementById("btn-all-off").addEventListener("click", function () { if (!S.scanning) S.probe = -1; });
+  document.getElementById("btn-all-off").addEventListener("click", function () { if (!S.scanning) { S.probe = -1; S.mapHold = true; } });
 
   // Scan & Place
   var scanBtn = document.getElementById("btn-start-scan");
@@ -1967,6 +1979,7 @@
 
   function scanTo(addr) {
     scanResult.classList.add("hidden");
+    S.mapHold = true;
     S.scanning = !!S.conn && addr >= 0 && addr < S.conn.state.leds;
     S.scanAddr = S.scanning ? addr : 0;
     S.probe = S.scanning ? addr : -1;

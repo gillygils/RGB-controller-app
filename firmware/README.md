@@ -85,7 +85,7 @@ write to one, get notifications from the other. There is no pairing PIN yet, so
 anyone in range with the app can connect.
 
 What shows on the strip, highest first: turn signals, brake, live preview,
-startup animation, custom animation or scene, daytime lights. Switched off in the
+startup animation, custom animation or scene, daytime lights (off unless chosen). Switched off in the
 app, only the turn signals and brake show. The left blinker
 is the first half of the strip, the right blinker the second half.
 

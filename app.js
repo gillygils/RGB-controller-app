@@ -14,7 +14,7 @@
       brightness: 80,
       speed: 5,
       startupAnim: "sequential",
-      drlStyle: "solid",
+      drlStyle: "off",
       drlColor: "#ffffff",
       blinkerStyle: "sequential",
       oneTouchBlinker: true,
