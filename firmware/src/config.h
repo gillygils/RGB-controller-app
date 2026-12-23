@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <FastLED.h>
 
-#define FW_VERSION         "1.4.0"
+#define FW_VERSION         "1.5.0"
 #define PROTO_VERSION      2
 
 // ---------------------------------------------------------------- pins
@@ -85,6 +85,17 @@ struct DrivingConfig {
     CRGB brakeColor = CRGB(255, 0, 0);
 };
 
+// How a scene is shared between vehicles in Friend Sync.
+enum GroupMode : uint8_t {
+    GROUP_SAME,      // everyone shows the same, in step
+    GROUP_TRAVEL,    // the vehicles are one long strip
+    GROUP_MIRROR,    // the right half of the line-up runs the other way
+    GROUP_TURNS,     // one vehicle at a time
+    GROUP_FOLLOW,    // the same, each a little behind the last
+    GROUP_COUNT
+};
+#define GROUP_MAX 8
+
 // Everything that survives a power cycle, apart from the animations themselves.
 struct Settings {
     uint8_t brightness = 80;       // 0-100
@@ -105,5 +116,9 @@ struct Settings {
     char order[4] = "GRB";         // color order on the wire
     Look look;
     uint32_t rev = 0;              // see controllerBegin()
+    uint8_t groupPos = 1;          // place in the line-up with friends, 1 = far left
+    uint8_t groupMode = GROUP_SAME;
+    bool groupFlip = false;        // our strip starts on the right
+    uint8_t pad = 0;
 };
 #define SETTINGS_1_1_SIZE 68       // what firmware 1.1 and 1.2 saved

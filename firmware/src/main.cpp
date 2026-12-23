@@ -90,6 +90,13 @@ uint16_t halLoudness() {
     return smooth;
 }
 
+// The last four bytes of the address; the device name shows two of them.
+uint32_t halId() {
+    uint8_t mac[6];
+    esp_read_mac(mac, ESP_MAC_BT);
+    return ((uint32_t)mac[2] << 24) | (mac[3] << 16) | (mac[4] << 8) | mac[5];
+}
+
 uint16_t halPacketSize(int link) { return link >= BLE_LINK_FIRST ? blePacketSize(link) : 512; }
 
 void setup() {

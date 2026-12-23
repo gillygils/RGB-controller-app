@@ -129,8 +129,8 @@ static CRGB pixel(const Look& l, const Palette& P, uint32_t i, uint32_t n, uint3
     return CRGB(0, 0, 0);
 }
 
-void lookDraw(const Look& l, CRGB* leds, uint16_t n, uint32_t c, uint16_t level) {
+void lookDraw(const Look& l, CRGB* leds, uint16_t n, uint32_t c, uint16_t level, uint16_t first, uint16_t total, bool flip) {
     bool hasBg = (l.flags & LOOK_BG) && l.count > 1;
     Palette P = { l.colors, (uint8_t)(hasBg ? l.count - 1 : l.count), hasBg ? l.colors[l.count - 1] : CRGB(0, 0, 0), (l.flags & LOOK_HARD) != 0 };
-    for (uint16_t i = 0; i < n; i++) leds[i] = pixel(l, P, i, n, c, level);
+    for (uint16_t i = 0; i < n; i++) leds[flip ? n - 1 - i : i] = pixel(l, P, first + i, total, c, level);
 }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>RGB Controller</title>
-<link rel="stylesheet" href="style.css?v=9f71335b">
+<link rel="stylesheet" href="style.css?v=52899c5c">
 <meta name="theme-color" content="#0d0d14">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -156,6 +156,84 @@
       </div>
     </section>
 
+    <!-- ===== FRIENDS TAB ===== -->
+    <section class="tab-content" id="tab-friends">
+      <div class="tab-scroll">
+        <div class="section-head">
+          <h2>Friends</h2>
+          <p class="hint">Line up next to each other and share one light show</p>
+        </div>
+
+        <div class="card">
+          <div class="toggle-row">
+            <div>
+              <span class="toggle-label">Sync with friends</span>
+              <span class="toggle-desc">Everyone needs the same code</span>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="friend-sync" aria-label="Sync with friends">
+              <span class="toggle-track"></span>
+            </label>
+          </div>
+          <div id="friend-panel" class="friend-panel hidden">
+            <div id="share-code-display" class="code-display hidden">
+              <p class="code-label">Your sync code</p>
+              <div class="code-value" id="my-code"></div>
+            </div>
+            <div class="friend-actions">
+              <button class="btn btn-outline" id="share-code-btn">New Code</button>
+              <button class="btn btn-outline" id="enter-code-btn">Enter Friend Code</button>
+            </div>
+            <div id="enter-code-form" class="hidden">
+              <div class="code-input-row">
+                <input type="text" id="friend-code-input" maxlength="6" placeholder="000000" inputmode="numeric" pattern="[0-9]*">
+                <button class="btn btn-accent" id="pair-btn">Pair</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <p class="hint hidden" id="group-old">Update the controller's firmware to line up with friends.</p>
+        <div id="group-panel" class="hidden">
+          <div class="card">
+            <h3>Line-up</h3>
+            <div id="lineup" class="lineup"></div>
+            <p class="hint" id="lineup-note"></p>
+            <div class="spot-row">
+              <span class="toggle-label">My spot from the left</span>
+              <div class="stepper">
+                <button class="btn btn-outline btn-sm" id="spot-less" aria-label="Move left">&minus;</button>
+                <span id="spot">1</span>
+                <button class="btn btn-outline btn-sm" id="spot-more" aria-label="Move right">+</button>
+              </div>
+            </div>
+            <div class="toggle-row">
+              <div>
+                <span class="toggle-label">Flip my direction</span>
+                <span class="toggle-desc">Turn on if the light runs the wrong way on yours</span>
+              </div>
+              <label class="toggle">
+                <input type="checkbox" id="group-flip" aria-label="Flip my direction">
+                <span class="toggle-track"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="section-head">
+            <h2>Behavior</h2>
+            <p class="hint">How a scene is shared. Works with every scene.</p>
+          </div>
+          <div class="mode-list" id="mode-list"></div>
+
+          <div class="section-head">
+            <h2>Good together</h2>
+            <p class="hint">Tap one to play it with the behavior above</p>
+          </div>
+          <div class="group-grid" id="group-grid"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- ===== SETTINGS TAB ===== -->
     <section class="tab-content" id="tab-settings">
       <div class="tab-scroll">
@@ -217,39 +295,8 @@
         </div>
 
         <div class="card">
-          <h3>Friend Sync</h3>
-          <div class="toggle-row">
-            <div>
-              <span class="toggle-label">Sync with Friends</span>
-              <span class="toggle-desc">Play the same scene on every car that uses your code</span>
-            </div>
-            <label class="toggle">
-              <input type="checkbox" id="friend-sync">
-              <span class="toggle-track"></span>
-            </label>
-          </div>
-          <div id="friend-panel" class="friend-panel hidden">
-            <div class="friend-actions">
-              <button class="btn btn-outline" id="share-code-btn">New Code</button>
-              <button class="btn btn-outline" id="enter-code-btn">Enter Friend Code</button>
-            </div>
-            <div id="share-code-display" class="code-display hidden">
-              <p class="code-label">Your sync code</p>
-              <div class="code-value" id="my-code"></div>
-              <p class="code-hint">Everyone who enters this code syncs together</p>
-            </div>
-            <div id="enter-code-form" class="hidden">
-              <div class="code-input-row">
-                <input type="text" id="friend-code-input" maxlength="6" placeholder="000000" inputmode="numeric" pattern="[0-9]*">
-                <button class="btn btn-accent" id="pair-btn">Pair</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="card">
           <h3>About</h3>
-          <div class="about-row"><span>App Version</span><span id="app-build">e1062f</span></div>
+          <div class="about-row"><span>App Version</span><span id="app-build">eed583</span></div>
           <div class="about-row"><span>Firmware</span><span id="firmware-ver">--</span></div>
           <div class="about-row"><span>Controller</span><span id="hw-name">--</span></div>
         </div>
@@ -270,6 +317,12 @@
         </svg>
         <span>Driving</span>
       </button>
+      <button class="nav-btn" data-tab="friends" aria-label="Friends">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="8" cy="8" r="3.2"/><circle cx="16.5" cy="9" r="2.6"/><path d="M2 20c0-3.6 2.6-6 6-6s6 2.4 6 6M15 14.6c3.6-.6 7 1.5 7 5.4"/>
+        </svg>
+        <span>Friends</span>
+      </button>
       <button class="nav-btn" data-tab="settings" aria-label="Settings">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
@@ -285,7 +338,7 @@
 
 <script src="effects.js?v=5d7e1040"></script>
 <script src="looks.js?v=2a496420"></script>
-<script src="controller.js?v=f114484c"></script>
-<script src="app.js?v=d0f6e190"></script>
+<script src="controller.js?v=1a3c0eef"></script>
+<script src="app.js?v=c5f2f1b7"></script>
 </body>
 </html>

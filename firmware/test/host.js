@@ -15,8 +15,8 @@ exports.build = function () {
 exports.tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "rgb-"));
 
 exports.Host = class {
-  constructor(bin, dir) {
-    this.p = spawn(bin, [dir]);
+  constructor(bin, dir, id) {
+    this.p = spawn(bin, id ? [dir, String(id)] : [dir]);
     this.onSend = () => {}; this.onSync = () => {}; this.dumps = []; this.err = "";
     let buf = "";
     this.p.stdout.on("data", d => {

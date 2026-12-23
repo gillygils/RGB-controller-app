@@ -311,11 +311,11 @@ var RGB = (function () {
   // ── Demo: a pretend controller kept in this browser ──
   // Shared by the Studio and the phone app when both are opened in one browser.
   function connectDemo() {
-    var KEY = "rgb-demo-2";
+    var KEY = "rgb-demo-3";
     function fresh() {
       return { anims: {}, state: {
         power: true, brightness: 80, speed: 5, look: null, anim: "", live: false, leds: 120, maxMa: 500, rgbw: false, volts: 5, order: "GRB",
-        sync: { on: false, code: 0 },
+        sync: { on: false, code: 0, pos: 1, mode: 0, flip: false, mates: [] },
         driving: { startup: "sequential", drl: { style: "off", color: "#ffffff" },
           blinker: { style: "sequential", oneTouch: true, cycles: 3, color: "#ff8800" },
           brake: { flash: true, color: "#ff0000" } } } };
@@ -351,7 +351,10 @@ var RGB = (function () {
         case "driving":
           ["startup", "drl", "blinker", "brake"].forEach(function (k) { if (k in m) s.driving[k] = m[k]; }); break;
         case "config": ["leds", "maxMa", "rgbw", "volts", "order"].forEach(function (k) { if (k in m) s[k] = m[k]; }); break;
-        case "sync": if ("on" in m) s.sync.on = m.on; if ("code" in m) s.sync.code = m.code; break;
+        case "sync":
+          ["on", "code", "pos", "mode", "flip"].forEach(function (k) { if (k in m) s.sync[k] = m[k]; });
+          s.sync.mates = s.sync.on && s.sync.code ? [{ name: "Demo friend", pos: 2, leds: 120 }] : [];
+          break;
         case "up.begin": up = []; dirty = false; break;
         case "up.data": fromB64(m.d).forEach(function (b) { up.push(b); }); dirty = false; break;
         case "up.end":

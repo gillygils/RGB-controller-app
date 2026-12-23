@@ -78,7 +78,7 @@ controller {"f":1}
 | `up.begin` / `up.data` / `up.end` | `size`, `crc` / `off`, `d` (base64) / `play` |
 | `anim.list`, `anim.play`, `anim.delete` | `name` |
 | `live.stop` | |
-| `sync` | `on`, `code` |
+| `sync` | `on`, `code`, `pos` 1-8 from the left, `flip`, `mode` 0-4 (`GroupMode` in `src/config.h`) |
 
 Bluetooth uses one service with two characteristics (ids in `src/config.h`):
 write to one, get notifications from the other. There is no pairing PIN yet, so

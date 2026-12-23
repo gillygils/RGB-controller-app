@@ -40,6 +40,7 @@
 
   // ── Controller connection (see controller.js) ──
   var conn = null;
+  var group = null;          // the controller's sync settings and the friends it hears
 
   function toast(text) {
     var el = document.getElementById("toast");
@@ -59,7 +60,7 @@
       c.on("problem", function (e) { toast(e.message); });
       c.on("close", function () {
         if (conn !== c) return;
-        conn = null; onController = [];
+        conn = null; group = null; onController = [];
         updateConnectionUI(); renderAnims();
       });
       applyState(c.state);
@@ -99,6 +100,7 @@
     state.blinkerCycles = d.blinker.cycles; state.blinkerColor = d.blinker.color;
     state.brakeFlash = d.brake.flash; state.brakeColor = d.brake.color;
     state.friendSync = s.sync.on; state.syncCode = s.sync.code;
+    group = s.sync;
     save();
     renderControls();
     if (playing !== playingAnim) {
@@ -351,6 +353,7 @@
       document.getElementById("led-order-row").classList.toggle("hidden", old);
     }
     renderCode();
+    renderGroup();
     cards.forEach(resample);
     renderScenes();
     renderPower();
@@ -560,6 +563,7 @@
   function updateConnectionUI() {
     renderPower();
     renderNow();
+    renderGroup();
     document.getElementById("power-card").classList.toggle("hidden", !conn);
     document.getElementById("conn-dot").classList.toggle("connected", !!conn);
     document.getElementById("conn-dot-lg").classList.toggle("connected", !!conn);
@@ -573,7 +577,7 @@
     document.getElementById("hw-name").textContent = conn ? conn.info.name : "--";
   }
 
-  // ── Settings: Friend Sync ──
+  // ── Friends ──
   // Everyone who enters the same code plays the same scenes.
   var friendSyncEl = document.getElementById("friend-sync");
   var friendPanel = document.getElementById("friend-panel");
@@ -590,6 +594,7 @@
   function setCode(code) {
     state.syncCode = code; save(); renderCode();
     enterCodeForm.classList.add("hidden");
+    renderGroup();
     if (conn) send("sync", { on: true, code: code });
     else toast("Connect to a controller first (Settings).");
   }
@@ -598,6 +603,7 @@
     state.friendSync = friendSyncEl.checked;
     friendPanel.classList.toggle("hidden", !state.friendSync);
     save();
+    renderGroup();
     send("sync", { on: state.friendSync });
   });
   document.getElementById("share-code-btn").addEventListener("click", function () {
@@ -613,6 +619,107 @@
     if (!/^[1-9]\d{5}$/.test(code)) { toast("Enter the 6-digit code from your friend's app."); return; }
     setCode(parseInt(code, 10));
   });
+
+  // Same numbers as GroupMode in firmware/src/config.h.
+  var MODES = [
+    { name: "Together", text: "Everyone shows the same, in step" },
+    { name: "Travel across", text: "One long strip: the light passes from one to the next and back" },
+    { name: "Mirror", text: "The right half runs the opposite way" },
+    { name: "Take turns", text: "One at a time, handing over each round" },
+    { name: "Follow", text: "The same, each a moment behind the last" }
+  ];
+  var GROUP_SCENES = ["Knight Rider", "Comet", "Rainbow Wave", "Cylon Blue", "Red Hunter", "Drift King", "Ping Pong", "Stacker",
+    "Rainbow Comet", "Curtain", "Color Wipe", "Meteor Shower", "Heartbeat", "Police", "Ocean Wave", "Theater Chase"];
+  var CAR = 9;               // dots per vehicle in the previews
+
+  // What dot i of vehicle v shows, the way the controllers work it out.
+  function groupDot(draw, look, mode, v, count, i, c) {
+    if (mode === 1) return draw(v * CAR + i, count * CAR, c, 30000);
+    if (mode === 2 && v * 2 >= count) i = CAR - 1 - i;
+    if (mode === 3 && Math.floor(c / look.cycle) % count !== v) return [0, 0, 0];
+    if (mode === 4) c += Math.floor(look.cycle * (count - v) / count);
+    return draw(i, CAR, c, 30000);
+  }
+  var groupViews = [];       // {ctx, el, mode or null for the chosen one, look()}
+  function groupCanvas(mode, look) {
+    var cv = document.createElement("canvas");
+    groupViews.push({ cv: cv, ctx: cv.getContext("2d"), mode: mode, look: look });
+    return cv;
+  }
+  function groupCount() { return Math.max(2, Math.min(4, 1 + (group && group.mates ? group.mates.length : 0))); }
+  setInterval(function () {
+    if (document.hidden || !document.getElementById("tab-friends").classList.contains("active")) return;
+    var now = Math.floor(performance.now()), n = groupCount(), w = n * CAR * 8 + (n - 1) * 10;
+    groupViews.forEach(function (g) {
+      var box = g.cv.getBoundingClientRect();
+      if (!box.width || box.bottom < 0 || box.top > window.innerHeight) return;
+      if (g.cv.width !== w) { g.cv.width = w; g.cv.height = 8; }
+      g.ctx.clearRect(0, 0, w, 8);
+      var look = g.look(), mode = g.mode == null ? group ? group.mode : 0 : g.mode, draw = LOOKS.sampler(look);
+      for (var v = 0; v < n; v++) for (var i = 0; i < CAR; i++) {
+        var p = groupDot(draw, look, mode, v, n, i, now);
+        g.ctx.fillStyle = "rgb(" + Math.max(26, p[0]) + "," + Math.max(26, p[1]) + "," + Math.max(38, p[2]) + ")";
+        g.ctx.beginPath(); g.ctx.arc(v * (CAR * 8 + 10) + i * 8 + 4, 4, 3.4, 0, 7); g.ctx.fill();
+      }
+    });
+  }, 50);
+  function lookOf(s) { return LOOKS.pack(s, colorsOf(s)); }
+
+  var modeEls = MODES.map(function (m, i) {
+    var el = document.createElement("button"), t = document.createElement("span"), d = document.createElement("span");
+    el.className = "mode-item"; el.dataset.mode = i;
+    t.className = "mode-name"; t.textContent = m.name;
+    d.className = "mode-text"; d.textContent = m.text;
+    el.appendChild(t); el.appendChild(groupCanvas(i, function () { return lookOf(LOOKS.find(state.scene) || LOOKS.find("Knight Rider")); })); el.appendChild(d);
+    el.addEventListener("click", function () { group.mode = i; renderGroup(); send("sync", { mode: i }); });
+    document.getElementById("mode-list").appendChild(el);
+    return el;
+  });
+  var groupEls = GROUP_SCENES.map(function (name) {
+    var s = LOOKS.find(name), el = document.createElement("button"), t = document.createElement("span");
+    el.className = "scene-card"; el.dataset.group = name;
+    t.className = "scene-name"; t.textContent = name;
+    el.appendChild(groupCanvas(null, function () { return lookOf(s); })); el.appendChild(t);
+    el.addEventListener("click", function () { if (state.scene === name) stopAll(); else playScene(s); renderGroup(); });
+    document.getElementById("group-grid").appendChild(el);
+    return el;
+  });
+
+  function setSpot(by) {
+    if (!group) return;
+    group.pos = Math.max(1, Math.min(8, group.pos + by));
+    renderGroup();
+    send("sync", { pos: group.pos });
+  }
+  document.getElementById("spot-less").addEventListener("click", function () { setSpot(-1); });
+  document.getElementById("spot-more").addEventListener("click", function () { setSpot(1); });
+  document.getElementById("group-flip").addEventListener("change", function () { group.flip = this.checked; send("sync", { flip: this.checked }); });
+
+  function renderGroup() {
+    var on = !!conn && state.friendSync && state.syncCode > 0, able = !!group && group.pos !== undefined;
+    document.getElementById("group-old").classList.toggle("hidden", !conn || able);
+    document.getElementById("group-panel").classList.toggle("hidden", !on || !able);
+    groupEls.forEach(function (el) { el.classList.toggle("active", state.scene === el.dataset.group); });
+    if (!on || !able) return;
+    var all = [{ name: "You", pos: group.pos, me: true }].concat(group.mates), box = document.getElementById("lineup");
+    all.sort(function (a, b) { return a.pos - b.pos; });
+    box.innerHTML = "";
+    all.forEach(function (m) {
+      var el = document.createElement("div"), n = document.createElement("span"), t = document.createElement("span");
+      el.className = "lineup-item" + (m.me ? " me" : "");
+      n.className = "lineup-spot"; n.textContent = m.pos;
+      t.textContent = m.name;
+      el.appendChild(n); el.appendChild(t);
+      box.appendChild(el);
+    });
+    var shared = group.mates.some(function (m) { return m.pos === group.pos; });
+    document.getElementById("lineup-note").textContent = !group.mates.length
+      ? "No friends heard yet. They need the same code, sync turned on, and a scene from the app rather than a Studio animation."
+      : shared ? "Someone else is on spot " + group.pos + " too. One of you should move." : "Left to right, seen by the people watching you.";
+    document.getElementById("spot").textContent = group.pos;
+    document.getElementById("group-flip").checked = !!group.flip;
+    modeEls.forEach(function (el, i) { el.classList.toggle("active", group.mode === i); });
+  }
 
   function send(cmd, args) { if (conn) conn.latest(cmd, args); }
 

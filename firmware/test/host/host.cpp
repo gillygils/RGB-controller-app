@@ -21,6 +21,8 @@ void halSend(int link, const char* d, size_t n) {
 }
 static uint16_t loudness = 0;
 uint16_t halLoudness() { return loudness; }
+static uint32_t boardId = 0x1000;
+uint32_t halId() { return boardId; }
 uint16_t halPacketSize(int link) { return link >= 2 ? 182 : 512; }
 
 static std::string path(const char* name) {
@@ -92,6 +94,7 @@ static std::string unhex(const char* s) {
 
 int main(int argc, char** argv) {
     dir = argv[1];
+    if (argc > 2) boardId = strtoul(argv[2], nullptr, 0);
     mkdir(dir.c_str(), 0755);
     setvbuf(stdout, nullptr, _IOLBF, 0);
     controllerBegin(hostNow, "OCC-RGB-TEST");

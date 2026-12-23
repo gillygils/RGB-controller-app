@@ -42,6 +42,10 @@ static uint32_t changedAt = 0, stateAt = 0;
 static uint32_t syncRev = 0, syncAt = 0;
 static uint32_t lookClock = 0, lookRest = 0, lookAt = 0;       // runs faster or slower with the speed setting
 
+struct Mate { uint32_t id, seen; uint16_t leds; uint8_t pos; };
+static Mate mates[GROUP_MAX - 1];                // friends heard lately; id 0 = free
+static uint32_t myId = 0;
+
 static_assert(offsetof(Settings, power) == SETTINGS_1_1_SIZE, "older saved settings would be misread");
 
 // ------------------------------------------------------------- helpers
@@ -100,6 +104,28 @@ static void sendDoc(int link, JsonDocument& doc) {
     halSend(link, s.data(), s.size());
 }
 
+static void advanceClock(uint32_t now) {
+    static const uint16_t RATE[10] = { 25, 40, 60, 80, 100, 130, 170, 210, 250, 300 };   // percent
+    lookRest += (now - lookAt) * RATE[S.speed - 1];
+    lookAt = now; lookClock += lookRest / 100; lookRest %= 100;
+}
+
+// A friend counts only while we take part ourselves.
+static bool inGroup() { return S.syncOn && S.syncCode && S.power && !S.anim[0]; }
+
+// Our place in the line-up, left to right.
+struct Place { uint8_t index, count; uint16_t first, total; };
+static Place myPlace() {
+    Place p = { 0, 1, 0, S.leds };
+    if (!inGroup()) return p;
+    for (const Mate& m : mates) {
+        if (!m.id) continue;
+        p.count++; p.total += m.leds;
+        if (m.pos < S.groupPos || (m.pos == S.groupPos && m.id < myId)) { p.index++; p.first += m.leds; }
+    }
+    return p;
+}
+
 static void changed(uint32_t now, bool save = true) {
     stateDue = true;
     if (save) { saveDue = true; changedAt = now; }
@@ -140,6 +166,8 @@ static void sanitize() {
     S.leds = constrain(S.leds, 1, MAX_LEDS);
     S.maxMa = constrain(S.maxMa, 100, 60000);
     S.anim[MAX_NAME] = 0;
+    S.groupPos = constrain(S.groupPos, 1, GROUP_MAX);
+    if (S.groupMode >= GROUP_COUNT) S.groupMode = GROUP_SAME;
     DrivingConfig& d = S.driving;
     if (d.startupAnim >= STARTUP_COUNT) d.startupAnim = STARTUP_SEQUENTIAL;
     if (d.drlStyle >= DRL_COUNT) d.drlStyle = DRL_SOLID;
@@ -169,6 +197,17 @@ static void writeState(JsonObject o) {
     JsonObject y = o["sync"].to<JsonObject>();
     y["on"] = S.syncOn;
     y["code"] = S.syncCode;
+    y["pos"] = S.groupPos;
+    y["mode"] = S.groupMode;
+    y["flip"] = S.groupFlip;
+    JsonArray ms = y["mates"].to<JsonArray>();
+    for (const Mate& m : mates) {
+        if (!m.id) continue;
+        JsonObject f = ms.add<JsonObject>();
+        char name[16];
+        snprintf(name, sizeof(name), "OCC-RGB-%04X", (unsigned)(m.id & 0xFFFF));
+        f["name"] = name; f["pos"] = m.pos; f["leds"] = m.leds;
+    }
     const DrivingConfig& c = S.driving;
     JsonObject d = o["driving"].to<JsonObject>();
     d["startup"] = STARTUP_NAMES[c.startupAnim];
@@ -342,10 +381,22 @@ static void listAnim(const uint8_t* head, size_t headLen, size_t size, void* ctx
 }
 
 static const char* cmdSync(JsonDocument& in, uint32_t now) {
-    S.syncOn = in["on"] | S.syncOn;
-    S.syncCode = in["code"] | S.syncCode;
-    syncRev = 0;     // join whatever the group is already doing
-    syncEnable(S.syncOn);
+    bool on = in["on"] | S.syncOn;
+    uint32_t code = in["code"] | S.syncCode;
+    if (on != S.syncOn || code != S.syncCode) {
+        S.syncOn = on; S.syncCode = code;
+        syncRev = 0;     // join whatever the group is already doing
+        memset((void*)mates, 0, sizeof(mates));
+        syncEnable(S.syncOn);
+    }
+    if (in["mode"].is<int>()) {
+        int m = in["mode"];
+        if (m < 0 || m >= GROUP_COUNT) return "Unknown behavior";
+        if (m != S.groupMode) { S.groupMode = m; syncRev++; }
+    }
+    if (in["pos"].is<int>()) S.groupPos = constrain(in["pos"].as<int>(), 1, GROUP_MAX);
+    S.groupFlip = in["flip"] | S.groupFlip;
+    syncAt = now - 1000;     // tell the others right away
     changed(now);
     return nullptr;
 }
@@ -409,6 +460,7 @@ static void handleFrame(int link, const char* b64, size_t len, uint32_t now) {
 // ------------------------------------------------------------- public
 void controllerBegin(uint32_t now, const char* deviceName) {
     devName = deviceName;
+    myId = halId();
     Settings loaded;
     if (storeSettingsLoad(loaded)) S = loaded;
     if (S.rev < 1) {
@@ -452,29 +504,78 @@ void controllerLinkReset(int link) {
     if (live && liveLink == link) { live = false; stateDue = true; }
 }
 
+static void heard(const SyncPacket& p, uint32_t now) {
+    Mate* slot = nullptr;
+    for (Mate& m : mates) {
+        if (m.id == p.id) { slot = &m; break; }
+        if (!m.id && !slot) slot = &m;
+    }
+    if (!slot) return;                      // the line-up is full
+    if (slot->id != p.id || slot->pos != p.pos || slot->leds != p.leds) stateDue = true;
+    slot->id = p.id; slot->seen = now; slot->pos = p.pos; slot->leds = p.leds;
+}
+
 static void syncTick(uint32_t now) {
     if (!S.syncOn || !S.syncCode) return;
+    advanceClock(now);
     SyncPacket mine, p;
     memset((void*)&mine, 0, sizeof(mine));
-    mine.magic = 0x3243434F; mine.code = S.syncCode; mine.rev = syncRev;
-    mine.look = S.look; mine.brightness = S.brightness; mine.speed = S.speed;
+    mine.magic = 0x3343434F; mine.code = S.syncCode; mine.rev = syncRev;
+    mine.look = S.look; mine.mode = S.groupMode; mine.brightness = S.brightness; mine.speed = S.speed;
     while (syncReceive(p)) {
-        if (p.magic != mine.magic || p.code != mine.code) continue;
-        // The latest change wins everywhere; ties settle the same way on every car.
-        int newer = p.rev != mine.rev ? (p.rev > mine.rev ? 1 : -1) : memcmp(&p.look, &mine.look, offsetof(SyncPacket, speed) + 1 - offsetof(SyncPacket, look));
-        if (newer <= 0) continue;
+        if (p.magic != mine.magic || p.code != mine.code || !p.id || p.id == myId) continue;
         p.look.name[sizeof(p.look.name) - 1] = 0;
         if (p.look.name[0] && !lookValid(p.look)) continue;
-        stopAnim();
-        if (strcmp(p.look.name, S.look.name) != 0) { lookClock = lookRest = 0; lookAt = now; }
-        S.look = p.look; S.brightness = p.brightness; S.speed = p.speed;
-        sanitize();
-        syncRev = p.rev;
-        mine = p;
-        changed(now);
+        if (p.mode >= GROUP_COUNT || p.pos < 1 || p.pos > GROUP_MAX || p.leds < 1 || p.leds > MAX_LEDS) continue;
+        heard(p, now);
+        // The latest change wins everywhere; ties settle the same way on every vehicle.
+        int newer = p.rev != mine.rev ? (p.rev > mine.rev ? 1 : -1)
+            : memcmp(&p.look, &mine.look, offsetof(SyncPacket, speed) + 1 - offsetof(SyncPacket, look));
+        if (newer > 0) {
+            stopAnim();
+            S.look = p.look; S.groupMode = p.mode; S.brightness = p.brightness; S.speed = p.speed;
+            lookClock = p.clock; lookRest = 0;
+            sanitize();
+            syncRev = p.rev;
+            mine.rev = p.rev; mine.look = p.look; mine.mode = p.mode; mine.brightness = p.brightness; mine.speed = p.speed;
+            changed(now);
+        } else if (newer == 0 && p.id < myId) {
+            // Everyone keeps time with the lowest id. Small differences are eased
+            // out so that nothing visibly jumps.
+            int32_t off = (int32_t)(p.clock - lookClock);
+            lookClock += abs(off) > 150 ? off : off / 4;
+        }
     }
-    // A custom animation is not on the friend's controller, so there is nothing to send.
-    if (!S.anim[0] && now - syncAt >= 500) { syncAt = now; syncSend(mine); }
+    for (Mate& m : mates) if (m.id && now - m.seen > 3000) { m.id = 0; stateDue = true; }
+    // Off, or playing something of our own: leave the line-up, the others close the gap.
+    static uint32_t sentRev = 0;
+    if (inGroup() && (now - syncAt >= 250 || sentRev != syncRev)) {
+        syncAt = now; sentRev = syncRev;
+        mine.id = myId; mine.pos = S.groupPos; mine.leds = S.leds; mine.clock = lookClock;
+        syncSend(mine);
+    }
+}
+
+// The scene as this vehicle should show it.
+static void drawLook(uint16_t n) {
+    uint16_t level = S.look.fx == LOOK_MUSIC ? halLoudness() : 0;
+    Place p = myPlace();
+    bool flip = S.syncOn && S.groupFlip;
+    uint16_t first = 0, total = n;
+    uint32_t c = lookClock;
+    if (p.count > 1) switch (S.groupMode) {
+        case GROUP_TRAVEL: first = p.first; total = p.total; break;
+        case GROUP_MIRROR: if (p.index * 2 >= p.count) flip = !flip; break;
+        case GROUP_TURNS:
+            if (c / S.look.cycle % p.count != p.index) {
+                bool bg = (S.look.flags & LOOK_BG) && S.look.count > 1;
+                fill_solid(leds, n, bg ? S.look.colors[S.look.count - 1] : CRGB(0, 0, 0));
+                return;
+            }
+            break;
+        case GROUP_FOLLOW: c += (uint32_t)S.look.cycle * (p.count - p.index) / p.count; break;
+    }
+    lookDraw(S.look, leds, n, c, level, first, total, flip);
 }
 
 void controllerTick(uint32_t now, const DriveInputs& inputs) {
@@ -494,9 +595,7 @@ void controllerTick(uint32_t now, const DriveInputs& inputs) {
 
 void controllerDraw(uint32_t now) {
     uint16_t n = S.leds;
-    static const uint16_t RATE[10] = { 25, 40, 60, 80, 100, 130, 170, 210, 250, 300 };   // percent
-    lookRest += (now - lookAt) * RATE[S.speed - 1];
-    lookAt = now; lookClock += lookRest / 100; lookRest %= 100;
+    advanceClock(now);
 
     if (!S.power) {
         fill_solid(leds, n, CRGB(0, 0, 0));
@@ -504,7 +603,7 @@ void controllerDraw(uint32_t now) {
         for (uint16_t i = 0; i < n; i++) leds[i] = liveLeds[i];
     } else if (!drivingStartup(now, leds, n, S.driving)) {
         if (anim) animRender(anim, animLen, (now - animStart) % animInfo.duration, leds, n);
-        else if (S.look.name[0]) lookDraw(S.look, leds, n, lookClock, S.look.fx == LOOK_MUSIC ? halLoudness() : 0);
+        else if (S.look.name[0]) drawLook(n);
         else drivingDrl(leds, n, S.driving);
     }
     drivingSignals(now, leds, n, S.driving);   // the car's signals always win

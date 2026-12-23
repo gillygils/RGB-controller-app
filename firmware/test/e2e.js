@@ -60,8 +60,8 @@ function fakePorts(ids) {
   const problems = [];
   const ids = { service: uuid("BLE_SERVICE_UUID"), rx: uuid("BLE_RX_UUID"), tx: uuid("BLE_TX_UUID"), baud: 460800 };
 
-  async function board() {
-    const h = new Host(bin, tmp()), pages = [];
+  async function board(id) {
+    const h = new Host(bin, tmp(), id), pages = [];
     h.timer = setInterval(() => h.tick(20), 20);
     h.onState = d => { for (const l of d.toString().split("\n")) if (l.startsWith("{")) try { const m = JSON.parse(l); if (m.ev) h.last = m; } catch (e) {} };
     h.onSend = (link, d) => { if (link === 0) h.onState(d); return pages.forEach(p => p.links.includes(link) && p.page.evaluate(([l, x]) => window.__rx && window.__rx(l, x), [link, d.toString("hex")]).catch(() => {})); };
@@ -139,13 +139,13 @@ function fakePorts(ids) {
       await ph.click("[data-scene=Strobe]");
       await until("strobe", async () => { const l = (await h.dump()).leds; return l.every(x => x === "ffffff"); });
       // Find a scene, change its color, favorite it.
-      await ph.fill("#scene-search", "solid col"); assert.strictEqual(await ph.locator(".scene-card:not(.hidden)").count(), 1);
+      await ph.fill("#scene-search", "solid col"); assert.strictEqual(await ph.locator("#scene-grid .scene-card:not(.hidden)").count(), 1);
       await ph.click('[data-scene="Solid Color"]'); await until("solid", async () => (await seen(3)) === "00d4ff");
       await ph.evaluate(() => { const i = document.querySelector("#now-colors input"); i.value = "#123456"; i.dispatchEvent(new Event("input", { bubbles: true })); });
       await until("scene recolored", async () => (await seen(3)) === "123456");
       await ph.click("[aria-label='Original colors']"); await until("original color", async () => (await seen(3)) === "00d4ff");
       await ph.click('[data-scene="Solid Color"] .scene-star'); await ph.fill("#scene-search", ""); await ph.click("[data-cat=Favorites]");
-      assert.strictEqual(await ph.locator(".scene-card:not(.hidden)").count(), 1);
+      assert.strictEqual(await ph.locator("#scene-grid .scene-card:not(.hidden)").count(), 1);
       await ph.click("[data-cat='Car Show']"); await ph.click('[data-scene="Neon Green Eyes"]');
       if (shots) { await sleep(300); await ph.screenshot({ path: shots + "/phone-scenes.png" }); await ph.locator("#scene-grid").scrollIntoViewIfNeeded(); await ph.evaluate(() => document.getElementById("scene-search").scrollIntoView()); await sleep(200); await ph.screenshot({ path: shots + "/phone-scenes2.png" }); }
       // The Studio's live preview gives way to a scene picked on the phone.
@@ -215,6 +215,28 @@ function fakePorts(ids) {
       await st.click("[data-mode=map]"); assert.strictEqual(await st.inputValue("#ctl-type"), "rgbw", "controller kept the LED type");
       assert.deepStrictEqual(st.alerts, []);
       await h.end(); return "edit to LED in " + lag + " ms";
+    },
+
+    async "two bikes side by side, each with its own phone"() {
+      const hs = [await board(0xA1), await board(0xB2)], ph = [];
+      hs[0].onSync = p => hs[1].cmd("Y " + p); hs[1].onSync = p => hs[0].cmd("Y " + p);
+      for (const [i, h] of hs.entries()) {
+        const p = await open(await browser.newContext(devices["Pixel 7"]), "bike" + i, "/", h, [2]); ph.push(p);
+        await p.click("[data-tab=settings]"); await p.click("[data-connect=BLE]"); await until("connected", async () => (await p.textContent("#conn-device")) === "OCC-RGB-TEST");
+        await p.click("[data-tab=friends]"); await p.click(".toggle:has(#friend-sync)");
+      }
+      await ph[0].click("#share-code-btn"); const code = await ph[0].textContent("#my-code"); assert(/^\d{6}$/.test(code));
+      await ph[1].click("#enter-code-btn"); await ph[1].fill("#friend-code-input", code); await ph[1].click("#pair-btn");
+      await until("they see each other", async () => /OCC-RGB-00B2/.test(await ph[0].textContent("#lineup")) && /OCC-RGB-00A1/.test(await ph[1].textContent("#lineup")));
+      await until("clash explained", async () => /spot 1 too/.test(await ph[1].textContent("#lineup-note")));
+      await ph[1].click("#spot-more"); await until("sorted out", async () => /Left to right/.test(await ph[0].textContent("#lineup-note")));
+      await ph[0].click("[data-mode='1']"); await ph[0].click('[data-group="Knight Rider"]');
+      await until("friend's phone follows", async () => await ph[1].locator('[data-group="Knight Rider"].active').count() && await ph[1].locator(".mode-item.active[data-mode='1']").count());
+      if (shots) { await ph[0].screenshot({ path: shots + "/phone-friends.png" }); await ph[0].locator("#mode-list").scrollIntoViewIfNeeded(); await ph[0].evaluate(() => document.getElementById("mode-list").scrollIntoView()); await sleep(300); await ph[0].screenshot({ path: shots + "/phone-friends2.png" }); }
+      // The light leaves one bike and enters the other, back and forth.
+      let hand = 0, was = null; const lit = l => l.some(x => parseInt(x.slice(0, 2), 16) > 200);
+      await until("bounces between them", async () => { const [a, b] = await Promise.all(hs.map(h => h.dump())); const now = lit(a.leds) && !lit(b.leds) ? 0 : lit(b.leds) && !lit(a.leds) ? 1 : was; if (was !== null && now !== was) hand++; was = now; return hand >= 4; }, 9000);
+      for (const h of hs) await h.end();
     },
 
     async "video on the fang board, 12V LEDs"() {

@@ -43,8 +43,8 @@ function project(leds, blocks, duration = 3000, loop = true, effects = false) {
 }
 const L = RGB.LOOKS, play = (c, name, colors) => c("look", L.pack(L.find(name), colors));
 const base = { drl: { style: "off" }, startup: "none" };
-async function fresh(dir = tmp()) {
-  const h = new Host(bin, dir), c = client(h);
+async function fresh(dir = tmp(), id) {
+  const h = new Host(bin, dir, id), c = client(h);
   await c("driving", base); h.tick(100);
   return { h, c, dir };
 }
@@ -290,8 +290,57 @@ const tests = {
     return accepted + " of 400 damaged files still made sense and played safely";
   },
 
+  async "side by side: one strip, mirror, turns, follow"() {
+    // Three vehicles with different strips; the middle one is mounted backwards.
+    const cars = [await fresh(tmp(), 0x30), await fresh(tmp(), 0x10), await fresh(tmp(), 0x20)], N = [30, 50, 20], sum = 100;
+    cars.forEach(c => c.h.onSync = p => cars.forEach(o => o !== c && o.h.cmd("Y " + p)));
+    // Messages cross every 4ms, about what the radio and the main loop take.
+    const step = async n => { for (let i = 0; i < n * 5; i++) { cars.forEach(c => c.h.tick(4)); await Promise.all(cars.map(c => c.h.dump())); } };
+    for (const [i, c] of cars.entries()) {
+      await c.c("config", { leds: N[i] });
+      await c.c("sync", { on: true, code: 123456, pos: i + 1, flip: i === 1 });
+    }
+    await step(30);
+    assert.deepStrictEqual((await cars[0].c("hello")).state.sync.mates.map(m => [m.name, m.pos, m.leds]).sort(), [["OCC-RGB-0010", 2, 50], ["OCC-RGB-0020", 3, 20]]);
+    const look = L.find("Knight Rider"), draw = L.sampler(look);
+    const shot = async () => { const f = []; for (const [i, c] of cars.entries()) { const l = (await c.h.dump()).leds; f.push(i === 1 ? l.reverse() : l); } return f; };
+    const at = (i, n, t) => draw(i, n, t).map(v => v.toString(16).padStart(2, "0")).join("");
+    // Finds the moment (within reach of t) that best explains what a vehicle shows.
+    const when = (leds, first, total, near) => { let best = [1e9, 0]; for (let t = near; t < near + look.cycle; t += 2) { let d = 0; leds.forEach((x, i) => d += Math.abs(parseInt(x.slice(0, 2), 16) - parseInt(at(first + i, total, t).slice(0, 2), 16))); if (d < best[0]) best = [d, t]; } return best; };
+    await play(cars[0].c, "Knight Rider"); await step(3); await cars[2].c("sync", { mode: 1 }); await step(80);
+    for (const c of cars) assert.deepStrictEqual([(await c.c("hello")).state.sync.mode, (await c.c("hello")).state.look.name], [1, "Knight Rider"], "everyone agrees");
+    let worst = 0; const visited = new Set();
+    for (let k = 0; k < 90; k++) {
+      await step(1);
+      const f = (await shot()), all = f.flat(), [err, t] = when(all, 0, sum, 0);
+      worst = Math.max(worst, err / sum);
+      const peak = all.reduce((b, x, i) => parseInt(x.slice(0, 2), 16) > parseInt(all[b].slice(0, 2), 16) ? i : b, 0);
+      visited.add(peak < 30 ? 1 : peak < 80 ? 2 : 3);
+    }
+    assert(worst < 6, "acts as one strip, average error " + worst.toFixed(1)); assert.strictEqual(visited.size, 3, "light visits every vehicle");
+    // Mirror: the outer two match, end for end.
+    await cars[1].c("sync", { mode: 2 }); await step(60);
+    let f = await shot(); let e0 = when(f[0], 0, 30, 0), e2 = when(f[2].slice().reverse(), 0, 20, 0);
+    assert(e0[0] < 20 && e2[0] < 20, "mirror " + [e0, e2]);
+    // Turns: never two lit at once, and everyone gets one.
+    await cars[1].c("sync", { mode: 3 }); await step(40); const had = new Set(); let both = 0;
+    for (let k = 0; k < 300; k++) { await step(1); const lit = (await shot()).map(l => l.some(x => x !== OFF)); lit.forEach((v, i) => v && had.add(i)); if (lit.filter(Boolean).length > 1) both++; }
+    assert.strictEqual(had.size, 3); assert(both <= 4, "overlap frames " + both);
+    // One leaves: the others close the gap.
+    await cars[2].c("set", { power: false }); await step(200);
+    assert.strictEqual((await cars[0].c("hello")).state.sync.mates.length, 1);
+    await cars[0].c("sync", { mode: 1 }); await step(60); f = await shot(); const gap = when(f[0].concat(f[1]), 0, 80, 0);
+    assert(gap[0] / 80 < 6, "two left act as one strip of 80");
+    assert(!(await cars[0].c("sync", { mode: 9 })).ok);
+    // Follow: each runs a set time behind the one before.
+    await cars[2].c("set", { power: true }); await step(10); await cars[0].c("sync", { mode: 4 }); await step(60); f = await shot();
+    const times = f.map((l, i) => when(l, 0, N[i], 0)); assert(times.every(t => t[0] < 60), "follow " + times);
+    for (const c of cars) await finish(c.h);
+    return "average error " + worst.toFixed(1) + " of 255 while sweeping";
+  },
+
   async "two cars in sync settle on the latest change"() {
-    const a = await fresh(), b = await fresh();
+    const a = await fresh(tmp(), 0x2222), b = await fresh(tmp(), 0x1111);
     const step = async n => { for (let i = 0; i < n; i++) { a.h.tick(100); b.h.tick(100); await a.h.dump(); await b.h.dump(); } };
     a.h.onSync = p => b.h.cmd("Y " + p); b.h.onSync = p => a.h.cmd("Y " + p);
     await a.c("sync", { on: true, code: 123456 }); await b.c("sync", { on: true, code: 123456 });
