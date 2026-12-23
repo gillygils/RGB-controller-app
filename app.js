@@ -344,6 +344,7 @@
       put(ledCountEl, c.leds);
       ledTypeEl.value = c.rgbw ? "rgbw" : c.volts === 12 ? "rgb12" : "rgb";
       ledOrderEl.value = c.order || "GRB";
+      [].forEach.call(ledOrderEl.options, function (o) { o.textContent = o.value + (c.rgbw ? "W" : ""); });   // white is always last
       document.getElementById("led-old").classList.toggle("hidden", !old);
       document.getElementById("led-type-row").classList.toggle("hidden", old);
       document.getElementById("led-order-row").classList.toggle("hidden", old);

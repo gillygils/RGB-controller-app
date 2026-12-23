@@ -1776,6 +1776,7 @@
       typeInput.querySelector("[value=rgb12]").disabled = c.state.volts === undefined;
       document.getElementById("ctl-order-row").classList.toggle("hidden", c.state.order === undefined);
       orderInput.value = c.state.order || "GRB";
+      [].forEach.call(orderInput.options, function (o) { o.textContent = o.value + (c.state.rgbw ? "W" : ""); });   // white is always last
       ledsInput.max = c.info.maxLeds;
       if (document.activeElement !== ledsInput) ledsInput.value = c.state.leds;
       if (document.activeElement !== maInput) maInput.value = c.state.maxMa;

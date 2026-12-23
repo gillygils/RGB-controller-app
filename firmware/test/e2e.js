@@ -127,6 +127,7 @@ function fakePorts(ids) {
       if (shots) { await ph.locator("#power-card").scrollIntoViewIfNeeded(); await ph.locator("#power-card").screenshot({ path: shots + "/phone-settings.png" }); }
       await ph.click("[data-test='Solid Green']"); await until("color test", async () => (await h.dump()).leds.every(x => x === "00ff00"));
       await ph.selectOption("#led-type", "rgbw"); await until("RGBW is 5V", async () => h.last.volts === 5 && h.last.rgbw);
+      await until("order shows the W", () => ph.evaluate(() => document.getElementById("led-order").selectedOptions[0].textContent === "RGBW" && document.getElementById("led-order").value === "RGB"));
       await ph.selectOption("#led-type", "rgb"); await ph.selectOption("#led-order", "GRB"); await ph.fill("#led-count", "120"); await ph.press("#led-count", "Enter");
       await until("LED setup restored", async () => h.last.leds === 120 && h.last.order === "GRB");
       await st.click("#btn-send"); await until("custom animation again", async () => h.last.anim === "Night Drive");
