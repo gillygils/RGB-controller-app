@@ -236,6 +236,7 @@
     var empty = document.getElementById("scene-empty");
     empty.classList.toggle("hidden", shown > 0);
     empty.textContent = q ? "No scene matches that." : "Tap the star on a scene to keep it here.";
+    document.querySelectorAll("[data-test]").forEach(function (b) { b.classList.toggle("on", !!conn && state.scene === b.dataset.test); });
     renderNow();
   }
 
@@ -541,7 +542,7 @@
     send("config", { leds: n });
   });
   document.querySelectorAll("[data-test]").forEach(function (b) {
-    b.addEventListener("click", function () { send("look", LOOKS.pack(LOOKS.find(b.dataset.test))); });
+    b.addEventListener("click", function () { send("look", LOOKS.pack(LOOKS.find(b.dataset.test))); state.scene = b.dataset.test; playingAnim = ""; renderScenes(); renderAnims(); });
   });
   var connectBtns = document.getElementById("connect-btns");
   connectBtns.querySelectorAll("[data-connect]").forEach(function (b) {

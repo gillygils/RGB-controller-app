@@ -48,6 +48,7 @@ function fakePorts(ids) {
 
 (async () => {
   const bin = build();
+  require("child_process").execFileSync("node", [path.join(root, "tools/stamp.js"), "--check"], { stdio: "inherit" });
   const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
   const server = http.createServer((q, r) => {
     let f = path.join(root, decodeURIComponent(q.url.split("?")[0])); if (f.endsWith("/")) f += "index.html";
@@ -125,7 +126,8 @@ function fakePorts(ids) {
       await ph.selectOption("#led-type", "rgb12"); await ph.selectOption("#led-order", "RGB"); await ph.fill("#led-count", "84"); await ph.press("#led-count", "Enter");
       await until("LED setup saved", async () => h.last.volts === 12 && !h.last.rgbw && h.last.order === "RGB" && h.last.leds === 84);
       if (shots) { await ph.locator("#power-card").scrollIntoViewIfNeeded(); await ph.locator("#power-card").screenshot({ path: shots + "/phone-settings.png" }); }
-      await ph.click("[data-test='Solid Green']"); await until("color test", async () => (await h.dump()).leds.every(x => x === "00ff00"));
+      await ph.click("[data-tab=scenes]"); await ph.click("[data-scene=Fire]"); await until("a scene is playing", async () => h.last.look && h.last.look.name === "Fire"); await ph.click("[data-tab=settings]");
+      await ph.click("[data-test='Solid Green']"); assert(await ph.locator("[data-test='Solid Green'].on").count()); await until("color test", async () => (await h.dump()).leds.every(x => x === "00ff00"));
       await ph.selectOption("#led-type", "rgbw"); await until("RGBW is 5V", async () => h.last.volts === 5 && h.last.rgbw);
       await until("order shows the W", () => ph.evaluate(() => document.getElementById("led-order").selectedOptions[0].textContent === "RGBW" && document.getElementById("led-order").value === "RGB"));
       await ph.selectOption("#led-type", "rgb"); await ph.selectOption("#led-order", "GRB"); await ph.fill("#led-count", "120"); await ph.press("#led-count", "Enter");
