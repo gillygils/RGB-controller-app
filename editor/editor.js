@@ -1783,8 +1783,16 @@
     }
   }
 
+  // On the page rather than in a pop-up, which browsers can silently block.
+  function notice(text) {
+    document.getElementById("notice-text").textContent = text || "";
+    document.getElementById("notice").classList.toggle("hidden", !text);
+  }
+  document.getElementById("notice-close").addEventListener("click", function () { notice(""); });
+
   async function connect(kind) {
     ctlMenu.classList.add("hidden");
+    notice("");
     if (S.conn) return;
     document.getElementById("ctl-label").textContent = "Connecting...";
     try {
@@ -1808,7 +1816,7 @@
         updateScanUI(); updateConnUI(); render();
       });
     } catch (e) {
-      if (!RGB.cancelled(e)) alert(e.message);
+      if (!RGB.cancelled(e)) notice(e.message);
     }
     updateConnUI();
   }
@@ -1942,7 +1950,7 @@
 
   // Identify
   function needController() {
-    if (!S.conn) alert("Connect a controller first (top right).");
+    if (!S.conn) notice("Connect a controller first (top right).");
     return !S.conn;
   }
   document.getElementById("btn-identify").addEventListener("click", function () {

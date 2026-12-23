@@ -230,7 +230,7 @@ var RGB = (function () {
   // ── USB ──
   async function connectUSB() {
     if (!navigator.serial) throw new Error(blocked("USB"));
-    var sp = await navigator.serial.requestPort();
+    var sp = await pick("USB", function () { return navigator.serial.requestPort(); });
     try { await sp.open({ baudRate: BAUD, bufferSize: 8192 }); }
     catch (e) { throw new Error("Could not open that port. Close any other program using it, then try again."); }
     var writer = sp.writable.getWriter(), reader = sp.readable.getReader();
@@ -260,7 +260,7 @@ var RGB = (function () {
   // ── Bluetooth ──
   async function connectBLE() {
     if (!navigator.bluetooth) throw new Error(blocked("Bluetooth"));
-    var dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }] });
+    var dev = await pick("Bluetooth", function () { return navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE] }] }); });
     var gatt = await dev.gatt.connect();
     var svc = await gatt.getPrimaryService(SERVICE);
     var rx = await svc.getCharacteristic(RX), tx = await svc.getCharacteristic(TX);
@@ -286,11 +286,25 @@ var RGB = (function () {
     return conn.hello();
   }
 
+  // Opens the browser's device list. Closing it is fine and stays quiet, but a
+  // list that never appeared needs explaining: nobody closes it that fast.
+  async function pick(what, ask) {
+    var t = performance.now();
+    try { return await ask(); }
+    catch (e) {
+      if (performance.now() - t < 250) {
+        throw new Error("The browser did not open its list of " + what + " devices" + (e && e.message ? " (" + e.message + ")" : "") +
+          ". Allow " + what + " for this site in the browser's site settings, or use Chrome or Edge.");
+      }
+      throw e;
+    }
+  }
+
   function blocked(what) {
     if (!window.isSecureContext) {
       return what + " is switched off by the browser because this page was opened with http://. Open it with https:// (or on localhost).";
     }
-    return "This browser can't use " + what + ". Use Chrome or Edge on a computer" +
+    return "This browser can't use " + what + ". Use Chrome or Edge on a computer" + (what === "USB" ? ", or Firefox 151 or newer" : "") +
       (what === "Bluetooth" ? " or Android. On iPhone, use a Web Bluetooth browser such as Bluefy, or the demo controller." : ".");
   }
 

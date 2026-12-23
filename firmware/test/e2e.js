@@ -329,12 +329,19 @@ function fakePorts(ids) {
     },
 
     async "board without our firmware gives a clear message"() {
-      const ctx = await browser.newContext(), page = await ctx.newPage(); let msg = "";
-      page.on("dialog", d => { msg = d.message(); d.accept(); });
+      const ctx = await browser.newContext(), page = await ctx.newPage();
+      const msg = () => page.textContent("#notice-text");
       await page.exposeFunction("__tx", () => {}); await page.addInitScript(fakePorts, ids); await page.goto(url + "/editor/");
       await page.click("#ctl-btn"); await page.click("[data-connect=USB]");
-      await until("explains", async () => /firmware is installed/.test(msg), 12000);
+      await until("explains", async () => /firmware is installed/.test(await msg()), 12000);
       assert.strictEqual(await page.textContent("#ctl-label"), "Connect controller");
+      // The device list that never opens, the one that is closed, and no USB support.
+      const usb = async make => { await page.evaluate(make); await page.click("#ctl-btn"); await page.click("[data-connect=USB]"); await sleep(600); return page.isVisible("#notice"); };
+      const refuse = ms => `Object.defineProperty(navigator, "serial", { configurable: true, value: { requestPort: () => new Promise((_, no) => setTimeout(() => no(new DOMException("No port selected", "NotFoundError")), ${ms})) } })`;
+      assert(await usb(refuse(0))); assert(/did not open its list of USB devices/.test(await msg()));
+      if (shots) await page.screenshot({ path: shots + "/studio-notice.png" });
+      assert(!(await usb(refuse(400))), "closing the list is not an error");
+      assert(await usb(`Object.defineProperty(navigator, "serial", { configurable: true, value: undefined })`)); assert(/can't use USB/.test(await msg()));
     },
   };
   let bad = 0;
