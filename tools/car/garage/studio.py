@@ -1,0 +1,224 @@
+# Renders a batch of cars for the app: straightens, scales and repaints each
+# model, takes the badges, plates and lettering off, and lights it.
+#   models.json   car number -> Sketchfab model id; save each model as glb/<number>.glb
+#   cars.json     make, model, years, length in metres, which way the nose points
+#   fix.json      per car: what to remove, repaint or repair
+# Needs Python with "bpy" (Blender) and numpy. Run in this folder, with an out/ folder:
+#   python studio.py close 12          four daylight close-ups, to look for badges
+#   python studio.py night 20 560 476 12   the night picture and three light zones
+# pack.py shows how those become pictures/<number>.jpg and <number>-l.jpg
+# (red, green, blue = front, front side, rear side). Every model is CC BY 4.0:
+# credits.json has the makers, who must be credited wherever a picture is used.
+import bpy,sys,os,json,math,collections
+from mathutils import Vector,Matrix
+mode=sys.argv[1];here=os.getcwd();CARS=json.load(open("cars.json"));FIX=json.load(open("fix.json"))
+def look(cam,e,a,lens): cam.location=e;cam.data.lens=lens;cam.rotation_euler=(Vector(e)-Vector(a)).to_track_quat("Z","Y").to_euler()
+def bsdf(m): return next((n for n in m.node_tree.nodes if n.type=="BSDF_PRINCIPLED"),None) if m and m.node_tree else None
+def load(n):
+    c=CARS[n];fx=FIX.get(n,{})
+    bpy.ops.wm.read_factory_settings(use_empty=True);bpy.ops.import_scene.gltf(filepath=f"glb/{n}.glb",loglevel=50)
+    D=bpy.data;S=bpy.context.scene;bpy.context.view_layer.update()
+    # bake every mesh into world space
+    ms=[]
+    for o in [o for o in D.objects if o.type=="MESH"]:
+        mw=o.matrix_world.copy()
+        if o.data.users>1: o.data=o.data.copy()
+        o.modifiers.clear() if False else None
+        o.parent=None;o.matrix_world=Matrix();o.data.transform(mw)
+        if mw.determinant()<0: o.data.flip_normals()
+        o.hide_render=False;ms.append(o)
+    drop=[w.lower() for w in ["logo","badge","emblem"]+fx.get("drop",[])]
+    for o in list(ms):
+        nm=o.name.lower();mt=" ".join(m.name.lower() for m in o.data.materials if m)
+        if any((w[1:]==mt if w[0]=="=" else w in nm or w in mt) for w in drop): ms.remove(o);D.objects.remove(o)
+    def box(os_):
+        import numpy as np
+        lo=np.full(3,1e18);hi=-lo
+        for o in os_:
+            k=len(o.data.vertices)
+            if not k: continue
+            a=np.empty(k*3,"f");o.data.vertices.foreach_get("co",a);a=a.reshape(-1,3);lo=np.minimum(lo,a.min(0));hi=np.maximum(hi,a.max(0))
+        return lo,hi
+    B={o.name:box([o]) for o in ms if len(o.data.vertices)}
+    # floors and backdrops: flat and big
+    for _ in range(3):
+        lo,hi=box(ms);L=max(hi[:2]-lo[:2])
+        for o in list(ms):
+            if o.name not in B: continue
+            d=B[o.name][1]-B[o.name][0]
+            if d[2]<.012*L and min(d[0],d[1])>.36*L: ms.remove(o);D.objects.remove(o)
+    if "keep" in fx:                                   # e.g. two cars in one file: keep a part of the scene
+        ax="xy".index(fx["keep"][0]);lo,hi=box(ms);mid=(lo[ax]+hi[ax])/2
+        for o in list(ms):
+            m=(B[o.name][0][ax]+B[o.name][1][ax])/2 if o.name in B else mid
+            if (m<mid)==(fx["keep"][1]==">"): ms.remove(o);D.objects.remove(o)
+    lo,hi=box(ms);ang={"-y":0,"+x":-90,"-x":90,"+y":180}[c[4]]
+    R=Matrix.Rotation(math.radians(ang),4,"Z");C=Vector(((lo[0]+hi[0])/2,(lo[1]+hi[1])/2,lo[2]))
+    L=(hi[1]-lo[1]) if c[4][1]=="y" else (hi[0]-lo[0]);k=c[3]*fx.get("size",1)/L
+    T=Matrix.Translation((0,0,.099))@Matrix.Scale(float(k),4)@R@Matrix.Translation(-C)
+    for o in ms: o.data.transform(T)
+    lo,hi=box(ms);dim=hi-lo
+    if fx.get("mirror"):                               # wheels missing on one side: copy them over
+        for o in list(ms):
+            a,b=box([o])
+            if a[0]>.45 and b[2]<.9 and b[1]-a[1]<.8:
+                q=o.copy();q.data=o.data.copy();S.collection.objects.link(q);q.data.transform(Matrix.Scale(-1,4,(1,0,0)));q.data.flip_normals();ms.append(q)
+            elif b[0]<-.45 and b[2]<.9 and b[1]-a[1]<.8: ms.remove(o);D.objects.remove(o)
+    bpy.context.view_layer.update();dg=bpy.context.evaluated_depsgraph_get()
+    # what the side of the body is painted with
+    hit=collections.Counter()
+    for i in range(60):
+        for z in (.38,.46,.54):
+            for sx in (-1,1):
+                ok,p,nn,ix,ob,_=S.ray_cast(dg,Vector((sx*4,-dim[1]*.4+dim[1]*.8*i/59,.1+dim[2]*z)),Vector((-sx,0,0)))
+                if ok and ob.data.materials: 
+                    m=ob.data.materials[ob.data.polygons[ix].material_index] if ob.data.polygons[ix].material_index<len(ob.data.materials) else None
+                    if m: hit[m.name]+=1
+    paint=fx.get("paint") or [hit.most_common(1)[0][0]]
+    tex=[]
+    for p in paint:
+        m=D.materials[p];b=bsdf(m);t=m.node_tree
+        if not b: continue
+        if b.inputs["Base Color"].links and not fx.get("repaint"): tex.append(p)
+        else:
+            for k_ in ("Base Color","Metallic","Roughness","Alpha","Emission Color","Emission Strength"):
+                for l in list(b.inputs[k_].links): t.links.remove(l)
+            b.inputs["Base Color"].default_value=(*fx.get("color",(.07,.073,.08)),1);b.inputs["Metallic"].default_value=.5;b.inputs["Roughness"].default_value=.32;b.inputs["Alpha"].default_value=1;b.inputs["Emission Strength"].default_value=0
+        b.inputs["Coat Weight"].default_value=1;b.inputs["Coat Roughness"].default_value=.03
+    for m in D.materials:                              # nothing glows by itself, and no unlit materials
+        b=bsdf(m)
+        if not b:
+            continue
+        for l in list(b.inputs["Emission Strength"].links): m.node_tree.links.remove(l)
+        b.inputs["Emission Strength"].default_value=0
+        nm=m.name.lower();s=fx.get("mats",{}).get(m.name)
+        if s:
+            for k_ in ("Base Color","Metallic","Roughness","Alpha"):
+                for l in list(b.inputs[k_].links): m.node_tree.links.remove(l)
+            col,met,ro=s[:3];b.inputs["Base Color"].default_value=(*col,1);b.inputs["Metallic"].default_value=met;b.inputs["Roughness"].default_value=ro;b.inputs["Alpha"].default_value=s[3] if len(s)>3 else 1
+    for nm in fx.get("matte",[]):                      # chrome that is only in the texture
+        m=D.materials[nm];b=bsdf(m)
+        for k_,v in (("Metallic",0),("Roughness",.42)):
+            for l in list(b.inputs[k_].links): m.node_tree.links.remove(l)
+            b.inputs[k_].default_value=v
+        for l in list(b.inputs["Normal"].links): m.node_tree.links.remove(l)
+    # lettering moulded into the body: press it flat, on a plane through the edge of the box
+    for x0,x1,y0,y1,z0,z1 in fx.get("flat",[]):
+        import numpy as np
+        for o in ms:
+            v=[v for v in o.data.vertices if x0<v.co.x<x1 and y0<v.co.y<y1 and z0<v.co.z<z1]
+            if len(v)<8: continue
+            P=np.array([w.co[:] for w in v]);ex=(P[:,0]<x0+.18*(x1-x0))|(P[:,0]>x1-.18*(x1-x0))|(P[:,2]<z0+.15*(z1-z0))|(P[:,2]>z1-.15*(z1-z0))
+            if ex.sum()<6: continue
+            A=lambda q:np.c_[np.ones(len(q)),q[:,0],q[:,2],q[:,0]**2,q[:,2]**2];k,*_=np.linalg.lstsq(A(P[ex]),P[ex][:,1],rcond=None);Y=A(P)@k
+            for w,y,e in zip(v,Y,ex):
+                if not e: w.co.y=y
+            o.data.update()
+    # lettering that is only painted on: a flat colour inside a box
+    for m in (D.materials if fx.get("mask") else []):
+        b=bsdf(m)
+        if not b or not b.inputs["Base Color"].links: continue
+        t=m.node_tree;N=t.nodes.new;K=t.links.new;src=b.inputs["Base Color"].links[0].from_socket
+        g=N("ShaderNodeNewGeometry");sp=N("ShaderNodeSeparateXYZ");K(g.outputs["Position"],sp.inputs[0])
+        for x0,x1,y0,y1,z0,z1,*col in fx["mask"]:
+            q=None
+            for ax,lo_,hi_ in((0,x0,x1),(1,y0,y1),(2,z0,z1)):
+                for op,v in(("GREATER_THAN",lo_),("LESS_THAN",hi_)):
+                    n_=N("ShaderNodeMath");n_.operation=op;K(sp.outputs[ax],n_.inputs[0]);n_.inputs[1].default_value=v
+                    if q is None: q=n_.outputs[0]
+                    else:
+                        w=N("ShaderNodeMath");w.operation="MULTIPLY";K(q,w.inputs[0]);K(n_.outputs[0],w.inputs[1]);q=w.outputs[0]
+            mx=N("ShaderNodeMix");mx.data_type="RGBA";K(q,mx.inputs[0]);K(src,mx.inputs[6]);mx.inputs[7].default_value=(*col,1);src=mx.outputs[2]
+        K(src,b.inputs["Base Color"])
+    # small details that are part of a bigger mesh: remove faces inside a box (metres; x is the car's width, -y the nose)
+    import bmesh
+    for x0,x1,y0,y1,z0,z1,*mm in fx.get("cut",[]):
+        if mm and mm[0] is None:
+            for o in list(ms):
+                if not len(o.data.vertices): continue
+                a,b=box([o])
+                if a[0]>=x0 and b[0]<=x1 and a[1]>=y0 and b[1]<=y1 and a[2]>=z0 and b[2]<=z1: print("CUT",n,o.name);ms.remove(o);D.objects.remove(o)
+            continue
+        for o in ms:
+            l2,h2=box([o]) if len(o.data.vertices) else (None,None)
+            if l2 is None or h2[0]<x0 or l2[0]>x1 or h2[1]<y0 or l2[1]>y1 or h2[2]<z0 or l2[2]>z1: continue
+            names=[m.name if m else "" for m in o.data.materials]
+            bm=bmesh.new();bm.from_mesh(o.data)
+            f=[f for f in bm.faces if all(x0<=v.co.x<=x1 and y0<=v.co.y<=y1 and z0<=v.co.z<=z1 for v in f.verts) and (not mm or (names[f.material_index] if f.material_index<len(names) else "") in mm[0])]
+            if f: bmesh.ops.delete(bm,geom=f,context="FACES");bm.to_mesh(o.data)
+            bm.free()
+    return c,fx,ms,dim,dict(paint=paint,tex=tex,hit=hit.most_common(4),dim=[round(float(x),2) for x in dim])
+def scene(dim,threads,spp,W,H):
+    D=bpy.data;S=bpy.context.scene
+    S.render.engine="CYCLES";S.cycles.samples=spp;S.cycles.use_denoising=True;S.cycles.max_bounces=6;S.cycles.sample_clamp_indirect=4;S.render.threads_mode="FIXED";S.render.threads=threads;S.render.use_persistent_data=True
+    S.render.resolution_x=W;S.render.resolution_y=H;S.view_settings.view_transform="Standard";S.render.image_settings.file_format="PNG";S.render.image_settings.color_mode="RGB"
+    w=D.worlds.new("w");S.world=w;w.use_nodes=True;cam=D.objects.new("cam",D.cameras.new("cam"));S.collection.objects.link(cam);S.camera=cam
+    return S,w.node_tree.nodes["Background"],cam
+if mode=="close":
+    for n in sys.argv[2:]:
+        try:
+            c,fx,ms,dim,info=load(n);S,bg,cam=scene(dim,1,8,300,190);bg.inputs[0].default_value=(1,1,1,1);bg.inputs[1].default_value=.9
+            json.dump(info,open(f"out/{n}.json","w"));l=dim[1]/2;h=dim[2]
+            for k,(e,a,le) in dict(f=((-.5,-l-3.2,.95),(0,-l,.1+h*.42),58),r=((.5,l+3.2,1.05),(0,l,.1+h*.45),58),w=((-3.6,-l*.62-.5,.55),(-.8,-l*.62,.4),85),q=((-4.4,-5.2,1.3),(0,0,.6),52)).items():
+                look(cam,e,a,le);S.render.filepath=f"{here}/out/{n}_{k}.png";bpy.ops.render.render(write_still=True)
+        except Exception as e:
+            import traceback;print("BAD",n,traceback.format_exc()[-300:],file=sys.stderr)
+if mode=="probe":
+    import bmesh
+    T=json.load(open("targets.json"))
+    for n in sys.argv[2:]:
+        c,fx,ms,dim,info=load(n);S,bg,cam=scene(dim,1,1,300,190);l=dim[1]/2;h=dim[2];S.view_layers[0].update()
+        V=dict(f=((-.5,-l-3.2,.95),(0,-l,.1+h*.42),58),r=((.5,l+3.2,1.05),(0,l,.1+h*.45),58),w=((-3.6,-l*.62-.5,.55),(-.8,-l*.62,.4),85),q=((-4.4,-5.2,1.3),(0,0,.6),52))
+        for t in T[n]:
+            look(cam,*V[t[0]][:2],V[t[0]][2]);bpy.context.view_layer.update();dg=bpy.context.evaluated_depsgraph_get()
+            x,y=map(int,t[1:].split(","));w=36/cam.data.lens;seen={}
+            for dx in (-5,-2,0,2,5):
+                for dy in (-4,-2,0,2,4):
+                    d=cam.matrix_world.to_3x3()@Vector((((x+dx)/300-.5)*w,-((y+dy)-95)/300*w,-1)).normalized()
+                    ok,p,nn,ix,ob,_=S.ray_cast(dg,cam.location,d)
+                    if not ok: continue
+                    me=ob.data;mt=me.materials[me.polygons[ix].material_index].name if me.materials else "-"
+                    seen.setdefault((ob.name,mt),[0,p,ix]);seen[(ob.name,mt)][0]+=1
+            out=[]
+            for (on,mt),(k,p,ix) in sorted(seen.items(),key=lambda q:-q[1][0])[:4]:
+                bm=bmesh.new();bm.from_mesh(bpy.data.objects[on].data);bmesh.ops.remove_doubles(bm,verts=bm.verts,dist=1e-5);bm.faces.ensure_lookup_table()
+                # island around the hit
+                f0=min(bm.faces,key=lambda f:(f.calc_center_median()-p).length);st=[f0];vis={f0}
+                while st and len(vis)<60000:
+                    f=st.pop()
+                    for e in f.edges:
+                        for g in e.link_faces:
+                            if g not in vis: vis.add(g);st.append(g)
+                vs=[v.co for f in vis for v in f.verts];s=[round(max(v[i] for v in vs)-min(v[i] for v in vs),2) for i in range(3)]
+                b=bsdf(bpy.data.materials.get(mt));out.append(f"{on[:34]}|{mt[:26]}|{k}|isl {s}|at {[round(q,2) for q in p]}|{'TEX' if b and b.inputs['Base Color'].links else ''}");bm.free()
+            print(n,t," || ".join(out))
+
+if mode=="night":
+    import time
+    spp,W,H=int(sys.argv[2]),int(sys.argv[3]),int(sys.argv[4])
+    for n in sys.argv[5:]:
+        if os.path.exists(f"out/{n}_n3.png"): continue
+        t0=time.time();c,fx,ms,dim,info=load(n);S,bg,cam=scene(dim,1,spp,W,H);bg.inputs[1].default_value=0;D=bpy.data
+        def area(nm,loc,rot,sx,sy,p,col=(1,1,1),spread=None):
+            l=D.lights.new(nm,"AREA");l.shape="RECTANGLE";l.size=sx;l.size_y=sy;l.energy=p;l.color=col
+            if spread: l.spread=spread
+            o=D.objects.new(nm,l);o.location=loc;o.rotation_euler=rot;S.collection.objects.link(o);o.visible_camera=False;return o
+        def tq(v): return Vector(v).to_track_quat("Z","Y").to_euler()
+        # floor and wall, as in tools/car/render.py
+        bpy.ops.mesh.primitive_plane_add(size=60,location=(0,0,.099));g=bpy.context.object;m=D.materials.new("g");m.use_nodes=True;t=m.node_tree;b=bsdf(m);b.inputs["Base Color"].default_value=(.17,.17,.175,1)
+        N=t.nodes.new;a1=N("ShaderNodeTexNoise");a1.inputs["Scale"].default_value=900;a1.inputs["Detail"].default_value=4;a2=N("ShaderNodeTexNoise");a2.inputs["Scale"].default_value=45;a2.inputs["Detail"].default_value=5
+        r=N("ShaderNodeMapRange");r.inputs["From Min"].default_value=.35;r.inputs["From Max"].default_value=.65;r.inputs["To Min"].default_value=.3;r.inputs["To Max"].default_value=.55;bu=N("ShaderNodeBump");bu.inputs["Strength"].default_value=.22;bu.inputs["Distance"].default_value=.004
+        K=t.links.new;K(a2.outputs[0],r.inputs["Value"]);K(r.outputs[0],b.inputs["Roughness"]);K(a1.outputs[0],bu.inputs["Height"]);K(bu.outputs[0],b.inputs["Normal"]);g.data.materials.append(m)
+        bpy.ops.mesh.primitive_plane_add(size=40,location=(2.3,0,0),rotation=(0,-math.pi/2,0));m=D.materials.new("wall");m.use_nodes=True;b=bsdf(m);b.inputs["Base Color"].default_value=(.2,.2,.2,1);b.inputs["Roughness"].default_value=.85;bpy.context.object.data.materials.append(m)
+        k=dim[1]/4.15;hw=min(dim[0]*.9/2,1.0)-.1;z=fx.get('z',.35 if dim[2]>1.75 else .21);P=[[],[],[]]
+        for i in range(3): P[0].append(area(f"f{i}",(.4-i*.4,-dim[1]/2+.2,z-.01),(0,0,0),.38,.05,5))
+        for i,y in enumerate([-1.32,-.86,-.4,.06,.52,1.2]):
+            q=P[1 if i<3 else 2]
+            for x in(-hw,hw): q.append(area("s",(x if 'z' not in fx else x*1.04,y*k,z),(0,0,0),.05,.44*k,6))
+            q.append(area("w",(hw+.28,y*k,.24),(0,-1.9,0),.1,.44*k,9))
+        base=[area("top",(0,.2,3.2),(0,0,0),1.6,4.4*k,14,(.8,.88,1)),area("rim",(1.7,-.2,2.5),(0,.35,0),.25,4.4*k,20,(.8,.88,1),1.5),area("side",(-3.6,1.2,1.15),tq((-1,.1,.1)),.22,4.6,9,(.85,.9,1)),area("fr",(-2.2,-5.2,1.9),tq((-.5,-1,.32)),2.6,.3,8,(.85,.9,1))]
+        aim=Vector((-.03,-.1,.62));eye=aim+(Vector((-4.35,-5.0,.98))-aim)*max(1,k*1.1);look(cam,eye,aim,60)
+        for j,on in enumerate([base]+P):
+            for o in sum(P,base): o.hide_render=o not in on
+            S.render.filepath=f"{here}/out/{n}_n{j}.png";bpy.ops.render.render(write_still=True)
+        print("DONE",n,round(time.time()-t0,1),flush=True)
