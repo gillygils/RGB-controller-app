@@ -17,6 +17,8 @@ static CRGB wireOrder(CRGB c, const char* o) {
 
 template <int N, int PIN, int... REST>
 static void addStrips() {
+    pinMode(PIN, OUTPUT);
+    digitalWrite(PIN, LOW);
     strips[N] = &FastLED.addLeds<LED_TYPE, PIN, COLOR_ORDER>(wire, 0);
     if constexpr (sizeof...(REST) > 0) addStrips<N + 1, REST...>();
 }
@@ -45,6 +47,16 @@ static void setupStrips(const Settings& s) {
     }
 }
 
+#ifdef STATUS_LED_PIN
+static CRGB statusLed[1];
+
+// The LED on the board: blue and breathing while it waits, green with a phone.
+static void showStatus() {
+    if (bleConnected()) statusLed[0] = CRGB(0, 60, 10);
+    else { statusLed[0] = CRGB(0, 20, 90); statusLed[0].nscale8(beatsin8(20, 40, 255)); }
+}
+#endif
+
 static void showFrame(const Settings& s) {
     // Only for a new LED count or type: it blanks the strips for a moment.
     static uint32_t now[OUTPUTS];
@@ -66,6 +78,9 @@ static void showFrame(const Settings& s) {
         strips[o]->setCorrection(c.nscale8(scale[o]));
     }
     FastLED.setBrightness(bright * 255 / 100);
+#ifdef STATUS_LED_PIN
+    showStatus();
+#endif
     FastLED.show();
 }
 
@@ -133,9 +148,21 @@ void setup() {
     pinMode(BLINKER_LEFT_PIN, INPUT_PULLUP);
     pinMode(BLINKER_RIGHT_PIN, INPUT_PULLUP);
     pinMode(BRAKE_PIN, INPUT_PULLUP);
+    pinMode(REVERSE_PIN, INPUT_PULLUP);
 
     controllerBegin(millis(), deviceName);     // loads the saved LED type
+#ifdef LED_ENABLE_PIN
+    // Off until the data lines are steady, or the LEDs could catch noise.
+    digitalWrite(LED_ENABLE_PIN, HIGH);
+    pinMode(LED_ENABLE_PIN, OUTPUT);
+#endif
     addStrips<0, OUTPUT_PINS>();
+#ifdef STATUS_LED_PIN
+    FastLED.addLeds<LED_TYPE, STATUS_LED_PIN, COLOR_ORDER>(statusLed, 1);
+#endif
+#ifdef LED_ENABLE_PIN
+    digitalWrite(LED_ENABLE_PIN, LOW);
+#endif
     bleBegin(deviceName);
     Serial.printf("%s firmware %s ready\n", deviceName, FW_VERSION);
 }
@@ -152,6 +179,7 @@ void loop() {
         digitalRead(BLINKER_LEFT_PIN) == LOW,
         digitalRead(BLINKER_RIGHT_PIN) == LOW,
         digitalRead(BRAKE_PIN) == LOW,
+        digitalRead(REVERSE_PIN) == LOW,
     };
     controllerTick(now, in);
 

@@ -1,7 +1,7 @@
 // Runs the real controller code (everything except the radio, USB, flash and
 // LED drivers) as a PC program, driven line by line by test/e2e.js:
 //   R <link> <hex>   bytes arrive from an app      X <link>   app went away
-//   T <ms>           time passes                   I <l><r><b> car signals, 0/1
+//   T <ms>           time passes                   I <l><r><b><rev> car signals, 0/1
 //   D                print the frame: D <brightness> <rrggbb...>
 // Prints "S <link> <hex>" for everything the controller sends.
 #include "../../src/rgb_controller.h"
@@ -13,7 +13,7 @@
 
 uint32_t hostNow = 1000;
 static std::string dir;
-static DriveInputs inputs = { false, false, false };
+static DriveInputs inputs = { false, false, false, false };
 
 void halSend(int link, const char* d, size_t n) {
     printf("S %d ", link);
@@ -106,7 +106,7 @@ int main(int argc, char** argv) {
             case 'R': { std::string b = unhex(line + 4); controllerRx(line[2] - '0', (const uint8_t*)b.data(), b.size(), hostNow); break; }
             case 'M': loudness = atoi(line + 2); break;
             case 'X': controllerLinkReset(line[2] - '0'); break;
-            case 'I': inputs = { line[2] == '1', line[3] == '1', line[4] == '1' }; break;
+            case 'I': inputs = { line[2] == '1', line[3] == '1', line[4] == '1', line[5] == '1' }; break;
             case 'Y': airIn += unhex(line + 2); break;
             case 'T':
                 for (int left = atoi(line + 2); left > 0; left -= 4) {

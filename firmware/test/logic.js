@@ -394,6 +394,11 @@ const tests = {
     h.car(0, 0, 0); h.tick(600); h.car(0, 1, 0); h.tick(150); s = await shot();
     const q = s.rear.slice(0, 20).filter(x => x === A).length; assert(q > 3 && q < 20 && all(s.rear.slice(20 - q, 20), A) && all(s.rear.slice(20), OFF), "right, mirrored");
     assert(s.fr[0] === A && s.fr[9] === OFF && all(s.fl, OFF)); h.car(0, 0, 0); h.tick(600);
+    // Reverse: white on its own output, and under the brake on a shared one.
+    await c("out.set", { n: 3, jobs: 16 }); await c("out.set", { n: 0, jobs: 23 });
+    h.car(0, 0, 0, 1); h.tick(60); s = await shot(); assert(all(s.glow, "ffffff") && all(s.rear, "ffffff") && all(s.fl, OFF) && all(s.fr, OFF));
+    h.car(0, 0, 1, 1); h.tick(60); s = await shot(); assert(all(s.glow, "ffffff") && all(s.rear, R)); h.car(0, 0, 0); h.tick(60);
+    await c("out.set", { n: 3, jobs: 0 }); await c("out.set", { n: 0, jobs: 7 });
     // Daytime light: stays on its outputs while a scene plays on the others.
     await c("driving", { drl: { style: "solid" } }); h.tick(20); s = await shot(); assert(all(s.fl, "ffffff") && all(s.fr, "ffffff") && all(s.rear, OFF) && all(s.glow, OFF), "nothing playing");
     await play(c, "Solid Color", ["#010203"]); h.tick(20); s = await shot(); assert(all(s.fl, "ffffff") && all(s.rear, "010203") && all(s.glow, "010203"));

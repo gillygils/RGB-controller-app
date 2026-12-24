@@ -645,7 +645,7 @@
   var SIDES = { none: "", front: "Front", right: "Right side", rear: "Rear", left: "Left side" };
   // Where the first LED is, and where it is when the strip is turned around.
   var ENDS = { none: ["start", "end"], front: ["left", "right"], right: ["front", "back"], rear: ["right", "left"], left: ["back", "front"] };
-  var JOBS = [[1, "left blinker"], [2, "right blinker"], [4, "brake"], [8, "daytime light"]];
+  var JOBS = [[1, "left blinker"], [2, "right blinker"], [4, "brake"], [16, "reverse"], [8, "daytime light"]];
   function jobsOf(o) { return JOBS.filter(function (j) { return o.jobs & j[0]; }).map(function (j) { return j[1]; }); }
 
   function renderOutputs() {
@@ -663,10 +663,10 @@
     });
     var note = document.getElementById("jobs-note"), on = used();
     note.classList.toggle("hidden", !many || on.length < 2);
-    var who = [["Left", 1], ["Right", 2], ["Brakes", 4]].map(function (j) {
+    var who = [["Left", 1], ["Right", 2], ["Brakes", 4], ["Reverse", 16]].map(function (j) {
       var names = on.filter(function (n) { return conn.outputs[n].jobs & j[1]; }).map(outName);
-      return j[0] + ": " + (names.join(", ") || "none") + ".";
-    });
+      return j[1] === 16 && !names.length ? "" : j[0] + ": " + (names.join(", ") || "none") + ".";
+    }).filter(Boolean);
     note.textContent = on.some(function (n) { return conn.outputs[n].jobs & 7; }) ? who.join(" ") + " Change this in Settings, Outputs."
       : "No output has a job yet, so all lights brake and each half blinks its way. Pick them in Settings, Outputs.";
   }
@@ -683,6 +683,7 @@
     [].forEach.call(ledOrderEl.options, function (x) { x.textContent = x.value + (o.type === "rgbw" ? "W" : ""); });   // white is always last
     [].forEach.call(flipEl.options, function (x, i) { x.textContent = ENDS[o.side][i]; });
     flipEl.value = o.flip ? "1" : "0";
+    document.getElementById("job-reverse").classList.toggle("hidden", !(conn.info.jobs & 16));
     document.querySelectorAll("[data-job]").forEach(function (el) { el.checked = !!(o.jobs & Number(el.dataset.job)); });
     renderScenes();
   }

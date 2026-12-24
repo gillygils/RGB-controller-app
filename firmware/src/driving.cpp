@@ -19,7 +19,7 @@ struct Blinker {
 };
 
 static Blinker side[2];     // 0 = left, 1 = right
-static Debounced brake;
+static Debounced brake, reverse;
 static uint32_t brakeStart = 0;
 static uint32_t bootAt = 0;
 static bool startupDone = false;
@@ -27,6 +27,7 @@ static bool startupDone = false;
 void drivingBegin(uint32_t now) {
     side[0] = side[1] = Blinker();
     brake = Debounced();
+    reverse = Debounced();
     bootAt = now;
     startupDone = false;
 }
@@ -62,6 +63,7 @@ void drivingInputs(uint32_t now, const DriveInputs& raw, const DrivingConfig& cf
     }
 
     if (brake.update(now, raw.brake) && brake.stable) brakeStart = now;
+    reverse.update(now, raw.reverse);
 }
 
 bool drivingStartup(uint32_t now, CRGB* leds, uint16_t n, const DrivingConfig& cfg) {
@@ -128,6 +130,11 @@ void drivingSignals(uint32_t now, CRGB* leds, uint16_t n, const Settings& s) {
     // Three quick flashes in 300ms, starting lit, then solid.
     uint32_t e = now - brakeStart;
     CRGB stop = cfg.brakeFlash && e < 300 && (e / 50) % 2 == 1 ? CRGB(0, 0, 0) : cfg.brakeColor;
+
+    // Reverse is the lowest of the signals; brake and blinkers go over it.
+    if (reverse.stable) for (uint8_t o = 0; o < OUTPUTS; o++) {
+        if (s.out[o].jobs & JOB_REVERSE) fill_solid(leds + outputsFirst(o), s.out[o].leds, CRGB(255, 255, 255));
+    }
 
     uint8_t given = 0;
     for (uint8_t o = 0; o < OUTPUTS; o++) if (s.out[o].leds) given |= s.out[o].jobs & (JOB_LEFT | JOB_RIGHT | JOB_BRAKE);

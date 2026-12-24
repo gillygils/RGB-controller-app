@@ -544,6 +544,7 @@ static void handleJson(int link, const char* line, size_t len, uint32_t now) {
         out["looks"] = LOOK_COUNT;
         out["maxLeds"] = MAX_LEDS;
         out["outputs"] = OUTPUTS;
+        out["jobs"] = JOB_ALL;
         out["maxAnim"] = MAX_ANIM_BYTES;
         out["packet"] = halPacketSize(link);
         writeState(out["state"].to<JsonObject>());
