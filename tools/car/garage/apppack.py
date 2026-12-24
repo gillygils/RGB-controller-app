@@ -8,6 +8,11 @@ bl=lambda a,r:np.asarray(Image.fromarray((np.clip(a,0,1)*255).astype("uint8")).f
 D=[d for d in json.load(open(S+"data.json")) if d["k"]=="golf" or os.path.exists(F+f"out/{d['k']}_n3.png") or os.path.exists(F+f"out/{d['k']}_a9.png")];roof={l.split()[1]:l.split()[2:4] for l in open(F+"roof.txt")}
 slug=lambda d:re.sub(r"[^a-z0-9]+","-",((d["make"]+" " if d["make"]!="Bikes" else "")+d["name"]).lower()).strip("-")
 def rd(p): return np.asarray(Image.open(p).convert("RGB").resize((760,646),3))/255.
+PATCH={"5":[(361,265,399,303)],"1":[(369,289,393,310)],"141":[(348,236,403,282)],"56":[(342,273,415,294)],"42":[(350,216,415,276),(182,226,246,244)]}      # lettering and badge marks on the back: filled from both sides
+def rb(n,j):
+    a=rd(f"{F}out/{n}_b{j}.png").copy()
+    for x0,y0,x1,y1 in PATCH.get(n,[]): t=np.linspace(0,1,x1-x0)[None,:,None];a[y0:y1,x0:x1]=a[y0:y1,x0-3:x0].mean(1)[:,None]*(1-t)+a[y0:y1,x1:x1+3].mean(1)[:,None]*t
+    return a
 def one(d):
     n=d["k"];full=os.path.exists(f"{F}out/{n}_a9.png")
     if n=="golf": base=rd(A+"car/front.jpg");at=np.asarray(Image.open(A+"car/front-lights.jpg").convert("L"))/255.;P=[at[r*646:r*646+646,c*760:c*760+760]**2*1.6 for r in range(3) for c in range(3)]
@@ -25,8 +30,8 @@ def one(d):
     os.makedirs(A+"car/small",exist_ok=True);Image.fromarray((c*255).astype("uint8")).crop((20,int(y0*646),760,int((y0+h)*646))).resize((222,120),3).save(f"{A}car/small/{id}.jpg",quality=80)
     back="rear" if n=="golf" else None
     if n!="golf" and os.path.exists(f"{F}out/{n}_b8.png"):                       # the back: six blinker steps, brake light, underglow
-        back=id+"-rear";Image.fromarray((rd(f"{F}out/{n}_b0.png")*255).astype("uint8")).save(f"{A}car/{back}.jpg",quality=88);at=np.zeros((646*3,760*3))
-        for k in range(8): g=lin(rd(f"{F}out/{n}_b{k+1}.png")).max(2);g=g+.35*bl(g,9)+.22*bl(g,30);r,c_=divmod(k,3);at[r*646:r*646+646,c_*760:c_*760+760]=np.sqrt(np.clip(g/1.6,0,1))
+        back=id+"-rear";Image.fromarray((rb(n,0)*255).astype("uint8")).save(f"{A}car/{back}.jpg",quality=88);at=np.zeros((646*3,760*3))
+        for k in range(8): g=lin(rb(n,k+1)).max(2)*(1.5 if k==7 else 1);g=g+.35*bl(g,9)+.22*bl(g,30);r,c_=divmod(k,3);at[r*646:r*646+646,c_*760:c_*760+760]=np.sqrt(np.clip(g/1.6,0,1))
         Image.fromarray((at*255).astype("uint8")).save(f"{A}car/{back}-lights.jpg",quality=80)
     return dict(id=id,make=d["make"],name=d["name"],years=d["years"],roof=round(ro,3),floor=round(fl,3),by=d["by"],model=d["model"],uid=d["uid"],**({"back":back} if back else {})),full
 if __name__=="__main__":

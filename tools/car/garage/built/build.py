@@ -7,6 +7,8 @@ here=os.path.dirname(os.path.abspath(__file__));sys.path.insert(0,here)
 bpy.ops.wm.read_factory_settings(use_empty=True);D=bpy.data;S=bpy.context.scene
 exec(open(here+"/helpers.py").read())
 from sheets import CARS
+import glob,importlib
+for f_ in sorted(glob.glob(here+'/more_*.py')): importlib.import_module(os.path.basename(f_)[:-3])
 KEY=sys.argv[1];C=CARS[KEY];g_=C.get
 L,W,H=C["size"];HW=W/2;L2=L/2;Y=lambda d:d-L2
 YF=Y(C["fo"]);YR=YF+C["wb"];WR=C["wr"];ZW=WR;RA=g_("arch",WR+.032)
@@ -23,7 +25,7 @@ plan+=[(x*HW,L2-d*nr) for x,d in PB[::-1]];plan=np.array(plan)
 t=np.r_[0,np.cumsum(np.hypot(*np.diff(plan,axis=0).T))];ST=t[-1];px,py=PC(t,plan[:,0]),PC(t,plan[:,1])
 q=np.linspace(0,ST,4000);qx,qy=px(q),py(q);a_=int(len(q)*.4)
 s_x=lambda x:np.interp(x,qx[:a_],q[:a_]);s_X=lambda x:np.interp(x,qx[:-a_:-1],q[:-a_:-1]);s_d=lambda d:np.interp(Y(d),qy,q)
-NS,NT=2000,240
+PV="preview" in sys.argv;NS,NT=(900,130) if PV else (2000,240)
 s=np.linspace(0,ST,NS);X0,Y0=px(s),py(s);tx,ty=np.gradient(X0),np.gradient(Y0);nn=np.hypot(tx,ty);nx,ny=ty/nn,-tx/nn
 zsh=cl(curve(C["shoulder"]),C["shoulder"]);zlo=curve(g_("sill",[(0,.19),(.5,.185),(1.4,.20),(L-1.4,.215),(L-.5,.24),(L,.28)]))
 T=np.linspace(0,1,NT)
@@ -48,7 +50,7 @@ parts=[]
 for p in C["parts"]:
     kind,pts=p[0],p[1];k=dict(p[2]) if len(p)>2 else {};poly=rpoly(P_(pts),k.get("r",.018));parts.append((kind,poly,k))
 dep=np.zeros(Z.shape);hin=np.zeros(Z.shape,bool)
-DEP=dict(grille=(.030,.016),intake=(.045,.022),lamp=(.005,.010),red=(-.003,.010),plate=(.010,.012),black=(.004,.006),amber=(.002,.008),chrome=(-.004,.008),dent=(.03,.05))
+DEP=dict(gap=(.004,.010),grille=(.030,.016),intake=(.045,.022),lamp=(.005,.010),red=(-.003,.010),plate=(.010,.012),black=(.004,.006),amber=(.002,.008),chrome=(-.004,.008),dent=(.03,.05))
 for kind,poly,k in parts:
     d_,w_=DEP[kind];d_=k.get("deep",d_);w_=k.get("w",w_);ins=inpoly(Sg,Z,poly);a=np.where(ins,dline(Sg,Z,np.r_[poly,poly[:1]],False),0);t_=np.clip(a/w_,0,1);dep=np.where(ins,d_*t_*t_*(3-2*t_),dep);hin|=ins
 gaps=[[(s_d(d),z) for d,z in gp] for gp in C["gaps"]]+[P_(gp) for gp in g_("seams",[])]
@@ -92,7 +94,7 @@ def grid(n,X,Y_,Zz,MI,keep):
     obj(n+"_l",v,f,m);v2=v.copy();v2[:,0]*=-1;obj(n+"_r",v2,f[:,::-1],m)
 grid("side",Xs,Ys,Z,MI,keep)
 # bonnet, scuttle and boot lid
-NR=110;R=np.linspace(0,1,NR);xe,ye,ze=Xs[:,-1],Ys[:,-1],Z[:,-1];hc=C["hood"]
+NR=70 if PV else 110;R=np.linspace(0,1,NR);xe,ye,ze=Xs[:,-1],Ys[:,-1],Z[:,-1];hc=C["hood"]
 zc=curve(hc);yc_=np.clip(ye,Y(hc[0][0]),Y(hc[-1][0]));zz=np.maximum(zc(yc_),ze-g_("dip",0))
 lf=np.clip((yc_-Y(hc[0][0]))/.50,0,1);lf=.12+.88*lf*lf*(3-2*lf);zz=ze+(zz-ze)*lf      # flows up from the nose instead of stepping
 bl=1-(1-R)**g_("blend",2.3)
@@ -106,7 +108,7 @@ for ln in g_("topgaps",[]): g=np.minimum(g,dline(cx,cy,[(x,Y(d)) for x,d in ln])
 put(g<.0034,"gap");put((np.abs(cy-Y(cow)-.05-.10*(cx/.7)**2)<.05)&(cx<.60),"black");topparts(cx,cy,cz,np.ones(cx.shape,bool))
 grid("top",Xt,Yt,Zt,MI,np.ones(MI.shape,bool))
 # cabin
-rf=C["roof"];yA,yB=Y(rf[0][0]),Y(rf[-1][0]);NY,NV=760,300;y=np.r_[np.linspace(yA,yB-.45,460,endpoint=False),np.linspace(yB-.45,yB,300)]
+rf=C["roof"];yA,yB=Y(rf[0][0]),Y(rf[-1][0]);NA,NB,NV=(240,150,160) if PV else (460,300,300);NY=NA+NB;y=np.r_[np.linspace(yA,yB-.45,NA,endpoint=False),np.linspace(yB-.45,yB,NB)]
 CW=C["cab"];hdr,rg0,rg1=C["glass"];wl=(Y(hdr)-yA)/.79;hatch=g_("hatch",False)
 zt=curve(rf)(y);u=y-yA;v=yB-y
 wb=PC([0,.045,.125,.235,.375,.625,1.075,1.4],np.array([.02,.36,.58,.715,.782,.822,.838,.838])/.838*CW)(np.clip(u,0,1.4))
@@ -151,6 +153,10 @@ def loft(name,secs,m,close=True):                           # sections of a wing
     f+= [tuple(range(n))[::-1],tuple(range((len(secs)-1)*n,len(secs)*n))];o=obj(name,v,f,[I[m]]*len(f));sb=o.modifiers.new("s","SUBSURF");sb.levels=sb.render_levels=2
 for w in g_("wings",[]):                                    # (material, half sections from the middle out); mirrored when it starts off the middle
     m,se=w
+    if se[0][5]=="post":
+        p_=se[0]
+        for sg_ in (1,-1): prim("cube","post",(sg_*p_[0],Y(p_[1]),p_[2]-p_[3]/2),(-.18,0,0),(.011,p_[4]/2,p_[3]/2),m,.008,size=2)
+        continue
     if se[0][0]<=0: loft("wing",[(-x,d,z,ch,th,tl) for x,d,z,ch,th,tl in se[:0:-1]]+list(se),m)
     else: loft("wingl",se,m);loft("wingr",[(-x,*r) for x,*r in se],m)
 MR=g_("mirror",(C["roof"][0][0]+.42,None,.115));wy=Y(MR[0]);mz=MR[1] or float(sh_(wy))+.065;mw=float(np.interp(wy,qy,qx))

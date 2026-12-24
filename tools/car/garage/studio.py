@@ -1,16 +1,3 @@
-# Renders cars for the app: straightens, scales and repaints each model, takes
-# the badges, plates and lettering off, and lights it.
-#   models.json   car number -> Sketchfab model id (save it as glb/<number>.glb), or the script that builds it
-#   cars.json     make, model, years, length in metres, which way the nose points
-#   fix.json      per car: what to remove, repaint or repair
-# Needs Python with "bpy" (Blender) and numpy. Run in this folder, with an out/ folder:
-#   python studio.py close 12                four daylight close-ups, to look for badges
-#   python studio.py night 28 760 646 12     the picture and its nine lights (bikes: studio.py bike b1 40 760 646)
-#   python roof.py 12                        where the car sits in the picture, for roof.txt
-#   python apppack.py                        makes car/<id>.jpg, -lights.jpg, small/ and garage.js (set its folders first)
-#   python rear.py full 28 760 646 12       the back, with blinkers, brake light and glow (lamps.json says where they are)
-# built/ makes the cars Claude modelled: python build.py <key> preview, then register.py <key>
-# credits.json has the makers, who must be credited wherever a picture is used.
 import bpy,sys,os,json,math,collections
 from mathutils import Vector,Matrix
 mode=sys.argv[1];here=os.getcwd();CARS=json.load(open("cars.json"));FIX=json.load(open("fix.json"))

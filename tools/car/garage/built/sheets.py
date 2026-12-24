@@ -167,7 +167,7 @@ def derive(base,key,make,name,years,size,fo,wb,wr,at=(),**o):
         return size[0] if d>L else 0
     z=lambda v:round(v*kz,3);dz=lambda l:[(m(d),z(h)) for d,h in l];n=dict(b)
     n.update(make=make,name=name,years=years,size=size,fo=fo,wb=wb,wr=wr,cab=b["cab"]*size[1]/W)
-    for k in("shoulder","hood","roof","dlo","handles"): n[k]=dz(b[k])
+    for k in("shoulder","hood","roof","dlo","handles"): n[k]=[dz(w) for w in b[k]] if b[k] and isinstance(b[k][0],list) else dz(b[k])
     n["gaps"]=[dz(g) for g in b["gaps"]];n["pillars"]=[(dz(l),w) for l,w in b["pillars"]];n["creases"]=[(dz(l),a,w) for l,a,w in b.get("creases",[])];n["glass"]=tuple(m(d) for d in b["glass"])
     n["topgaps"]=[[(x,m(d)) for x,d in g] for g in b.get("topgaps",[])];n["seams"]=[[(a,m(v) if a=="d" else v,z(h)) for a,v,h in g] for g in b.get("seams",[])]
     n["wings"]=[(q,[(x,m(d),z(h),c,t,i) for x,d,h,c,t,i in s]) for q,s in b.get("wings",[])]

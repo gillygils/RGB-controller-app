@@ -1,6 +1,7 @@
 # hands finished models to the garage: register.py key...
 import json,shutil,sys
-sys.path.insert(0,".");from sheets import CARS
+sys.path.insert(0,".");import glob,importlib;from sheets import CARS
+for f in sorted(glob.glob("more_*.py")): importlib.import_module(f[:-3])
 F="../fleet/";G="../garage/data.json"
 c=json.load(open(F+"cars.json"));x=json.load(open(F+"fix.json"));d=json.load(open(G));have={e["k"] for e in d}
 for k in sys.argv[1:]:
