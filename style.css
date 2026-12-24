@@ -274,6 +274,20 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bo
 #out-name::placeholder { color: #6d6f76; font-weight: 400; }
 #formation { margin: 0; gap: 16px; }
 
+/* ── Your car ── */
+.car-row { justify-content: flex-start; min-height: 76px; }
+.car-row .chevron { margin-left: auto; }
+.car-row img, .car-item img { flex: none; width: 104px; height: 56px; object-fit: cover; border-radius: 10px; background: #0c0c0e; }
+.car-stage { position: sticky; z-index: 5; top: calc(var(--bar) - 8px); margin: 6px calc(var(--gutter) * -1) 0; background: #000; }
+.car-stage .car { height: clamp(150px, 27vh, 230px); }
+.car-stage::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: 12px; background: linear-gradient(#000, transparent); pointer-events: none; }
+.car-search { -webkit-appearance: none; appearance: none; width: 100%; height: 48px; margin-top: 10px; padding: 0 18px; border: 0; border-radius: 24px; background: var(--surface); }
+.car-search::placeholder { color: var(--muted); }
+.car-item { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 72px; scroll-margin: 330px 0 90px; }
+.car-item small { margin-top: 0; }
+.car-item.active { font-weight: 600; }
+.car-item.active::after { content: ""; flex: none; width: 9px; height: 17px; margin: -5px 8px 0 auto; border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+
 /* ── Credits ── */
 .back { display: flex; align-items: center; gap: 4px; min-height: 44px; margin-left: -6px; color: var(--muted); }
 .credit { padding: 12px 0 4px; border-top: 1px solid var(--line); font-size: .95rem; line-height: 1.4; }

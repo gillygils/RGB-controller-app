@@ -1,13 +1,13 @@
-# Renders a batch of cars for the app: straightens, scales and repaints each
-# model, takes the badges, plates and lettering off, and lights it.
-#   models.json   car number -> Sketchfab model id; save each model as glb/<number>.glb
+# Renders cars for the app: straightens, scales and repaints each model, takes
+# the badges, plates and lettering off, and lights it.
+#   models.json   car number -> Sketchfab model id (save it as glb/<number>.glb), or the script that builds it
 #   cars.json     make, model, years, length in metres, which way the nose points
 #   fix.json      per car: what to remove, repaint or repair
 # Needs Python with "bpy" (Blender) and numpy. Run in this folder, with an out/ folder:
-#   python studio.py close 12          four daylight close-ups, to look for badges
-#   python studio.py night 20 560 476 12   the night picture and three light zones
-# pack.py shows how those become pictures/<number>.jpg and <number>-l.jpg
-# (red, green, blue = front, front side, rear side). Every model is CC BY 4.0:
+#   python studio.py close 12                four daylight close-ups, to look for badges
+#   python studio.py night 28 760 646 12     the picture and its nine lights (bikes: studio.py bike b1 40 760 646)
+#   python roof.py 12                        where the car sits in the picture, for roof.txt
+#   python apppack.py                        makes car/<id>.jpg, -lights.jpg, small/ and garage.js (set its folders first)
 # credits.json has the makers, who must be credited wherever a picture is used.
 import bpy,sys,os,json,math,collections
 from mathutils import Vector,Matrix
@@ -197,7 +197,7 @@ if mode=="night":
     import time
     spp,W,H=int(sys.argv[2]),int(sys.argv[3]),int(sys.argv[4])
     for n in sys.argv[5:]:
-        if os.path.exists(f"out/{n}_n3.png"): continue
+        if os.path.exists(f"out/{n}_n3.png" if W<600 else f"out/{n}_a9.png"): continue
         t0=time.time();c,fx,ms,dim,info=load(n);S,bg,cam=scene(dim,1,spp,W,H);bg.inputs[1].default_value=0;D=bpy.data
         def area(nm,loc,rot,sx,sy,p,col=(1,1,1),spread=None):
             l=D.lights.new(nm,"AREA");l.shape="RECTANGLE";l.size=sx;l.size_y=sy;l.energy=p;l.color=col
@@ -218,9 +218,11 @@ if mode=="night":
             q.append(area("w",(hw+.28,y*k,.24),(0,-1.9,0),.1,.44*k,9))
         base=[area("top",(0,.2,3.2),(0,0,0),1.6,4.4*k,14,(.8,.88,1)),area("rim",(1.7,-.2,2.5),(0,.35,0),.25,4.4*k,20,(.8,.88,1),1.5),area("side",(-3.6,1.2,1.15),tq((-1,.1,.1)),.22,4.6,9,(.85,.9,1)),area("fr",(-2.2,-5.2,1.9),tq((-.5,-1,.32)),2.6,.3,8,(.85,.9,1))]
         aim=Vector((-.03,-.1,.62));eye=aim+(Vector((-4.35,-5.0,.98))-aim)*max(1,k*1.1);look(cam,eye,aim,60)
+        if W>600: P=[c_ for q in P for c_ in (q[:len(q)//3],q[len(q)//3:2*len(q)//3],q[2*len(q)//3:])]       # nine lights, as the app wants them
+        tag="a" if W>600 else "n"
         for j,on in enumerate([base]+P):
             for o in sum(P,base): o.hide_render=o not in on
-            S.render.filepath=f"{here}/out/{n}_n{j}.png";bpy.ops.render.render(write_still=True)
+            S.render.filepath=f"{here}/out/{n}_{tag}{j}.png";bpy.ops.render.render(write_still=True)
         print("DONE",n,round(time.time()-t0,1),flush=True)
 if mode=="bike":
     # bikes: a light in the engine bay, under the bars and under the tail, plus light strips by the wheels
@@ -244,9 +246,11 @@ if mode=="bike":
     P[2]+=[area("r",(0,L*.16,.33),(0,0,0),.1,.3,1.5),pt((-.15,L*.17,.62),.8),pt((.15,L*.17,.62),.8),area("rt",(0,L*.36,.82),(0,0,0),.12,.2,1.6),area("rw",(.25,L*.3,.25),(0,-1.9,0),.1,.4,5)]
     base=[area("top",(0,.1,2.6),(0,0,0),1.2,2.4,7,(.8,.88,1)),area("rim",(1.1,-.2,2.1),(0,.45,0),.2,2.4,12,(.8,.88,1),1.5),area("side",(-2.4,.5,1.4),tq((-1,.1,.3)),.3,2.6,9,(.85,.9,1)),area("fr",(-1.4,-3.0,1.7),tq((-.5,-1,.32)),1.4,.25,5,(.85,.9,1))]
     aim=Vector((0,-.03,.62));look(cam,aim+(Vector((-3.0,-2.35,.92))-aim)*1.0,aim,60)
+    if W>600: P=[list(c_) for q in P for c_ in __import__("numpy").array_split(__import__("numpy").array(q,dtype=object),3)]
+    tag="a" if W>600 else "n"
     for j,on in enumerate([base]+P):
         for o in sum(P,base): o.hide_render=o not in on
-        S.render.filepath=f"{here}/out/{n}_n{j}.png";bpy.ops.render.render(write_still=True)
+        S.render.filepath=f"{here}/out/{n}_{tag}{j}.png";bpy.ops.render.render(write_still=True)
     print("DONE",n)
 if mode=="photo":
     n=sys.argv[2];FIX.setdefault(n,{})["color"]=(.55,.56,.58);c,fx,ms,dim,info=load(n);S,bg,cam=scene(dim,4,24,900,540);bg.inputs[0].default_value=(.75,.82,.95,1);bg.inputs[1].default_value=.75

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>RGB Controller</title>
-<link rel="stylesheet" href="style.css?v=0d28c5ea">
+<link rel="stylesheet" href="style.css?v=193152e5">
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -167,6 +167,9 @@
         </div>
         <button class="btn btn-full hidden" id="disconnect-btn">Disconnect</button>
 
+        <h2>Your car</h2>
+        <button class="row car-row" id="car-btn"><img id="car-small" alt=""><span id="car-name"></span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+
         <div class="hidden" id="power-card">
           <h2>Outputs</h2>
           <p class="hint" id="outputs-hint">Each connector on your controller. Tap one to set what is plugged in.</p>
@@ -183,10 +186,23 @@
         </div>
 
         <h2>About</h2>
-        <div class="row">App version<span class="value" id="app-build">14271e</span></div>
+        <div class="row">App version<span class="value" id="app-build">dac442</span></div>
         <div class="row">Firmware<span class="value" id="firmware-ver">--</span></div>
         <div class="row">Controller<span class="value" id="hw-name">--</span></div>
         <button class="row" id="credits-btn">Credits<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+    </section>
+
+    <!-- ===== YOUR CAR, opened from Settings ===== -->
+    <section class="tab-content plain" id="tab-car">
+      <div class="page">
+        <button class="back" id="car-back"><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Settings</button>
+        <h1>Your car</h1>
+        <div class="car-stage"><canvas class="car" id="car-preview" role="img" aria-label="The car you chose, lit by what is playing"></canvas></div>
+        <input type="search" id="car-search" class="car-search" placeholder="Search make or model" aria-label="Search cars" autocomplete="off">
+        <div id="car-list"></div>
+        <p class="hint hidden" id="car-empty">No car matches that yet.</p>
+        <p class="hint">Your car shows on Scenes. The Driving page and friend line-ups show the Golf for now.</p>
       </div>
     </section>
 
@@ -249,10 +265,9 @@
         <button class="back" id="credits-back"><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Settings</button>
         <h1>Credits</h1>
         <p class="hint">This app uses work that other people made and shared. Thank you.</p>
-        <h2>Car</h2>
-        <div class="credit"><b>Golf R32 3D model</b><span>nickbroad, on Sketchfab</span>
-          <p>Changed for this app: repainted, badges and plates removed, relit and turned into pictures.</p>
-          <a href="https://sketchfab.com/3d-models/8171332b39be45e896a7fdf3c3e66354" target="_blank" rel="noopener">View the original</a><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
+        <h2>Cars</h2>
+        <p class="hint">The 3D models were changed for this app: most were repainted, badges, plates and lettering were taken off, and they were relit and turned into pictures. Makes and models are named only to say which car it is.</p>
+        <div id="car-credits"></div>
         <h2>Lettering</h2>
         <div class="credit"><b>Instrument Sans</b><span>The Instrument Sans Project Authors</span>
           <p>The typeface used across the app.</p>
@@ -285,7 +300,8 @@
 <script src="effects.js?v=5d7e1040"></script>
 <script src="looks.js?v=4eb38445"></script>
 <script src="controller.js?v=c2c32501"></script>
-<script src="car.js?v=848df4c2"></script>
-<script src="app.js?v=5b803183"></script>
+<script src="garage.js?v=ac807f7f"></script>
+<script src="car.js?v=1bcad407"></script>
+<script src="app.js?v=eb2b98c4"></script>
 </body>
 </html>

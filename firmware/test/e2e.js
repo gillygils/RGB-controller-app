@@ -421,6 +421,14 @@ function fakePorts(ids) {
       // Before connecting, scenes play on the car in the app, and nothing else.
       await ph.click("[data-scene=Fire]"); assert.strictEqual(await ph.textContent("#now-name"), "Fire"); await ph.evaluate(() => scrollTo(0, 0)); await sleep(200); assert(await ph.isVisible("#welcome") && await ph.isVisible("#speed"));
       await ph.click("#power-btn"); assert(await ph.isVisible("#off-note")); await ph.click("#off-note"); await ph.click("#stop-btn"); assert(/Nothing/.test(await ph.textContent("#now-name")));
+      // Your car: the Golf until another one is chosen, and the choice is remembered.
+      await ph.click("[data-tab=settings]"); assert(/Golf/.test(await ph.textContent("#car-name")));
+      await ph.click("#car-btn"); assert.strictEqual(await ph.locator(".car-item.active").getAttribute("data-car"), "front");
+      assert.deepStrictEqual(await ph.evaluate(async () => { const bad = []; for (const c of GARAGE) for (const f of [c.id, c.id + "-lights", "small/" + c.id]) if (!(await fetch("car/" + f + ".jpg", { method: "HEAD" })).ok) bad.push(f); return bad; }), [], "every car has its pictures");
+      await ph.fill("#car-search", "audi 2011"); assert(await ph.locator(".car-item:not(.hidden)").count() === 2); await ph.fill("#car-search", "zzz"); assert(await ph.isVisible("#car-empty")); await ph.fill("#car-search", "rx-7 fd");
+      await ph.click(".car-item:not(.hidden)"); await ph.click("#car-back"); assert(/RX-7 \(FD\)/.test(await ph.textContent("#car-name")));
+      await ph.reload(); assert(/RX-7 \(FD\)/.test(await ph.textContent("#car-name")), "remembered");
+      await ph.click("[data-tab=settings]"); await ph.click("#credits-btn"); assert(await ph.isVisible("text=nickbroad") && await ph.isVisible("text=Lexyc16 >> nth=0")); await ph.click("[data-tab=scenes]"); await ph.click("[data-scene=Police]");
       // Scrolling keeps the car in view, and starting a scene doesn't move the list.
       await ph.setViewportSize({ width: 390, height: 700 }); await ph.click("[data-cat=All]");
       await ph.evaluate(() => scrollTo(0, 900)); await sleep(200);

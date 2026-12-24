@@ -10,6 +10,7 @@
       colors: {},          // scene name -> the person's own colors
       speeds: {},          // scene name -> speed, when it is not the normal 5
       favorites: [],
+      car: "front",        // which picture in garage.js; front is the Golf
       power: true,
       brightness: 80,
       speed: 5,
@@ -122,23 +123,24 @@
     if (target === tab) { window.scrollTo(0, 0); return; }
     scrolls[tab] = window.scrollY;
     tab = target;
-    var nav = target === "credits" || target === "output" ? "settings" : target;
+    var sub = target === "credits" || target === "output" || target === "car", nav = sub ? "settings" : target;
     tabs.forEach(function (b) {
       b.classList.toggle("active", b.dataset.tab === nav);
       if (b.dataset.tab === nav) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
     panels.forEach(function (p) { p.classList.toggle("active", p.id === "tab-" + target); });
     if (target === "scenes") measure();
-    window.scrollTo(0, target === "credits" || target === "output" ? 0 : scrolls[target] || 0);
+    window.scrollTo(0, sub ? 0 : scrolls[target] || 0);
     if (target !== "output") endTest();
     scrolled();
     drawCar();
   }
   tabs.forEach(function (btn) { btn.addEventListener("click", function () { showTab(btn.dataset.tab); }); });
-  ["conn-badge", "welcome-btn", "credits-back", "output-back"].forEach(function (id) {
+  ["conn-badge", "welcome-btn", "credits-back", "output-back", "car-back"].forEach(function (id) {
     document.getElementById(id).addEventListener("click", function () { if (tab !== "settings") showTab("settings"); });
   });
   document.getElementById("credits-btn").addEventListener("click", function () { showTab("credits"); });
+  document.getElementById("car-btn").addEventListener("click", function () { showTab("car"); });
   function scrolled() {
     document.body.classList.toggle("scrolled", window.scrollY > 24 && tab !== "scenes");
     if (tab === "scenes") fold();
@@ -955,7 +957,7 @@
   var RATE = [.25, .4, .6, .8, 1, 1.3, 1.7, 2.1, 2.5, 3];      // the controller's speeds, see rgb_controller.cpp
   var BLINK = 500, OFF = [0, 0, 0];                            // BLINK_PERIOD_MS in firmware/src/config.h
   var carFront = document.getElementById("car-front"), carRear = document.getElementById("car-rear"), carRow = document.getElementById("car-row");
-  var cars = { scenes: CAR.Car(carFront), driving: CAR.Car(carRear), friends: CAR.Car(carRow) };
+  var cars = { scenes: CAR.Car(carFront), driving: CAR.Car(carRear), friends: CAR.Car(carRow), car: CAR.Car(document.getElementById("car-preview")) };
   var clock = 0, clockAt = 0, demoAt = 0, carLook = null, carKey = "";
 
   function rgb(hex) { var n = parseInt(hex.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; }
@@ -986,7 +988,7 @@
   }
   function lights(now) {
     var at = myLight(now), list = [], i, k;
-    if (tab === "scenes") {
+    if (tab === "scenes" || tab === "car") {
       for (i = 0; i < 9; i++) list.push(mean([0, 1, 2, 3].map(function (k) { return at(i * 4 + k, 36); })));
       return list;
     }
@@ -1010,21 +1012,72 @@
   function drawCar() {
     var car = cars[tab], now = performance.now();
     clock += Math.min(200, now - clockAt) * RATE[state.speed - 1]; clockAt = now;
-    if (!car || document.hidden || tab !== "scenes" && window.scrollY > 420) return;
+    if (!car || document.hidden || tab !== "scenes" && tab !== "car" && window.scrollY > 420) return;
     var together = tab === "friends" && !!conn && state.friendSync && state.syncCode > 0 && group && group.mates && group.mates.length > 0;
     var level = state.brightness ? .25 + state.brightness / 100 * .95 : 0;
     if (tab === "friends" && !together) {
       // On my own: just my car.
-      car.show("front");
+      car.show(myCar().id);
       var at = myLight(now), mine = [];
       for (var i = 0; i < 9; i++) mine.push(at(i, 9));
       car.draw(mine, level);
       return;
     }
-    car.show(tab === "scenes" ? "front" : tab === "driving" ? "rear" : "row" + Math.min(4, 1 + group.mates.length));
+    car.show(tab === "scenes" || tab === "car" ? myCar().id : tab === "driving" ? "rear" : "row" + Math.min(4, 1 + group.mates.length));
     car.draw(lights(now), tab === "driving" ? 1 : level);
   }
   (function frame() { requestAnimationFrame(frame); if (performance.now() - clockAt > 30) drawCar(); })();
+
+  // ── Your car ──
+  function myCar() { return GARAGE.find(function (c) { return c.id === state.car; }) || GARAGE.find(function (c) { return c.id === "front"; }); }
+  function carTitle(c) { return (c.make === "Bikes" ? "" : c.make + " ") + c.name; }
+  function make(tag, cls, text) { var el = document.createElement(tag); if (cls) el.className = cls; if (text) el.textContent = text; return el; }
+  var carSearch = document.getElementById("car-search"), carGroups = [];
+  GARAGE.forEach(function (c) {
+    var g = carGroups[carGroups.length - 1];
+    if (!g || g.make !== c.make) {
+      carGroups.push(g = { make: c.make, head: make("h2", "", c.make), items: [] });
+      document.getElementById("car-list").appendChild(g.head);
+    }
+    var el = make("button", "car-item"), img = make("img"), text = make("span", "", c.name);
+    el.dataset.car = c.id;
+    img.loading = "lazy"; img.alt = ""; img.width = 104; img.height = 56; img.src = "car/small/" + c.id + ".jpg";
+    text.appendChild(make("small", "", c.years));
+    el.appendChild(img); el.appendChild(text);
+    el.addEventListener("click", function () { state.car = c.id; save(); renderCar(); });
+    document.getElementById("car-list").appendChild(el);
+    g.items.push({ c: c, el: el });
+  });
+  function renderCar() {
+    var mine = myCar(), q = carSearch.value.trim().toLowerCase().split(/\s+/), any = false;
+    document.getElementById("car-name").textContent = carTitle(mine);
+    document.getElementById("car-small").src = "car/small/" + mine.id + ".jpg";
+    carGroups.forEach(function (g) {
+      var shown = 0;
+      g.items.forEach(function (i) {
+        var text = (carTitle(i.c) + " " + i.c.make + " " + i.c.years).toLowerCase(), hit = q.every(function (w) { return text.indexOf(w) >= 0; });
+        i.el.classList.toggle("hidden", !hit);
+        i.el.classList.toggle("active", i.c === mine);
+        i.el.setAttribute("aria-pressed", String(i.c === mine));
+        if (hit) shown++;
+      });
+      g.head.classList.toggle("hidden", !shown);
+      any = any || shown > 0;
+    });
+    document.getElementById("car-empty").classList.toggle("hidden", any);
+  }
+  carSearch.addEventListener("input", renderCar);
+  GARAGE.forEach(function (c) {
+    var box = make("div", "credit");
+    function link(text, url) { var a = make("a", "", text); a.href = url; a.target = "_blank"; a.rel = "noopener"; box.appendChild(a); }
+    box.appendChild(make("b", "", carTitle(c)));
+    if (c.uid) {
+      box.appendChild(make("span", "", "\u201c" + c.model + "\u201d by " + c.by + ", on Sketchfab")); box.appendChild(make("br"));
+      link("View the original", "https://sketchfab.com/3d-models/" + c.uid); link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/");
+    } else box.appendChild(make("span", "", "Modeled for this app by " + c.by));
+    document.getElementById("car-credits").appendChild(box);
+  });
+  renderCar();
 
   // ── Scenes: the car stays in view ──
   // The top of the page is fixed. The first bit of scrolling makes it shorter
@@ -1040,7 +1093,9 @@
     var safe = document.querySelector(".app-header").offsetHeight - 56, w = carFront.offsetWidth, small = window.innerHeight < 620;
     size.full = carFront.offsetHeight;
     size.safe = safe;
-    size.car = Math.max(0, size.full - Math.round(w * .367 + 53 + safe));
+    // A tall car gets a taller strip, up to a point.
+    var spot = CAR.place(myCar().id);
+    size.car = Math.max(0, size.full - Math.round(w * Math.min(.45, .85 * (spot.floor - spot.roof)) + 53 + safe));
     size.parts = folding.concat(small ? sliders : []).map(function (el) {
       return { el: el, h: el.offsetHeight ? el.offsetHeight + parseFloat(getComputedStyle(el).marginTop) : 0 };
     });

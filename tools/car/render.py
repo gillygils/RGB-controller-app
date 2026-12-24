@@ -1,4 +1,4 @@
-# Renders the car pictures in car/. Needs Python with the "bpy" package (Blender)
+# Renders the Golf pictures in car/. Needs Python with the "bpy" package (Blender)
 # and the model, "Golf R32" by nickbroad (CC BY 4.0), saved as car.glb here:
 # https://sketchfab.com/3d-models/8171332b39be45e896a7fdf3c3e66354
 #   ONLY=0 python render.py hero full 760 646 40      even lights and the base picture

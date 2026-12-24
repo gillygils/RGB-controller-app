@@ -1,11 +1,11 @@
 /* The car pictures. Each view is one normal picture of the car in the dark plus
  * one picture per light, packed 3 x 3 into a second file. Adding those up in the
  * colors that are playing lights the car for real: paint, floor and wall.
- * The renders are of nickbroad's Golf R32 (CC BY 4.0), see Credits in Settings. */
+ * Who made the 3D models is in garage.js and under Credits in Settings. */
 var CAR = (function () {
   "use strict";
 
-  var VIEWS = { front: 9, rear: 8, row2: 8, row3: 9, row4: 8 };      // lights in each
+  // Views: rear, row2, row3, row4 (all the Golf) and the front of every car in garage.js.
   var VERT = "attribute vec2 a;varying vec2 v;uniform vec2 crop;void main(){v=vec2(a.x*.5+.5,mix(crop.x,crop.y,.5-a.y*.5));gl_Position=vec4(a,0.,1.);}";
   var FRAG = "precision highp float;varying vec2 v;uniform vec2 crop;uniform sampler2D base,lamps;uniform vec3 light[9];" +
     "void main(){vec3 c=pow(texture2D(base,v).rgb,vec3(2.2))*.62;vec2 w=clamp(v,vec2(.0014),vec2(.9986));" +
@@ -19,9 +19,14 @@ var CAR = (function () {
     return new Promise(function (ok, no) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = no; i.src = "car/" + file + ".jpg"; });
   }
   var loaded = {};
+  var recent = [];                         // decoded pictures are big: keep the last few
   function load(view) {
+    recent = [view].concat(recent.filter(function (v) { return v !== view; }));
+    recent.splice(8).forEach(function (v) { delete loaded[v]; });
     return loaded[view] || (loaded[view] = Promise.all([picture(view), picture(view + "-lights")]).catch(function (e) { delete loaded[view]; throw e; }));
   }
+  // Where the car sits in its picture, 0-1 down.
+  function place(view) { return GARAGE.find(function (c) { return c.id === view; }) || { roof: .29, floor: .72 }; }
   function linear(v) { return Math.pow(v / 255, 2.2); }
 
   // One canvas. show(view) picks the car, draw(colors) lights it: one [r, g, b]
@@ -85,14 +90,14 @@ var CAR = (function () {
       if (!w || !h) return;
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
       // A flatter box shows less of the top and bottom, never a squashed car.
-      var part = ratio * box.height / box.width, mid = part < 1 ? Math.max(part / 2, Math.min(1 - part / 2, .51)) : .5;
+      var part = ratio * box.height / box.width, mid = part < 1 ? Math.max(part / 2, Math.min(1 - part / 2, (place(have).roof + place(have).floor) / 2 + .005)) : .5;
       crop[0] = mid - part / 2; crop[1] = mid + part / 2;
       gl.uniform2fv(at.crop, crop); gl.uniform3fv(at.light, smooth);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     // How far down the canvas the roof of the front view is, 0-1.
-    function roof() { return (.29 - crop[0]) / (crop[1] - crop[0]); }
+    function roof() { return (place(want).roof - crop[0]) / (crop[1] - crop[0]); }
     return { show: show, draw: draw, roof: roof };
   }
-  return { Car: Car, VIEWS: VIEWS };
+  return { Car: Car, place: place };
 })();
