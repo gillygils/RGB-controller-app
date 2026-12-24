@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>RGB Controller</title>
-<link rel="stylesheet" href="style.css?v=52899c5c">
-<meta name="theme-color" content="#0d0d14">
+<link rel="stylesheet" href="style.css?v=01c91039">
+<link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
@@ -13,323 +14,226 @@
   <div id="app">
 
     <header class="app-header">
-      <h1>RGB Controller</h1>
-      <button class="power-btn" id="power-btn" aria-label="Lights on or off" aria-pressed="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v9M6.6 6.6a8 8 0 1 0 10.8 0"/></svg>
-      </button>
       <button class="conn-badge" id="conn-badge" aria-label="Connection status">
         <span class="conn-dot" id="conn-dot"></span>
         <span id="conn-label">Disconnected</span>
+      </button>
+      <button class="power-btn" id="power-btn" aria-label="Lights on or off" aria-pressed="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v9M6.6 6.6a8 8 0 1 0 10.8 0"/></svg>
       </button>
     </header>
 
     <!-- ===== SCENES TAB ===== -->
     <section class="tab-content active" id="tab-scenes">
-      <div class="tab-scroll">
-        <button class="off-note hidden" id="off-note">The lights are off. Tap to turn them on.</button>
-
-        <div class="card">
-          <h3>My Animations</h3>
+      <h1 class="sr">Scenes</h1>
+      <!-- Scrolls up until the car is gone; what is playing and the categories stay. -->
+      <div class="deck">
+        <canvas class="car" id="car-front" role="img" aria-label="Your car, lit by what is playing"></canvas>
+        <div class="deck-body">
+          <button class="off-note hidden" id="off-note">The lights are off. Tap to turn them on.</button>
+          <div class="welcome" id="welcome">
+            <h2>Not connected</h2>
+            <button class="btn btn-primary" id="welcome-btn">Connect</button>
+          </div>
+          <div class="now-bar hidden" id="now-bar" aria-label="Now playing">
+            <div class="now-head">
+              <h2 class="now-name" id="now-name"></h2>
+              <button class="btn btn-sm" id="stop-btn">Stop</button>
+            </div>
+            <div class="now-colors" id="now-colors"></div>
+            <div class="now-sliders">
+              <label for="brightness">Brightness <span id="brightness-val">80%</span>
+                <input type="range" id="brightness" min="0" max="100" value="80">
+              </label>
+              <label for="speed" id="speed-row">Speed <span id="speed-val">5</span>
+                <input type="range" id="speed" min="1" max="10" value="5">
+              </label>
+            </div>
+          </div>
+          <div class="chips" id="scene-chips">
+            <input type="search" id="scene-search" class="scene-search" placeholder="Search" aria-label="Search scenes" autocomplete="off">
+          </div>
+        </div>
+      </div>
+      <div class="page">
+        <div id="mine" class="hidden">
           <div id="anim-list" class="anim-list"></div>
-          <label class="btn btn-outline btn-full anim-open">Open animation file<input type="file" id="anim-file" accept=".json,application/json" hidden></label>
+          <label class="btn btn-full anim-open">Open animation file<input type="file" id="anim-file" accept=".json,application/json" hidden></label>
         </div>
-
-        <div class="section-head">
-          <h2>Scenes</h2>
-          <p class="hint" id="scene-count"></p>
-        </div>
-        <input type="search" id="scene-search" class="scene-search" placeholder="Search scenes" aria-label="Search scenes">
-        <div class="chips" id="scene-chips"></div>
         <div class="scene-grid" id="scene-grid"></div>
         <p class="hint hidden" id="scene-empty"></p>
-      </div>
-      <div class="now-bar hidden" id="now-bar" aria-label="Now playing">
-        <div class="now-head">
-          <span class="now-name" id="now-name"></span>
-          <button class="btn btn-outline btn-sm" id="stop-btn">Stop</button>
-        </div>
-        <div class="now-colors" id="now-colors"></div>
-        <div class="now-sliders">
-          <label for="brightness">Brightness <span id="brightness-val">80%</span>
-            <input type="range" id="brightness" min="0" max="100" value="80">
-          </label>
-          <label for="speed" id="speed-row">Speed <span id="speed-val">5</span>
-            <input type="range" id="speed" min="1" max="10" value="5">
-          </label>
-        </div>
       </div>
     </section>
 
     <!-- ===== DRIVING TAB ===== -->
     <section class="tab-content" id="tab-driving">
-      <div class="tab-scroll">
-        <div class="section-head">
-          <h2>Driving Lights</h2>
-          <p class="hint">Configure lights for the road</p>
+      <canvas class="car" id="car-rear" role="img" aria-label="The back of your car, showing how the blinkers and brake light will look"></canvas>
+      <div class="page">
+        <h1>Blinkers</h1>
+        <div class="tabs" id="blinker-tabs" role="group" aria-label="Blinker animation">
+          <button data-blinker="sequential">Sweep</button><button data-blinker="standard">Flash</button><button data-blinker="chase">Chase</button>
+        </div>
+        <label class="row" for="blinker-color">Color<span class="value"><span class="color-label" id="blinker-color-label">#FF8800</span><input type="color" id="blinker-color" value="#ff8800"></span></label>
+        <div class="row"><div>One-touch blinker<small>Tap once for automatic blinks</small></div><label class="toggle"><input type="checkbox" id="one-touch-blinker" aria-label="One-touch blinker" checked><span class="toggle-track"></span></label></div>
+        <div class="row" id="blinker-cycles-wrap">Blinks per tap
+          <div class="segment-btns" id="blinker-cycles" role="group" aria-label="Blinks per tap"><button class="seg-btn active" data-val="3">3</button><button class="seg-btn" data-val="4">4</button></div>
         </div>
 
-        <div class="card">
-          <h3>DRL &amp; Startup</h3>
-          <div class="field">
-            <label for="startup-anim">Startup Animation</label>
-            <select id="startup-anim">
-              <option value="none">None</option>
-              <option value="fade">Fade In</option>
-              <option value="sequential" selected>Sequential Fill</option>
-              <option value="flash">Flash Intro</option>
-              <option value="rainbow">Rainbow Sweep</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="drl-style">Daytime lights, when nothing is playing</label>
-            <select id="drl-style">
-              <option value="off" selected>Off</option>
-              <option value="solid">Solid</option>
-              <option value="breathing">Breathing</option>
-            </select>
-          </div>
-          <div class="field">
-            <label for="drl-color">Daytime and startup color</label>
-            <div class="color-row">
-              <input type="color" id="drl-color" value="#ffffff">
-              <span class="color-label" id="drl-color-label">#FFFFFF</span>
-            </div>
-          </div>
-        </div>
+        <h2>Brakes</h2>
+        <label class="row" for="brake-color">Color<span class="value"><span class="color-label" id="brake-color-label">#FF0000</span><input type="color" id="brake-color" value="#ff0000"></span></label>
+        <div class="row"><div>Triple flash<small>Three quick flashes when braking, then solid</small></div><label class="toggle"><input type="checkbox" id="brake-flash" aria-label="Triple brake flash" checked><span class="toggle-track"></span></label></div>
 
-        <div class="card">
-          <h3>Blinkers</h3>
-          <div class="field">
-            <label for="blinker-style">Blinker Animation</label>
-            <select id="blinker-style">
-              <option value="sequential" selected>Sequential Sweep</option>
-              <option value="standard">Standard Flash</option>
-              <option value="chase">Chase</option>
-            </select>
-          </div>
-          <div class="toggle-row">
-            <div>
-              <span class="toggle-label">1-Touch Blinker</span>
-              <span class="toggle-desc">Tap once for automatic cycles</span>
-            </div>
-            <label class="toggle">
-              <input type="checkbox" id="one-touch-blinker" checked>
-              <span class="toggle-track"></span>
-            </label>
-          </div>
-          <div class="field" id="blinker-cycles-wrap">
-            <label for="blinker-cycles">Auto Blinker Cycles</label>
-            <div class="segment-btns" id="blinker-cycles">
-              <button class="seg-btn active" data-val="3">3</button>
-              <button class="seg-btn" data-val="4">4</button>
-            </div>
-          </div>
-          <div class="field">
-            <label for="blinker-color">Blinker Color</label>
-            <div class="color-row">
-              <input type="color" id="blinker-color" value="#ff8800">
-              <span class="color-label" id="blinker-color-label">#FF8800</span>
-            </div>
-          </div>
+        <h2>Startup and daytime</h2>
+        <div class="row"><label for="startup-anim">Startup animation</label>
+          <select id="startup-anim">
+            <option value="none">None</option>
+            <option value="fade">Fade in</option>
+            <option value="sequential" selected>Fill</option>
+            <option value="flash">Flash</option>
+            <option value="rainbow">Rainbow</option>
+          </select>
         </div>
-
-        <div class="card">
-          <h3>Brake Lights</h3>
-          <div class="toggle-row">
-            <div>
-              <span class="toggle-label">Triple Brake Flash</span>
-              <span class="toggle-desc">3 rapid flashes when braking, then solid</span>
-            </div>
-            <label class="toggle">
-              <input type="checkbox" id="brake-flash" checked>
-              <span class="toggle-track"></span>
-            </label>
-          </div>
-          <div class="field">
-            <label for="brake-color">Brake Color</label>
-            <div class="color-row">
-              <input type="color" id="brake-color" value="#ff0000">
-              <span class="color-label" id="brake-color-label">#FF0000</span>
-            </div>
-          </div>
+        <div class="row"><label for="drl-style">Daytime lights<small>When nothing is playing</small></label>
+          <select id="drl-style">
+            <option value="off" selected>Off</option>
+            <option value="solid">Solid</option>
+            <option value="breathing">Breathing</option>
+          </select>
         </div>
+        <label class="row" for="drl-color">Startup and daytime color<span class="value"><span class="color-label" id="drl-color-label">#FFFFFF</span><input type="color" id="drl-color" value="#ffffff"></span></label>
       </div>
     </section>
 
     <!-- ===== FRIENDS TAB ===== -->
     <section class="tab-content" id="tab-friends">
-      <div class="tab-scroll">
-        <div class="section-head">
-          <h2>Friends</h2>
-          <p class="hint">Line up next to each other and share one light show</p>
-        </div>
-
-        <div class="card">
-          <div class="toggle-row">
-            <div>
-              <span class="toggle-label">Sync with friends</span>
-              <span class="toggle-desc">Everyone needs the same code</span>
-            </div>
-            <label class="toggle">
-              <input type="checkbox" id="friend-sync" aria-label="Sync with friends">
-              <span class="toggle-track"></span>
-            </label>
-          </div>
-          <div id="friend-panel" class="friend-panel hidden">
-            <div id="share-code-display" class="code-display hidden">
-              <p class="code-label">Your sync code</p>
-              <div class="code-value" id="my-code"></div>
-            </div>
-            <div class="friend-actions">
-              <button class="btn btn-outline" id="share-code-btn">New Code</button>
-              <button class="btn btn-outline" id="enter-code-btn">Enter Friend Code</button>
-            </div>
-            <div id="enter-code-form" class="hidden">
-              <div class="code-input-row">
-                <input type="text" id="friend-code-input" maxlength="6" placeholder="000000" inputmode="numeric" pattern="[0-9]*">
-                <button class="btn btn-accent" id="pair-btn">Pair</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
+      <div class="row-car">
+        <canvas class="car wide" id="car-row" role="img" aria-label="Your line-up, lit by the show you share"></canvas>
+        <div id="lineup" class="lineup"></div>
+      </div>
+      <div class="page">
+        <h1 id="group-title">Friends</h1>
+        <p class="hint" id="friends-hint">Line up next to each other and share one light show.</p>
         <p class="hint hidden" id="group-old">Update the controller's firmware to line up with friends.</p>
+
         <div id="group-panel" class="hidden">
-          <div class="card">
-            <h3>Line-up</h3>
-            <div id="lineup" class="lineup"></div>
-            <p class="hint" id="lineup-note"></p>
-            <div class="spot-row">
-              <span class="toggle-label">My spot from the left</span>
-              <div class="stepper">
-                <button class="btn btn-outline btn-sm" id="spot-less" aria-label="Move left">&minus;</button>
-                <span id="spot">1</span>
-                <button class="btn btn-outline btn-sm" id="spot-more" aria-label="Move right">+</button>
-              </div>
-            </div>
-            <div class="toggle-row">
-              <div>
-                <span class="toggle-label">Flip my direction</span>
-                <span class="toggle-desc">Turn on if the light runs the wrong way on yours</span>
-              </div>
-              <label class="toggle">
-                <input type="checkbox" id="group-flip" aria-label="Flip my direction">
-                <span class="toggle-track"></span>
-              </label>
-            </div>
-          </div>
-
-          <div class="section-head">
-            <h2>Behavior</h2>
-            <p class="hint">How a scene is shared. Works with every scene.</p>
-          </div>
+          <p class="hint" id="lineup-note"></p>
           <div class="mode-list" id="mode-list"></div>
-
-          <div class="section-head">
-            <h2>Good together</h2>
-            <p class="hint">Tap one to play it with the behavior above</p>
+          <p class="hint" id="mode-text"></p>
+          <div class="row">My spot from the left
+            <div class="stepper">
+              <button id="spot-less" aria-label="Move left">&minus;</button>
+              <span id="spot">1</span>
+              <button id="spot-more" aria-label="Move right">+</button>
+            </div>
           </div>
+          <div class="row"><div>Flip my direction<small>Turn on if the light runs the wrong way on yours</small></div><label class="toggle"><input type="checkbox" id="group-flip" aria-label="Flip my direction"><span class="toggle-track"></span></label></div>
+        </div>
+
+        <div class="row"><div>Sync with friends<small>Everyone needs the same code</small></div><label class="toggle"><input type="checkbox" id="friend-sync" aria-label="Sync with friends"><span class="toggle-track"></span></label></div>
+        <div id="friend-panel" class="friend-panel hidden">
+          <div id="share-code-display" class="row hidden">Your code<span class="code-value" id="my-code"></span></div>
+          <div class="btn-row">
+            <button class="btn" id="share-code-btn">New code</button>
+            <button class="btn" id="enter-code-btn">Enter a code</button>
+          </div>
+          <div id="enter-code-form" class="btn-row hidden">
+            <input type="text" id="friend-code-input" maxlength="6" placeholder="000000" inputmode="numeric" pattern="[0-9]*" aria-label="Your friend's code">
+            <button class="btn btn-primary" id="pair-btn">Join</button>
+          </div>
+        </div>
+
+        <div id="group-more" class="hidden">
+          <h2>Good together</h2>
           <div class="group-grid" id="group-grid"></div>
         </div>
       </div>
     </section>
 
     <!-- ===== SETTINGS TAB ===== -->
-    <section class="tab-content" id="tab-settings">
-      <div class="tab-scroll">
-        <div class="section-head">
-          <h2>Settings</h2>
+    <section class="tab-content plain" id="tab-settings">
+      <div class="page">
+        <h1 id="conn-device">No controller connected</h1>
+        <p class="conn-line"><span class="conn-dot" id="conn-dot-lg"></span><span id="conn-info">Choose how to connect</span></p>
+        <div id="connect-btns" class="connect-btns">
+          <button class="btn btn-primary btn-full" data-connect="BLE">Connect with Bluetooth</button>
+          <button class="btn btn-full" data-connect="USB">Connect with USB cable</button>
+          <button class="btn btn-full" data-connect="Demo">Use demo controller</button>
         </div>
+        <button class="btn btn-full hidden" id="disconnect-btn">Disconnect</button>
 
-        <div class="card">
-          <h3>Controller Connection</h3>
-          <div class="conn-status-box" id="conn-status-box">
-            <div class="conn-status-row">
-              <span class="conn-dot-lg" id="conn-dot-lg"></span>
-              <div>
-                <div class="conn-device" id="conn-device">No controller connected</div>
-                <div class="conn-info" id="conn-info">Tap scan to find nearby controllers</div>
-              </div>
-            </div>
-          </div>
-          <div id="connect-btns" class="connect-btns">
-            <button class="btn btn-primary btn-full" data-connect="BLE">Connect with Bluetooth</button>
-            <button class="btn btn-outline btn-full" data-connect="USB">Connect with USB cable</button>
-            <button class="btn btn-outline btn-full" data-connect="Demo">Use demo controller</button>
-          </div>
-          <button class="btn btn-danger btn-full hidden" id="disconnect-btn">Disconnect</button>
-        </div>
-
-        <div class="card hidden" id="power-card">
-          <h3>LED Setup</h3>
+        <div class="hidden" id="power-card">
+          <h2>LED setup</h2>
           <p class="hint hidden" id="led-old">Update the controller's firmware to set the LED type and color order here.</p>
-          <div class="field" id="led-type-row">
-            <label for="led-type">LED type</label>
+          <div class="row" id="led-type-row"><label for="led-type">LED type</label>
             <select id="led-type">
               <option value="rgb">5V RGB (WS2812B)</option>
               <option value="rgbw">5V RGBW (SK6812 RGBW)</option>
               <option value="rgb12">12V RGB (SK6813HV, WS2815)</option>
             </select>
           </div>
-          <div class="field">
-            <label for="led-count">Number of LEDs</label>
+          <div id="led-order-row">
+            <div class="row"><label for="led-order">Color order</label>
+              <select id="led-order">
+                <option value="GRB">GRB</option><option value="RGB">RGB</option><option value="BRG">BRG</option><option value="RBG">RBG</option><option value="GBR">GBR</option><option value="BGR">BGR</option>
+              </select>
+            </div>
+            <div class="btn-row color-test">
+              <button class="btn" data-test="Solid Red">Red</button>
+              <button class="btn" data-test="Solid Green">Green</button>
+              <button class="btn" data-test="Solid Blue">Blue</button>
+            </div>
+            <p class="hint">Tap a color. If your lights show a different one, try another order until all three match.</p>
+          </div>
+          <div class="row"><label for="led-count">Number of LEDs</label>
             <input type="number" id="led-count" inputmode="numeric" min="1" max="300">
           </div>
-          <div class="field" id="led-order-row">
-            <label for="led-order">Color order</label>
-            <select id="led-order">
-              <option value="GRB">GRB</option><option value="RGB">RGB</option><option value="BRG">BRG</option><option value="RBG">RBG</option><option value="GBR">GBR</option><option value="BGR">BGR</option>
-            </select>
-            <div class="color-test">
-              <button class="btn btn-outline btn-sm" data-test="Solid Red">Red</button>
-              <button class="btn btn-outline btn-sm" data-test="Solid Green">Green</button>
-              <button class="btn btn-outline btn-sm" data-test="Solid Blue">Blue</button>
-            </div>
-            <p class="hint">Tap a color. If the LEDs show a different one, try another order until all three match.</p>
-          </div>
-          <div class="field">
-            <label for="max-ma">Power limit in milliamps</label>
+          <div class="row"><label for="max-ma">Power limit in milliamps</label>
             <input type="number" id="max-ma" inputmode="numeric" min="100" max="60000" step="100">
           </div>
-          <p class="hint">The controller dims the LEDs to stay under this. It can't tell what is powering them, so set it to about 80% of your supply's rating: 1600 for 2A, 4000 for 5A. Keep it at 500 if the LEDs run off USB.</p>
+          <p class="hint">The lights dim to stay under this. The controller can't tell what is powering them, so set it to about 80% of your supply's rating: 1600 for 2A, 4000 for 5A. Keep it at 500 if the lights run off USB.</p>
         </div>
 
-        <div class="card">
-          <h3>About</h3>
-          <div class="about-row"><span>App Version</span><span id="app-build">9b7107</span></div>
-          <div class="about-row"><span>Firmware</span><span id="firmware-ver">--</span></div>
-          <div class="about-row"><span>Controller</span><span id="hw-name">--</span></div>
-        </div>
+        <h2>About</h2>
+        <div class="row">App version<span class="value" id="app-build">0fbfd5</span></div>
+        <div class="row">Firmware<span class="value" id="firmware-ver">--</span></div>
+        <div class="row">Controller<span class="value" id="hw-name">--</span></div>
+        <button class="row" id="credits-btn">Credits<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+    </section>
+
+    <!-- ===== CREDITS, opened from Settings ===== -->
+    <section class="tab-content plain" id="tab-credits">
+      <div class="page">
+        <button class="back" id="credits-back"><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Settings</button>
+        <h1>Credits</h1>
+        <p class="hint">This app uses work that other people made and shared. Thank you.</p>
+        <h2>Car</h2>
+        <div class="credit"><b>Golf R32 3D model</b><span>nickbroad, on Sketchfab</span>
+          <p>Changed for this app: repainted, badges and plates removed, relit and turned into pictures.</p>
+          <a href="https://sketchfab.com/3d-models/8171332b39be45e896a7fdf3c3e66354" target="_blank" rel="noopener">View the original</a><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></div>
+        <h2>Lettering</h2>
+        <div class="credit"><b>Instrument Sans</b><span>The Instrument Sans Project Authors</span>
+          <p>The typeface used across the app.</p>
+          <a href="https://github.com/Instrument/instrument-sans" target="_blank" rel="noopener">View the original</a><a href="fonts/OFL.txt" target="_blank" rel="noopener">Open Font License</a></div>
+        <h2>Inside the controller</h2>
+        <div class="credit"><b>FastLED</b><span>FastLED and its contributors</span>
+          <p>Drives the LEDs.</p>
+          <a href="https://github.com/FastLED/FastLED" target="_blank" rel="noopener">View the original</a><a href="https://github.com/FastLED/FastLED/blob/master/LICENSE" target="_blank" rel="noopener">MIT license</a></div>
+        <div class="credit"><b>NimBLE-Arduino</b><span>h2zero and contributors</span>
+          <p>Handles Bluetooth.</p>
+          <a href="https://github.com/h2zero/NimBLE-Arduino" target="_blank" rel="noopener">View the original</a><a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noopener">Apache 2.0</a></div>
+        <div class="credit"><b>ArduinoJson</b><span>Beno&icirc;t Blanchon</span>
+          <p>Reads and writes messages from the app.</p>
+          <a href="https://github.com/bblanchon/ArduinoJson" target="_blank" rel="noopener">View the original</a><a href="https://github.com/bblanchon/ArduinoJson/blob/7.x/LICENSE.txt" target="_blank" rel="noopener">MIT license</a></div>
       </div>
     </section>
 
     <!-- ===== BOTTOM NAV ===== -->
     <nav class="bottom-nav" id="bottom-nav">
-      <button class="nav-btn active" data-tab="scenes" aria-label="Scenes">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
-        </svg>
-        <span>Scenes</span>
-      </button>
-      <button class="nav-btn" data-tab="driving" aria-label="Driving">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M5 17h14M5 17a2 2 0 01-2-2V9a2 2 0 012-2h14a2 2 0 012 2v6a2 2 0 01-2 2M7 21v-4M17 21v-4M9 7L7 3h10l-2 4"/>
-        </svg>
-        <span>Driving</span>
-      </button>
-      <button class="nav-btn" data-tab="friends" aria-label="Friends">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="8" cy="8" r="3.2"/><circle cx="16.5" cy="9" r="2.6"/><path d="M2 20c0-3.6 2.6-6 6-6s6 2.4 6 6M15 14.6c3.6-.6 7 1.5 7 5.4"/>
-        </svg>
-        <span>Friends</span>
-      </button>
-      <button class="nav-btn" data-tab="settings" aria-label="Settings">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="3"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
-          <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/>
-        </svg>
-        <span>Settings</span>
-      </button>
+      <button class="nav-btn active" data-tab="scenes">Scenes</button>
+      <button class="nav-btn" data-tab="driving">Driving</button>
+      <button class="nav-btn" data-tab="friends">Friends</button>
+      <button class="nav-btn" data-tab="settings">Settings</button>
     </nav>
 
   </div>
@@ -339,6 +243,7 @@
 <script src="effects.js?v=5d7e1040"></script>
 <script src="looks.js?v=4eb38445"></script>
 <script src="controller.js?v=1a3c0eef"></script>
-<script src="app.js?v=84fdb35b"></script>
+<script src="car.js?v=881b4f50"></script>
+<script src="app.js?v=b90e66b9"></script>
 </body>
 </html>

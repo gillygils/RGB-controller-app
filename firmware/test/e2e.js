@@ -49,7 +49,7 @@ function fakePorts(ids) {
 (async () => {
   const bin = build();
   require("child_process").execFileSync("node", [path.join(root, "tools/stamp.js"), "--check"], { stdio: "inherit" });
-  const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+  const types = { ".html": "text/html", ".jpg": "image/jpeg", ".woff2": "font/woff2", ".js": "text/javascript", ".css": "text/css" };
   const server = http.createServer((q, r) => {
     let f = path.join(root, decodeURIComponent(q.url.split("?")[0])); if (f.endsWith("/")) f += "index.html";
     fs.readFile(f, (e, d) => { r.writeHead(e ? 404 : 200, { "content-type": types[path.extname(f)] || "application/octet-stream" }); r.end(e ? "" : d); });
@@ -120,6 +120,7 @@ function fakePorts(ids) {
       await ph.click("[data-tab=settings]"); await ph.click("[data-connect=BLE]");
       await until("phone connected", async () => (await ph.textContent("#conn-device")) === "OCC-RGB-TEST");
       assert.strictEqual(await ph.inputValue("#max-ma"), "500");
+      await ph.click("#credits-btn"); assert(await ph.isVisible("text=nickbroad")); await ph.click("#credits-back"); assert(await ph.isVisible("#max-ma"));
       await ph.fill("#max-ma", "1600"); await ph.press("#max-ma", "Enter");
       await until("power limit reaches the Studio too", async () => /1600 mA/.test(await st.textContent("#power-note")));
       // LED setup from the phone, back to how it was afterwards.
@@ -174,14 +175,15 @@ function fakePorts(ids) {
       await until("studio knows", async () => /switched off/.test(await st.textContent("#power-note")));
       await ph.click("#off-note"); await until("on", async () => (await h.dump()).leds.some(x => x === "39ff14"));
       await until("anim list back", async () => /Night Drive/.test(await ph.textContent("#anim-list")));
-      await ph.click(".anim-main"); await until("back to custom", async () => (await seen(0)) === "00ff00");
+      await ph.click("[data-cat=Mine]"); await ph.click(".anim-main"); await until("back to custom", async () => (await seen(0)) === "00ff00");
       await ph.evaluate(() => { const b = document.getElementById("brightness"); for (let v = 80; v >= 17; v--) { b.value = v; b.dispatchEvent(new Event("input", { bubbles: true })); } });
       await until("brightness follows the slider", async () => (await h.dump()).brightness === 17);
       await ph.click(".anim-main"); await until("stopped means dark", async () => (await h.dump()).leds.every(x => x === "000000"));
       await ph.click("[data-tab=driving]"); await ph.selectOption("#drl-style", "solid");
       await until("daytime lights on", async () => (await seen(50)) === "ffffff");
+      for (const s of ["chase", "sequential"]) { await ph.click(`[data-blinker=${s}]`); await until("blinker " + s, async () => h.last.driving.blinker.style === s); }
       await ph.selectOption("#drl-style", "off"); await until("and off", async () => (await seen(50)) === "000000");
-      await ph.click("[data-tab=scenes]"); await ph.click('[data-scene="Neon Green Eyes"]'); await until("a scene is on while mapping starts", async () => (await seen(3)) === "39ff14");
+      await ph.click("[data-tab=scenes]"); await ph.click("[data-cat='Car Show']"); await ph.click('[data-scene="Neon Green Eyes"]'); await until("a scene is on while mapping starts", async () => (await seen(3)) === "39ff14");
 
       // Map mode: lights one LED at a time and moves on when a node is clicked.
       const dark = async () => (await h.dump()).leds.every(x => x === "000000");
@@ -337,7 +339,7 @@ function fakePorts(ids) {
       await ph.reload();
       await ph.click("[data-tab=settings]"); await ph.click("[data-connect=BLE]");
       await until("connected", async () => (await ph.textContent("#conn-device")) === "OCC-RGB-TEST");
-      await ph.click("[data-tab=scenes]"); await ph.click(".anim-main");
+      await ph.click("[data-tab=scenes]"); await ph.click("[data-cat=Mine]"); await ph.click(".anim-main");
       await until("playing on the LEDs", async () => shows(await h.dump()));
       await until("shown as playing", async () => /Playing/.test(await ph.textContent("#anim-list")));
       await ph.click(".anim-item .btn-danger"); await until("deleted", async () => /Nothing saved/.test(await ph.textContent("#anim-list")));
@@ -359,7 +361,7 @@ function fakePorts(ids) {
       await ph.click("[data-tab=settings]"); await ph.click("[data-connect=Demo]"); await ph.click("[data-tab=scenes]");
       await until("listed", async () => /Night Drive/.test(await ph.textContent("#anim-list")));
       await ph.click("[data-scene=Fire]"); await until("scene active", () => ph.locator("[data-scene=Fire].active").count());
-      await ph.click(".anim-main"); await until("playing", async () => /Playing/.test(await ph.textContent("#anim-list")));
+      await ph.click("[data-cat=Mine]"); await ph.click(".anim-main"); await until("playing", async () => /Playing/.test(await ph.textContent("#anim-list")));
     },
 
     async "board without our firmware gives a clear message"() {

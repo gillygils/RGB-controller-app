@@ -115,19 +115,27 @@
   var tabs = document.querySelectorAll(".nav-btn");
   var panels = document.querySelectorAll(".tab-content");
 
-  tabs.forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      var target = btn.dataset.tab;
-      tabs.forEach(function (b) { b.classList.toggle("active", b.dataset.tab === target); });
-      panels.forEach(function (p) { p.classList.toggle("active", p.id === "tab-" + target); });
-    });
-  });
+  var tab = "scenes", scrolls = {};      // each tab comes back where it was left
 
-  // Header connection badge navigates to settings
-  document.getElementById("conn-badge").addEventListener("click", function () {
-    tabs.forEach(function (b) { b.classList.toggle("active", b.dataset.tab === "settings"); });
-    panels.forEach(function (p) { p.classList.toggle("active", p.id === "tab-settings"); });
+  function showTab(target) {
+    if (target === tab) { window.scrollTo(0, 0); return; }
+    scrolls[tab] = window.scrollY;
+    tab = target;
+    var nav = target === "credits" ? "settings" : target;
+    tabs.forEach(function (b) {
+      b.classList.toggle("active", b.dataset.tab === nav);
+      if (b.dataset.tab === nav) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    });
+    panels.forEach(function (p) { p.classList.toggle("active", p.id === "tab-" + target); });
+    window.scrollTo(0, target === "credits" ? 0 : scrolls[target] || 0);
+    drawCar();
+  }
+  tabs.forEach(function (btn) { btn.addEventListener("click", function () { showTab(btn.dataset.tab); }); });
+  ["conn-badge", "welcome-btn", "credits-back"].forEach(function (id) {
+    document.getElementById(id).addEventListener("click", function () { if (tab !== "settings") showTab("settings"); });
   });
+  document.getElementById("credits-btn").addEventListener("click", function () { showTab("credits"); });
+  window.addEventListener("scroll", function () { document.body.classList.toggle("scrolled", window.scrollY > 24); }, { passive: true });
 
   // ── Power ──
   function setPower(on) {
@@ -149,7 +157,7 @@
   var chipsEl = document.getElementById("scene-chips");
   var searchEl = document.getElementById("scene-search");
   var sceneCat = "Popular";
-  var DOTS = 14;
+  var DOTS = 48;
 
   function colorsOf(s) { return state.colors[s.name] || s.colors; }
 
@@ -176,7 +184,7 @@
     var el = document.createElement("div"), cv = document.createElement("canvas");
     var name = document.createElement("span"), star = document.createElement("button");
     el.className = "scene-card"; el.dataset.scene = s.name;
-    cv.width = DOTS * 8; cv.height = 8;
+    cv.width = DOTS; cv.height = 1;
     name.className = "scene-name"; name.textContent = s.name;
     star.className = "scene-star"; star.setAttribute("aria-label", "Favorite " + s.name);
     el.appendChild(cv); el.appendChild(name); el.appendChild(star);
@@ -202,28 +210,38 @@
   cards.forEach(function (c) { watcher.observe(c.el); });
   setInterval(function () {
     if (document.hidden) return;
-    var now = Math.floor(performance.now()), level = 20000 + Math.floor(Math.abs(Math.sin(now / 170) * Math.sin(now / 410)) * 45000);
+    var now = Math.floor(performance.now()), level = musicLevel(now);
     cards.forEach(function (c) {
-      if (!c.seen) return;
-      c.ctx.clearRect(0, 0, DOTS * 8, 8);
-      for (var i = 0; i < DOTS; i++) {
-        var p = c.draw(i, DOTS, now, level);
-        c.ctx.fillStyle = "rgb(" + Math.max(26, p[0]) + "," + Math.max(26, p[1]) + "," + Math.max(38, p[2]) + ")";
-        c.ctx.beginPath(); c.ctx.arc(i * 8 + 4, 4, 3.4, 0, 7); c.ctx.fill();
-      }
+      if (c.seen) strip(c.ctx, DOTS, function (i) { return c.draw(i, DOTS, now, level); });
     });
   }, 50);
 
-  ["Favorites", "All"].concat(LOOKS.CATS).forEach(function (cat) {
+  function musicLevel(now) { return 20000 + Math.floor(Math.abs(Math.sin(now / 170) * Math.sin(now / 410)) * 45000); }
+  // A row of LEDs as one line of pixels, which the page stretches into a smooth
+  // bar. LEDs that are off stay a dark gray, so the bar never disappears.
+  function strip(ctx, n, at) {
+    var d = ctx.createImageData(n, 1);
+    for (var i = 0; i < n; i++) {
+      var p = at(i), dim = 30 * Math.max(0, 1 - Math.max(p[0], p[1], p[2]) / 90);
+      d.data[i * 4] = Math.max(dim, p[0]); d.data[i * 4 + 1] = Math.max(dim, p[1]); d.data[i * 4 + 2] = Math.max(dim, p[2]); d.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(d, 0, 0);
+  }
+
+  ["Favorites", "Mine", "All"].concat(LOOKS.CATS).forEach(function (cat) {
     var b = document.createElement("button");
     b.className = "chip"; b.textContent = cat; b.dataset.cat = cat;
-    b.addEventListener("click", function () { sceneCat = cat; searchEl.value = ""; renderScenes(); });
+    b.addEventListener("click", function () { sceneCat = cat; searchEl.value = ""; renderScenes();
+      // Start the new list at its top, without bringing the car back.
+      var folded = carFront.offsetHeight - document.querySelector(".app-header").offsetHeight - 26;
+      if (window.scrollY > folded) window.scrollTo(0, folded);
+    });
     chipsEl.appendChild(b);
   });
   searchEl.addEventListener("input", renderScenes);
 
   function renderScenes() {
-    var q = searchEl.value.trim().toLowerCase(), shown = 0;
+    var q = searchEl.value.trim().toLowerCase(), shown = 0, mine = !q && sceneCat === "Mine";
     cards.forEach(function (c) {
       var fav = state.favorites.indexOf(c.s.name) >= 0;
       var show = q ? (c.s.name + " " + c.s.cat).toLowerCase().indexOf(q) >= 0
@@ -234,9 +252,9 @@
       if (show) shown++;
     });
     chipsEl.querySelectorAll(".chip").forEach(function (b) { b.classList.toggle("active", !q && b.dataset.cat === sceneCat); });
-    document.getElementById("scene-count").textContent = LOOKS.SCENES.length + " to choose from. Play one, then change its colors, speed and brightness at the bottom.";
     var empty = document.getElementById("scene-empty");
-    empty.classList.toggle("hidden", shown > 0);
+    empty.classList.toggle("hidden", shown > 0 || mine);
+    document.getElementById("mine").classList.toggle("hidden", !mine);
     empty.textContent = q ? "No scene matches that." : "Tap the star on a scene to keep it here.";
     document.querySelectorAll("[data-test]").forEach(function (b) { b.classList.toggle("on", !!conn && state.scene === b.dataset.test); });
     renderNow();
@@ -251,7 +269,8 @@
     // An animation from the Studio has its own timing.
     document.getElementById("speed-row").classList.toggle("hidden", !state.scene);
     document.getElementById("now-bar").classList.toggle("hidden", !conn);
-    document.getElementById("tab-scenes").classList.toggle("playing", !!conn);
+    document.getElementById("welcome").classList.toggle("hidden", !!conn);
+    renderTitle();
     if (nowFor !== s) {
       nowFor = s;
       box.innerHTML = "";
@@ -270,7 +289,7 @@
           box.appendChild(input);
         });
         var reset = document.createElement("button");
-        reset.className = "btn btn-outline btn-sm"; reset.textContent = "Reset"; reset.setAttribute("aria-label", "Original colors");
+        reset.className = "btn btn-sm"; reset.textContent = "Reset"; reset.setAttribute("aria-label", "Original colors");
         reset.addEventListener("click", function () { delete state.colors[s.name]; save(); recolored(s); renderNow(); });
         box.appendChild(reset);
       }
@@ -290,7 +309,7 @@
   var brightnessVal = document.getElementById("brightness-val");
   brightnessEl.addEventListener("input", function () {
     state.brightness = parseInt(brightnessEl.value, 10);
-    brightnessVal.textContent = state.brightness + "%";
+    showLevels();
     save();
     send("set", { brightness: state.brightness });
   });
@@ -300,7 +319,7 @@
   var speedVal = document.getElementById("speed-val");
   speedEl.addEventListener("input", function () {
     state.speed = parseInt(speedEl.value, 10);
-    speedVal.textContent = state.speed;
+    showLevels();
     if (state.scene) state.speeds[state.scene] = state.speed;
     save();
     send("set", { speed: state.speed });
@@ -311,7 +330,7 @@
   var drlStyleEl = document.getElementById("drl-style");
   var drlColorEl = document.getElementById("drl-color");
   var drlColorLabel = document.getElementById("drl-color-label");
-  var blinkerStyleEl = document.getElementById("blinker-style");
+  var blinkerTabs = document.querySelectorAll("[data-blinker]");
   var oneTouchEl = document.getElementById("one-touch-blinker");
   var cyclesWrap = document.getElementById("blinker-cycles-wrap");
   var blinkerColorEl = document.getElementById("blinker-color");
@@ -323,6 +342,8 @@
   function showLevels() {
     brightnessEl.value = state.brightness; brightnessVal.textContent = state.brightness + "%";
     speedEl.value = state.speed; speedVal.textContent = state.speed;
+    brightnessEl.style.setProperty("--at", state.brightness + "%");
+    speedEl.style.setProperty("--at", (state.speed - 1) / 9 * 100 + "%");
   }
 
   // Show the current state on every control.
@@ -332,7 +353,7 @@
     put(startupEl, state.startupAnim);
     put(drlStyleEl, state.drlStyle);
     put(drlColorEl, state.drlColor); drlColorLabel.textContent = state.drlColor.toUpperCase();
-    put(blinkerStyleEl, state.blinkerStyle);
+    showBlinker();
     oneTouchEl.checked = state.oneTouchBlinker;
     cyclesWrap.classList.toggle("hidden", !state.oneTouchBlinker);
     cyclesBtns.forEach(function (b) { b.classList.toggle("active", parseInt(b.dataset.val, 10) === state.blinkerCycles); });
@@ -368,7 +389,15 @@
   }
   bindSelect(startupEl, "startupAnim");
   bindSelect(drlStyleEl, "drlStyle");
-  bindSelect(blinkerStyleEl, "blinkerStyle");
+  function showBlinker() {
+    blinkerTabs.forEach(function (b) {
+      b.classList.toggle("active", b.dataset.blinker === state.blinkerStyle);
+      b.setAttribute("aria-pressed", String(b.dataset.blinker === state.blinkerStyle));
+    });
+  }
+  blinkerTabs.forEach(function (b) {
+    b.addEventListener("click", function () { state.blinkerStyle = b.dataset.blinker; showBlinker(); demoAt = performance.now(); save(); send("driving", buildDrivingPayload()); });
+  });
 
   function bindColor(el, labelEl, key) {
     el.addEventListener("input", function () {
@@ -475,7 +504,7 @@
       main.appendChild(title); main.appendChild(sub);
       main.addEventListener("click", function () { playAnim(name, !!there); });
       var del = document.createElement("button");
-      del.className = "btn btn-danger btn-sm";
+      del.className = "btn btn-sm btn-danger";
       del.textContent = "Delete";
       del.addEventListener("click", function () { deleteAnim(name, !!there); });
       item.appendChild(main); item.appendChild(del);
@@ -630,15 +659,17 @@
   ];
   var GROUP_SCENES = ["Knight Rider", "Comet", "Rainbow Wave", "Cylon Blue", "Red Hunter", "Drift King", "Ping Pong", "Stacker",
     "Rainbow Comet", "Curtain", "Color Wipe", "Meteor Shower", "Heartbeat", "Police", "Ocean Wave", "Theater Chase"].sort(LOOKS.byName);
-  var CAR = 9;               // dots per vehicle in the previews
+  var CAR_LEDS = 9;          // LEDs per vehicle in the previews
+  var oneCar = document.createElement("canvas").getContext("2d");
+  oneCar.canvas.width = CAR_LEDS; oneCar.canvas.height = 1;
 
   // What dot i of vehicle v shows, the way the controllers work it out.
   function groupDot(draw, look, mode, v, count, i, c) {
-    if (mode === 1) return draw(v * CAR + i, count * CAR, c, 30000);
-    if (mode === 2 && v * 2 >= count) i = CAR - 1 - i;
+    if (mode === 1) return draw(v * CAR_LEDS + i, count * CAR_LEDS, c, 30000);
+    if (mode === 2 && v * 2 >= count) i = CAR_LEDS - 1 - i;
     if (mode === 3 && Math.floor(c / look.cycle) % count !== v) return [0, 0, 0];
     if (mode === 4) c += Math.floor(look.cycle * (count - v) / count);
-    return draw(i, CAR, c, 30000);
+    return draw(i, CAR_LEDS, c, 30000);
   }
   var groupViews = [];       // {ctx, el, mode or null for the chosen one, look()}
   function groupCanvas(mode, look) {
@@ -649,28 +680,32 @@
   function groupCount() { return Math.max(2, Math.min(4, 1 + (group && group.mates ? group.mates.length : 0))); }
   setInterval(function () {
     if (document.hidden || !document.getElementById("tab-friends").classList.contains("active")) return;
-    var now = Math.floor(performance.now()), n = groupCount(), w = n * CAR * 8 + (n - 1) * 10;
+    var now = Math.floor(performance.now()), n = groupCount();
     groupViews.forEach(function (g) {
       var box = g.cv.getBoundingClientRect();
       if (!box.width || box.bottom < 0 || box.top > window.innerHeight) return;
-      if (g.cv.width !== w) { g.cv.width = w; g.cv.height = 8; }
-      g.ctx.clearRect(0, 0, w, 8);
+      var w = Math.round(box.width * 2), gap = 14, each = (w - gap * (n - 1)) / n;
+      if (g.cv.width !== w) { g.cv.width = w; g.cv.height = 16; }
+      g.ctx.clearRect(0, 0, w, 16);
       var look = g.look(), mode = g.mode == null ? group ? group.mode : 0 : g.mode, draw = LOOKS.sampler(look);
-      for (var v = 0; v < n; v++) for (var i = 0; i < CAR; i++) {
-        var p = groupDot(draw, look, mode, v, n, i, now);
-        g.ctx.fillStyle = "rgb(" + Math.max(26, p[0]) + "," + Math.max(26, p[1]) + "," + Math.max(38, p[2]) + ")";
-        g.ctx.beginPath(); g.ctx.arc(v * (CAR * 8 + 10) + i * 8 + 4, 4, 3.4, 0, 7); g.ctx.fill();
+      for (var v = 0; v < n; v++) {
+        strip(oneCar, CAR_LEDS, function (i) { return groupDot(draw, look, mode, v, n, i, now); });
+        g.ctx.save();
+        g.ctx.beginPath();
+        if (g.ctx.roundRect) g.ctx.roundRect(v * (each + gap), 0, each, 16, 8); else g.ctx.rect(v * (each + gap), 0, each, 16);
+        g.ctx.clip();
+        g.ctx.drawImage(oneCar.canvas, v * (each + gap), 0, each, 16);
+        g.ctx.restore();
       }
     });
   }, 50);
   function lookOf(s) { return LOOKS.pack(s, colorsOf(s)); }
 
   var modeEls = MODES.map(function (m, i) {
-    var el = document.createElement("button"), t = document.createElement("span"), d = document.createElement("span");
+    var el = document.createElement("button"), t = document.createElement("span");
     el.className = "mode-item"; el.dataset.mode = i;
     t.className = "mode-name"; t.textContent = m.name;
-    d.className = "mode-text"; d.textContent = m.text;
-    el.appendChild(t); el.appendChild(groupCanvas(i, function () { return lookOf(LOOKS.find(state.scene) || LOOKS.find("Knight Rider")); })); el.appendChild(d);
+    el.appendChild(t); el.appendChild(groupCanvas(i, function () { return lookOf(LOOKS.find(state.scene) || LOOKS.find("Knight Rider")); }));
     el.addEventListener("click", function () { group.mode = i; renderGroup(); send("sync", { mode: i }); });
     document.getElementById("mode-list").appendChild(el);
     return el;
@@ -679,7 +714,7 @@
     var s = LOOKS.find(name), el = document.createElement("button"), t = document.createElement("span");
     el.className = "scene-card"; el.dataset.group = name;
     t.className = "scene-name"; t.textContent = name;
-    el.appendChild(groupCanvas(null, function () { return lookOf(s); })); el.appendChild(t);
+    el.appendChild(t); el.appendChild(groupCanvas(null, function () { return lookOf(s); }));
     el.addEventListener("click", function () { if (state.scene === name) stopAll(); else playScene(s); renderGroup(); });
     document.getElementById("group-grid").appendChild(el);
     return el;
@@ -698,15 +733,17 @@
   function renderGroup() {
     var on = !!conn && state.friendSync && state.syncCode > 0, able = !!group && group.pos !== undefined;
     document.getElementById("group-old").classList.toggle("hidden", !conn || able);
-    document.getElementById("group-panel").classList.toggle("hidden", !on || !able);
+    ["group-panel", "group-more"].forEach(function (id) { document.getElementById(id).classList.toggle("hidden", !on || !able); });
+    document.getElementById("friends-hint").classList.toggle("hidden", on && able);
+    renderTitle();
     groupEls.forEach(function (el) { el.classList.toggle("active", state.scene === el.dataset.group); });
-    if (!on || !able) return;
-    var all = [{ name: "You", pos: group.pos, me: true }].concat(group.mates), box = document.getElementById("lineup");
-    all.sort(function (a, b) { return a.pos - b.pos; });
+    var box = document.getElementById("lineup");
     box.innerHTML = "";
-    all.forEach(function (m) {
+    if (!on || !able) return;
+    var line = lineUp();
+    line.all.forEach(function (m, i) {
       var el = document.createElement("div"), n = document.createElement("span"), t = document.createElement("span");
-      el.className = "lineup-item" + (m.me ? " me" : "");
+      el.className = "lineup-item" + (m.me ? " me" : "") + (i < line.from || i >= line.from + 4 ? " hidden" : "");
       n.className = "lineup-spot"; n.textContent = m.pos;
       t.textContent = m.name;
       el.appendChild(n); el.appendChild(t);
@@ -715,11 +752,99 @@
     var shared = group.mates.some(function (m) { return m.pos === group.pos; });
     document.getElementById("lineup-note").textContent = !group.mates.length
       ? "No friends heard yet. They need the same code, sync turned on, and a scene from the app rather than a Studio animation."
-      : shared ? "Someone else is on spot " + group.pos + " too. One of you should move." : "Left to right, seen by the people watching you.";
+      : shared ? "Someone else is on spot " + group.pos + " too. One of you should move." : "Left to right, seen by the people watching you." + (line.all.length > 4 ? " Showing 4 of " + line.all.length + "." : "");
     document.getElementById("spot").textContent = group.pos;
     document.getElementById("group-flip").checked = !!group.flip;
     modeEls.forEach(function (el, i) { el.classList.toggle("active", group.mode === i); });
+    document.getElementById("mode-text").textContent = (MODES[group.mode] || MODES[0]).text + ".";
   }
+
+  // Everyone from left to right. The picture has room for four, me included.
+  function lineUp() {
+    var all = [{ name: "You", pos: group.pos, me: true }].concat(group.mates || []);
+    all.sort(function (a, b) { return a.pos - b.pos; });
+    var me = all.findIndex(function (m) { return m.me; });
+    return { all: all, from: Math.max(0, Math.min(me - 1, all.length - 4)) };
+  }
+  function renderTitle() {
+    var on = !!conn && state.friendSync && state.syncCode > 0 && !!group && group.pos !== undefined;
+    document.getElementById("group-title").textContent = on ? state.scene || "Nothing playing" : "Friends";
+  }
+
+  // ── The car, lit by what is really playing ──
+  var RATE = [.25, .4, .6, .8, 1, 1.3, 1.7, 2.1, 2.5, 3];      // the controller's speeds, see rgb_controller.cpp
+  var BLINK = 500, OFF = [0, 0, 0];                            // BLINK_PERIOD_MS in firmware/src/config.h
+  var carFront = document.getElementById("car-front"), carRear = document.getElementById("car-rear"), carRow = document.getElementById("car-row");
+  var cars = { scenes: CAR.Car(carFront), driving: CAR.Car(carRear), friends: CAR.Car(carRow) };
+  var clock = 0, clockAt = 0, demoAt = 0, carLook = null, carKey = "";
+
+  function rgb(hex) { var n = parseInt(hex.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; }
+  function times(c, k) { return [c[0] * k, c[1] * k, c[2] * k]; }
+  function mean(list) { return [0, 1, 2].map(function (k) { return list.reduce(function (a, c) { return a + c[k]; }, 0) / list.length; }); }
+  function playingLook() {
+    var s = LOOKS.find(state.scene);
+    if (!s) return carKey = "", null;
+    var key = s.name + colorsOf(s).join();
+    if (key !== carKey) { carKey = key; carLook = lookOf(s); carLook.draw = LOOKS.sampler(carLook); }
+    return carLook;
+  }
+  // LED i of n on my own car, whatever the reason it is lit.
+  function myLight(now) {
+    var look = playingLook(), level = musicLevel(now);
+    if (!conn || !state.power) return function () { return OFF; };
+    if (look) return function (i, n) { return look.draw(i, n, Math.floor(clock), level); };
+    if (playingAnim || conn.state.live) return function () { return [120, 120, 125]; };     // a Studio animation: its colors are not known here
+    if (state.drlStyle === "off") return function () { return OFF; };
+    var drl = times(rgb(state.drlColor), state.drlStyle === "breathing" ? .62 + .38 * Math.sin(now / 1000 * Math.PI) : 1);
+    return function () { return drl; };
+  }
+  // The same patterns as drawBlinker() in firmware/src/driving.cpp; p is 0-1 outwards.
+  function blinkerAt(p, t) {
+    var phase = t % BLINK / BLINK, on = state.blinkerStyle === "standard" ? phase < .5
+      : state.blinkerStyle === "chase" ? Math.abs(p - phase) < .2 : p <= phase / .7;
+    return on ? rgb(state.blinkerColor) : OFF;
+  }
+  function lights(now) {
+    var at = myLight(now), list = [], i, k;
+    if (tab === "scenes") {
+      for (i = 0; i < 9; i++) list.push(mean([0, 1, 2, 3].map(function (k) { return at(i * 4 + k, 36); })));
+      return list;
+    }
+    if (tab === "driving") {
+      // One tap of the blinker, then the brakes, over and over.
+      var blinks = (state.oneTouchBlinker ? state.blinkerCycles : 3) * BLINK, t = (now - demoAt) % (blinks + 3300), b = t - blinks - 700;
+      for (k = 0; k < 2; k++) for (i = 0; i < 3; i++) list.push(t < blinks ? blinkerAt((i + .5) / 3, t) : OFF);
+      list.push(b < 0 || b > 1900 || state.brakeFlash && b < 300 && Math.floor(b / 50) % 2 ? OFF : rgb(state.brakeColor));
+      list.push(times(mean([0, 1, 2, 3, 4, 5, 6, 7].map(function (k) { return at(k, 8); })), .85));
+      return list;
+    }
+    var line = lineUp(), n = line.all.length, shown = Math.min(4, n), look = playingLook(), parts = { 2: 4, 3: 3, 4: 2 }[shown];
+    for (var v = 0; v < shown; v++) for (i = 0; i < parts; i++) {
+      var some = [];
+      for (k = Math.floor(i * CAR_LEDS / parts); k < Math.ceil((i + 1) * CAR_LEDS / parts); k++)
+        some.push(look && state.power ? groupDot(look.draw, look, group.mode, line.from + v, n, k, Math.floor(clock)) : at(k, CAR_LEDS));
+      list.push(mean(some));
+    }
+    return list;
+  }
+  function drawCar() {
+    var car = cars[tab], now = performance.now();
+    clock += Math.min(200, now - clockAt) * RATE[state.speed - 1]; clockAt = now;
+    if (!car || document.hidden || window.scrollY > 420) return;
+    var together = tab === "friends" && !!conn && state.friendSync && state.syncCode > 0 && group && group.mates && group.mates.length > 0;
+    var level = state.brightness ? .25 + state.brightness / 100 * .95 : 0;
+    if (tab === "friends" && !together) {
+      // On my own: just my car.
+      car.show("front");
+      var at = myLight(now), mine = [];
+      for (var i = 0; i < 9; i++) mine.push(at(i, 9));
+      car.draw(mine, level);
+      return;
+    }
+    car.show(tab === "scenes" ? "front" : tab === "driving" ? "rear" : "row" + Math.min(4, 1 + group.mates.length));
+    car.draw(lights(now), tab === "driving" ? 1 : level);
+  }
+  (function frame() { requestAnimationFrame(frame); if (performance.now() - clockAt > 30) drawCar(); })();
 
   function send(cmd, args) { if (conn) conn.latest(cmd, args); }
 
