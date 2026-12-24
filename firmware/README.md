@@ -9,28 +9,24 @@ and the phone app (`/`) talk to it over USB or Bluetooth.
 |---|---|
 | `esp32s3` (default) | Any ESP32-S3 with at least 8MB flash: ESP32-S3-DevKitM-1 (same ESP32-S3-MINI-1 module as our own board), ESP32-S3-DevKitC-1 |
 | `esp32dev` | Original ESP32 boards with 4MB flash (ESP-WROOM-32, "DevKit V1") |
+| `gils_board` | Only our own 8-output controller board, once it is made. Not tried on a real board yet |
 
 ESP32-C3, C6 and S2 boards are not supported.
 
 ## Wiring
 
-| Signal | ESP32-S3 | Original ESP32 |
-|---|---|---|
-| Output 1 data | GPIO 5 | GPIO 5 |
-| Output 2 | GPIO 4 | GPIO 4 |
-| Output 3 | GPIO 15 | GPIO 16 |
-| Output 4 | GPIO 16 | GPIO 17 |
-| Output 5 | GPIO 17 | GPIO 18 |
-| Output 6 | GPIO 18 | GPIO 19 |
-| Output 7 | GPIO 21 | GPIO 21 |
-| Output 8 | GPIO 47 | GPIO 22 |
-| Left blinker (pull to GND) | GPIO 6 | GPIO 25 |
-| Right blinker (pull to GND) | GPIO 7 | GPIO 26 |
-| Brake (pull to GND) | GPIO 8 | GPIO 27 |
-| Microphone for Music Sync (optional) | GPIO 1 | GPIO 36 |
+| Signal | ESP32-S3 dev board | Original ESP32 | Our own board |
+|---|---|---|---|
+| Outputs 1 to 8 data | GPIO 5, 4, 15, 16, 17, 18, 21, 47 | GPIO 5, 4, 16, 17, 18, 19, 21, 22 | GPIO 4, 5, 6, 7, 15, 16, 17, 18 |
+| Left blinker (pull to GND) | GPIO 6 | GPIO 25 | GPIO 9 |
+| Right blinker (pull to GND) | GPIO 7 | GPIO 26 | GPIO 10 |
+| Brake (pull to GND) | GPIO 8 | GPIO 27 | GPIO 8 |
+| Reverse (pull to GND) | GPIO 9 | GPIO 33 | GPIO 12 |
+| Microphone for Music Sync (optional) | GPIO 1 | GPIO 36 | GPIO 1 |
+| Level shifters on (low) | not used | not used | GPIO 38 |
+| Status LED (WS2812B type) | not used | not used | GPIO 2 |
 
-- The output pins are `OUTPUT_PINS` in `src/config.h`, in order. Change them there for
-  your own board. In the app, Settings > Outputs says what is on each: LED type and
+- All pins are in `src/config.h`. Our own board has its own build, `gils_board`. In the app, Settings > Outputs says what is on each: LED type and
   count, where it is, and whether it is a blinker, brake or daytime light.
 - All outputs together can have 800 LEDs. The chip sends to two or three outputs at a
   time, so many long strips lower the frame rate.
@@ -61,6 +57,7 @@ open this `firmware` folder, plug the board in and press Upload. Or:
 ```bash
 pio run -t upload                 # ESP32-S3
 pio run -e esp32dev -t upload     # original ESP32
+pio run -e gils_board -t upload   # our own 8-output board, nothing else
 ```
 
 If upload can't connect, hold BOOT, tap RESET, release BOOT, and try again.
@@ -88,7 +85,7 @@ controller {"f":1}
 | `stop` | with `out`, that output plays along with the rest again |
 | `driving` | `startup`, `drl`, `blinker`, `brake` |
 | `out.list` | the 8 outputs. Ask again when `outRev` in the state changes |
-| `out.set` | `n` 0-7 and any of `leds`, `type` "rgb" "rgbw" "rgb12", `order`, `side` "none" "front" "right" "rear" "left", `flip`, `jobs` (1 left blinker, 2 right blinker, 4 brake, 8 daytime light), `name` |
+| `out.set` | `n` 0-7 and any of `leds`, `type` "rgb" "rgbw" "rgb12", `order`, `side` "none" "front" "right" "rear" "left", `flip`, `jobs` (1 left blinker, 2 right blinker, 4 brake, 8 daytime light, 16 reverse), `name` |
 | `out.find` | `n`: blinks that output for 3 seconds |
 | `config` | `leds` 1-300, `maxMa`, `rgbw`, `volts` 5 or 12, `order` "GRB" |
 | `up.begin` / `up.data` / `up.end` | `size`, `crc` / `off`, `d` (base64) / `play` |

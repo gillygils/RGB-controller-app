@@ -98,3 +98,8 @@ void bleSend(int link, const char* data, size_t len) {
         data += n; len -= n;
     }
 }
+
+bool bleConnected() {
+    for (Slot& s : slots) if (s.conn != BLE_HS_CONN_HANDLE_NONE) return true;
+    return false;
+}

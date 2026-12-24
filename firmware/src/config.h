@@ -2,27 +2,41 @@
 #include <Arduino.h>
 #include <FastLED.h>
 
-#define FW_VERSION         "1.6.0"
+#define FW_VERSION         "1.7.0"
 #define PROTO_VERSION      2
 
 // ---------------------------------------------------------------- pins
 // Inputs are ACTIVE LOW with the internal pull-up: pull the pin to GND to
 // signal. They are 3.3V pins. Never wire 12V car signals to them directly;
 // use an optocoupler per input.
-#if defined(CONFIG_IDF_TARGET_ESP32S3)
-  // Avoid on the S3: 0/3/45/46 (boot straps), 19/20 (USB), 26-32 (flash),
-  // 22-25 (do not exist).
-  // Outputs 1 to 8. Change these to match your own board.
+// Avoid on the S3: 0/3/45/46 (boot straps), 19/20 (USB), 26-32 (flash),
+// 22-25 (do not exist).
+#if defined(GILS_BOARD)
+  // Our own controller board (ESP32-S3-MINI-1), net names in brackets. Taken from
+  // the schematic; not tried on a real board yet.
+  #define OUTPUT_PINS        4, 5, 6, 7, 15, 16, 17, 18       // [LED_D1 .. LED_D8]
+  #define BRAKE_PIN          8       // [BRAKE_N]
+  #define BLINKER_LEFT_PIN   9       // [TURN_L_N]
+  #define BLINKER_RIGHT_PIN  10      // [TURN_R_N]
+  #define REVERSE_PIN        12      // [REV_N]
+  // On the board but not used yet: 11 [DRL_N], 13 [IGN_N], 14 [AUX1_N], 21 [AUX2_N]
+  #define LED_ENABLE_PIN     38      // [LED_OE_N] low = level shifters on
+  #define STATUS_LED_PIN     2       // [STATUS_LED]
+  #define MIC_PIN            1
+#elif defined(CONFIG_IDF_TARGET_ESP32S3)
+  // ESP32-S3 dev boards, wired by hand.
   #define OUTPUT_PINS        5, 4, 15, 16, 17, 18, 21, 47
   #define BLINKER_LEFT_PIN   6
   #define BLINKER_RIGHT_PIN  7
   #define BRAKE_PIN          8
+  #define REVERSE_PIN        9
   #define MIC_PIN            1
 #else
   #define OUTPUT_PINS        5, 4, 16, 17, 18, 19, 21, 22
   #define BLINKER_LEFT_PIN   25
   #define BLINKER_RIGHT_PIN  26
   #define BRAKE_PIN          27
+  #define REVERSE_PIN        33
   #define MIC_PIN            36
 #endif
 
@@ -109,7 +123,8 @@ enum Side : uint8_t { SIDE_NONE, SIDE_FRONT, SIDE_RIGHT, SIDE_REAR, SIDE_LEFT, S
 #define JOB_RIGHT  2      // blinks right; both = one bar across, each half its own way
 #define JOB_BRAKE  4
 #define JOB_DRL    8      // keeps the daytime light while a scene plays on the rest
-#define JOB_ALL    15
+#define JOB_REVERSE 16    // white in reverse
+#define JOB_ALL    31
 struct Output {
     uint16_t leds = 0;             // 0 = not used
     uint8_t type = LED_RGB;

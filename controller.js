@@ -377,7 +377,7 @@ var RGB = (function () {
       function fail(e) { out.ok = false; out.err = e; dirty = false; }
       switch (m.cmd) {
         case "hello":
-          Object.assign(out, { name: "Demo controller", fw: "demo", proto: 2, anim: 3, looks: LOOKS.COUNT, outputs: 8, maxLeds: 800, maxAnim: 49152, packet: 512, state: s });
+          Object.assign(out, { name: "Demo controller", fw: "demo", proto: 2, anim: 3, looks: LOOKS.COUNT, outputs: 8, jobs: 31, maxLeds: 800, maxAnim: 49152, packet: 512, state: s });
           dirty = false; break;
         case "set":
           ["brightness", "speed", "power"].forEach(function (k) { if (k in m) s[k] = m[k]; });

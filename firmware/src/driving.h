@@ -2,7 +2,7 @@
 #include "config.h"
 
 // true = the car is signalling (already converted from active-low).
-struct DriveInputs { bool left, right, brake; };
+struct DriveInputs { bool left, right, brake, reverse; };
 
 void drivingBegin(uint32_t now);
 void drivingInputs(uint32_t now, const DriveInputs& raw, const DrivingConfig& cfg);

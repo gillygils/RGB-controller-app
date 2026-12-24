@@ -240,9 +240,9 @@ function fakePorts(ids) {
         if (shots && n === 1) await ph.screenshot({ path: shots + "/phone-output.png", fullPage: true });
         await ph.click("#output-back");
       };
-      await setup(0, 30, "Tail", "rear", [1, 2, 4]); await setup(1, 10, "Front left", "front", [1]); await setup(2, 10, "Front right", "front", [2]); await setup(3, 40, "Underglow", "left", [], true);
+      await setup(0, 30, "Tail", "rear", [1, 2, 4]); await setup(1, 10, "Front left", "front", [1]); await setup(2, 10, "Front right", "front", [2]); await setup(3, 40, "Underglow", "left", [16], true);
       await until("on the controller", async () => h.last.leds === 90 && h.last.sync.placed);
-      assert(/40 LEDs, 5V RGB, Left side/.test(await ph.textContent("[data-output='3']"))); assert(/left blinker, right blinker, brake/.test(await ph.textContent("[data-output='0']")));
+      assert(/40 LEDs, 5V RGB, Left side, reverse/.test(await ph.textContent("[data-output='3']"))); assert(/left blinker, right blinker, brake/.test(await ph.textContent("[data-output='0']")));
       if (shots) await ph.screenshot({ path: shots + "/phone-outputs.png", fullPage: true });
       const f = async () => { const l = (await h.dump()).leds; return { tail: l.slice(0, 30), fl: l.slice(30, 40), fr: l.slice(40, 50), glow: l.slice(50) }; }, all = (l, x) => l.every(v => v === x);
       // One scene for everything, then another on one output.
@@ -257,8 +257,8 @@ function fakePorts(ids) {
       await ph.click('[data-scene="Solid Red"]'); await ph.click("[data-target='-1']"); await ph.click('[data-scene="Solid Green"]'); await until("everything green", async () => all((await h.dump()).leds, "00ff00"));
       // The car signals: brake on the tail only, left on the two that blink left.
       h.car(0, 0, 1); await until("tail brakes", async () => { const x = await f(); return all(x.tail, "ff0000") && all(x.glow, "00ff00") && all(x.fl, "00ff00"); });
-      h.car(1, 0, 0); await until("front left blinks", async () => { const x = await f(); return x.fl.includes("ff8800") && !x.fr.includes("ff8800") && !x.glow.includes("ff8800"); }); h.car(0, 0, 0);
-      await ph.click("[data-tab=driving]"); assert(/Left: Tail, Front left\. Right: Tail, Front right\. Brakes: Tail\./.test(await ph.textContent("#jobs-note")));
+      h.car(1, 0, 0); await until("front left blinks", async () => { const x = await f(); return x.fl.includes("ff8800") && !x.fr.includes("ff8800") && !x.glow.includes("ff8800"); }); h.car(0, 0, 0, 1); await until("reverse light", async () => all((await f()).glow, "ffffff")); h.car(0, 0, 0);
+      await ph.click("[data-tab=driving]"); assert(/Left: Tail, Front left\. Right: Tail, Front right\. Brakes: Tail\. Reverse: Underglow\./.test(await ph.textContent("#jobs-note")));
       // Blink to find, and a color test that ends when leaving the page.
       await ph.click("[data-tab=settings]"); await ph.click("[data-output='2']"); await ph.click("#out-find"); await until("front right blinks white", async () => { const x = await f(); return all(x.fr, "ffffff") && !x.tail.includes("ffffff"); });
       await sleep(3300); await ph.click("[data-test='Solid Red']"); await until("test color there only", async () => { const x = await f(); return all(x.fr, "ff0000") && all(x.fl, "00ff00"); });

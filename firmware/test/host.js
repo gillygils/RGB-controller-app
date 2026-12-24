@@ -38,7 +38,7 @@ exports.Host = class {
   cmd(s) { this.p.stdin.write(s + "\n"); }
   rx(link, bytes) { this.cmd(`R ${link} ${Buffer.from(bytes).toString("hex")}`); }
   tick(ms) { this.cmd(`T ${ms}`); }
-  car(left, right, brake) { this.cmd(`I ${+left}${+right}${+brake}`); }
+  car(left, right, brake, reverse = 0) { this.cmd(`I ${+left}${+right}${+brake}${+reverse}`); }
   limits() { return new Promise(r => { this.dumps.push(r); this.cmd("P"); }); }
   dump() { return new Promise(r => { this.dumps.push(r); this.cmd("D"); }); }
   async stop() { this.stopping = true; this.p.stdin.end(); return this.done; }
