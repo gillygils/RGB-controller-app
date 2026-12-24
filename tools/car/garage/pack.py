@@ -14,7 +14,7 @@ for n,c in C.items():
     fs=[f"{F}out/{n}_n{j}.png" for j in range(4)]
     if not all(map(os.path.exists,fs)): continue
     im=[np.asarray(Image.open(f).convert("RGB"))/255. for f in fs];save(n,im[0],[lin(x).max(2) for x in im[1:]])
-    if n=='a6c6': D.append(dict(k=n,make=c[0],name=c[1],years=c[2],model='Audi A6 (C6)',by='Claude',uid='',lic='made for this app'));continue
+    if n.startswith('a6c'): D.append(dict(k=n,make=c[0],name=c[1],years=c[2],model='Audi '+c[1],by='Claude',uid='',lic='made for this app'));continue
     if n=='b1': D.append(dict(k=n,make='Bikes',name='Three-cylinder naked bike',years='In the style of the 2014 to 2016 Yamaha MT-09',model='Three Cylinder Naked Street Bike',by='jamie3d',uid='0897a975845647919728095d117a6255',lic='CC Attribution'));continue
     p=P[n];D.append(dict(k=n,make=c[0],name=c[1],years=c[2],model=p["name"],by=p["user"],uid=p["uid"],lic=lic[p["uid"]]))
 def rd(p): return np.frombuffer(subprocess.run(["convert",p,"-depth","16","rgb:-"],capture_output=True).stdout,"<u2").reshape(646,760,3)/65535.
