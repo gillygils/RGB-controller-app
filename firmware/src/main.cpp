@@ -1,54 +1,71 @@
 #include "config.h"
 #include "ble_link.h"
+#include "outputs.h"
 #include "rgb_controller.h"
 #include <esp_mac.h>
 
 static char deviceName[20];
-static CLEDController* strip = nullptr;
+static CLEDController* strips[OUTPUTS];
+static CRGB wire[MAX_LEDS];              // the frame with each output's color order applied
 
-// The strip is set up as GRB, FastLED's order for WS2812B. For LEDs wired
+// Strips are set up as GRB, FastLED's order for WS2812B. For LEDs wired
 // differently, swap the colors so each one leaves in the right place.
 static CRGB wireOrder(CRGB c, const char* o) {
     auto get = [&](char ch) { return ch == 'R' ? c.r : ch == 'G' ? c.g : c.b; };
     return CRGB(get(o[1]), get(o[0]), get(o[2]));
 }
 
-// RGBW LEDs make white with their own white chip. The color correction for RGB
-// strips would tint it, so it is only used for RGB. The power model matters too:
-// without one, FastLED assumes 2.5x what the white chip really draws and dims
-// far more than the power limit asks for.
-static void applyLedType(const Settings& s) {
-    if (s.rgbw) {
-        strip->setRgbw(RgbwDefault::value()).setCorrection(UncorrectedColor);
-        set_power_model(PowerModelRGBW());
-    } else {
-        strip->clearWhiteChannel().setCorrection(wireOrder(CRGB(TypicalLEDStrip), s.order));
-        // 12V: SK6813HV is rated 9mA per color plus 2mA idle, at 12V. WS2815
-        // draws less, so it stays under the limit too.
-        set_power_model(s.volts == 12 ? PowerModelRGB(108, 108, 108, 24) : PowerModelRGB());
+template <int N, int PIN, int... REST>
+static void addStrips() {
+    strips[N] = &FastLED.addLeds<LED_TYPE, PIN, COLOR_ORDER>(wire, 0);
+    if constexpr (sizeof...(REST) > 0) addStrips<N + 1, REST...>();
+}
+
+// Points every strip at its part of the frame. Whatever an output had before
+// goes dark first, so LEDs that are no longer in use don't stay lit.
+static void setupStrips(const Settings& s) {
+    static uint16_t had[OUTPUTS];
+    static bool first = true;
+    memset((void*)wire, 0, sizeof(wire));
+    for (uint8_t o = 0; o < OUTPUTS; o++) {
+        uint16_t blank = first ? 300 : had[o];
+        strips[o]->setLeds(wire, blank);
+        strips[o]->setEnabled(blank > 0);
+    }
+    FastLED.show();
+    first = false;
+    for (uint8_t o = 0; o < OUTPUTS; o++) {
+        const Output& p = s.out[o];
+        if (p.type == LED_RGBW) strips[o]->setRgbw(RgbwDefault::value());
+        else strips[o]->clearWhiteChannel();
+        strips[o]->setLeds(wire + outputsFirst(o), p.leds);
+        strips[o]->setEnabled(p.leds > 0);
+        // A strip that was RGBW needs more RGB LEDs to cover the same length.
+        had[o] = min(MAX_LEDS, p.leds * 4 / 3 + 1);
     }
 }
 
-// Shows the frame on exactly the LEDs that exist. The power estimate charges for
-// every LED it is given, so handing it the whole buffer would waste the budget.
 static void showFrame(const Settings& s) {
-    CRGB* leds = controllerLeds();
-    if (strcmp(s.order, "GRB") != 0) for (uint16_t i = 0; i < s.leds; i++) leds[i] = wireOrder(leds[i], s.order);
-    FastLED.setMaxPowerInVoltsAndMilliamps(s.volts, s.maxMa);
-    FastLED.setBrightness(controllerBrightness() * 255 / 100);
-    static uint16_t count = 0;
-    static bool rgbw = false;
-    static uint8_t volts = 0;
-    static char order[4] = "";
-    if (s.leds != count || s.rgbw != rgbw || s.volts != volts || strcmp(s.order, order) != 0) {
-        count = s.leds; rgbw = s.rgbw; volts = s.volts; strcpy(order, s.order);
-        applyLedType(s);
-        // Once, all the way down the wire, so LEDs no longer in use go dark.
-        for (uint16_t i = count; i < MAX_LEDS; i++) leds[i] = CRGB(0, 0, 0);
-        strip->setLeds(leds, MAX_LEDS);
-        FastLED.show();
-        strip->setLeds(leds, count);
+    // Only for a new LED count or type: it blanks the strips for a moment.
+    static uint32_t now[OUTPUTS];
+    bool changed = false;
+    for (uint8_t o = 0; o < OUTPUTS; o++) {
+        uint32_t is = 1 + s.out[o].leds * 8 + s.out[o].type;
+        changed |= is != now[o];
+        now[o] = is;
     }
+    if (changed) setupStrips(s);
+    const CRGB* leds = controllerLeds();
+    uint8_t scale[OUTPUTS], bright = controllerBrightness();
+    outputsLimit(s, leds, bright, scale);
+    for (uint8_t o = 0; o < OUTPUTS; o++) {
+        const Output& p = s.out[o];
+        uint16_t from = outputsFirst(o);
+        for (uint16_t i = from; i < from + p.leds; i++) wire[i] = wireOrder(leds[i], p.order);
+        CRGB c = wireOrder(outputCorrection(p.type), p.order);
+        strips[o]->setCorrection(c.nscale8(scale[o]));
+    }
+    FastLED.setBrightness(bright * 255 / 100);
     FastLED.show();
 }
 
@@ -118,8 +135,7 @@ void setup() {
     pinMode(BRAKE_PIN, INPUT_PULLUP);
 
     controllerBegin(millis(), deviceName);     // loads the saved LED type
-    strip = &FastLED.addLeds<LED_TYPE, LED_PIN, COLOR_ORDER>(controllerLeds(), MAX_LEDS);
-    FastLED.clear(true);
+    addStrips<0, OUTPUT_PINS>();
     bleBegin(deviceName);
     Serial.printf("%s firmware %s ready\n", deviceName, FW_VERSION);
 }

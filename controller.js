@@ -135,13 +135,43 @@ var RGB = (function () {
         var m;
         try { m = JSON.parse(line); } catch (e) { return; }
         if (m.f) { frames = Math.max(0, frames - 1); return; }
-        if (m.ev === "state") { delete m.ev; self.state = m; emit("state", m); return; }
+        if (m.ev === "state") { delete m.ev; self.state = m; emit("state", m); outputs(); return; }
         var p = pending[m.id];
         if (!p) return;
         delete pending[m.id];
         clearTimeout(p.timer);
         if (m.ok) p.resolve(m); else p.reject(new Error(m.err || "The controller said no"));
       });
+    };
+
+    // The outputs (LED connectors). They are not in every state message; its
+    // outRev says when to ask again. Firmware before 1.6 has just one.
+    self.outputs = [];
+    var outRev = null, asking = false;
+    function outputs() {
+      var s = self.state, had;
+      if (s.outRev === undefined) {
+        self.outputs = [{ leds: s.leds, type: s.rgbw ? "rgbw" : s.volts === 12 ? "rgb12" : "rgb", order: s.order || "GRB", side: "none", flip: false, jobs: 0, name: "" }];
+        return Promise.resolve();
+      }
+      if (asking || s.outRev === outRev) return Promise.resolve();
+      asking = true; had = s.outRev;
+      return self.request("out.list").then(function (m) {
+        self.outputs = m.items; outRev = m.rev === undefined ? had : m.rev;
+        asking = false;
+        emit("outputs", m.items);
+        if (self.state.outRev !== outRev) return outputs();
+      }, function () { asking = false; });
+    }
+    // Changes settings of output n (0-7) right away here, and on the controller.
+    self.setOutput = function (n, change) {
+      Object.assign(self.outputs[n], change);
+      if (self.info.outputs) { self.latest("out.set", Object.assign({ n: n }, change)); return; }
+      var c = {};
+      if ("leds" in change) c.leds = change.leds;
+      if ("order" in change) c.order = change.order;
+      if ("type" in change) { c.rgbw = change.type === "rgbw"; c.volts = change.type === "rgb12" ? 12 : 5; }
+      self.latest("config", c);
     };
 
     self.request = function (cmd, args, timeout) {
@@ -159,14 +189,17 @@ var RGB = (function () {
     // For sliders: while one message is on its way, only the newest value waits.
     self.latest = function (cmd, args) {
       // Stopping or switching off beats a scene change still waiting its turn.
-      if ((cmd === "stop" || args.power === false) && latest.look) latest.look.next = null;
-      var slot = latest[cmd];
+      var part = args.out !== undefined ? ":" + args.out : args.n !== undefined ? ":" + args.n : "", key = cmd + part;
+      Object.keys(latest).forEach(function (k) {
+        if (k.indexOf("look") === 0 && (cmd === "stop" && (!part || k === "look" + part) || args.power === false)) latest[k].next = null;
+      });
+      var slot = latest[key];
       if (slot) { slot.next = Object.assign(slot.next || {}, args); return; }
-      slot = latest[cmd] = { next: null };
+      slot = latest[key] = { next: null };
       (function go(a) {
         self.request(cmd, a).catch(function (e) { emit("problem", e); }).then(function () {
           if (slot.next && self.open) { var n = slot.next; slot.next = null; go(n); }
-          else delete latest[cmd];
+          else delete latest[key];
         });
       })(args);
     };
@@ -219,6 +252,7 @@ var RGB = (function () {
           var m = await self.request("hello", {}, 800);
           self.info = m; self.state = m.state;
           if (port.setPacket) port.setPacket(m.packet);
+          await outputs();
           return self;
         } catch (e) { if (!self.open) break; }
       }
@@ -311,11 +345,13 @@ var RGB = (function () {
   // ── Demo: a pretend controller kept in this browser ──
   // Shared by the Studio and the phone app when both are opened in one browser.
   function connectDemo() {
-    var KEY = "rgb-demo-3";
+    var KEY = "rgb-demo-4";
     function fresh() {
-      return { anims: {}, state: {
-        power: true, brightness: 80, speed: 5, look: null, anim: "", live: false, leds: 120, maxMa: 500, rgbw: false, volts: 5, order: "GRB",
-        sync: { on: false, code: 0, pos: 1, mode: 0, flip: false, mates: [] },
+      var outs = [];
+      for (var i = 0; i < 8; i++) outs.push({ leds: i ? 0 : 120, type: "rgb", order: "GRB", side: "none", flip: false, jobs: 0, name: "" });
+      return { anims: {}, outs: outs, state: {
+        power: true, brightness: 80, speed: 5, look: null, anim: "", live: false, leds: 120, maxMa: 500, maxMa12: 500, outRev: 1,
+        sync: { on: false, code: 0, pos: 1, mode: 0, flip: false, convoy: false, placed: false, mates: [] },
         driving: { startup: "sequential", drl: { style: "off", color: "#ffffff" },
           blinker: { style: "sequential", oneTouch: true, cycles: 3, color: "#ff8800" },
           brake: { flash: true, color: "#ff0000" } } } };
@@ -337,22 +373,35 @@ var RGB = (function () {
         return;
       }
       var m = JSON.parse(line), db = load(), s = db.state, out = { id: m.id, ok: true }, dirty = true;
+      function together() { db.outs.forEach(function (o) { if (o.look) { delete o.look; s.outRev++; } }); }
       function fail(e) { out.ok = false; out.err = e; dirty = false; }
       switch (m.cmd) {
         case "hello":
-          Object.assign(out, { name: "Demo controller", fw: "demo", proto: 2, anim: 3, looks: LOOKS.COUNT, maxLeds: 300, maxAnim: 49152, packet: 512, state: s });
+          Object.assign(out, { name: "Demo controller", fw: "demo", proto: 2, anim: 3, looks: LOOKS.COUNT, outputs: 8, maxLeds: 800, maxAnim: 49152, packet: 512, state: s });
           dirty = false; break;
         case "set":
           ["brightness", "speed", "power"].forEach(function (k) { if (k in m) s[k] = m[k]; });
           if (!s.power) live = false;
           break;
-        case "look": s.look = { name: m.name, colors: m.colors }; s.anim = ""; s.power = true; live = false; break;
-        case "stop": s.look = null; s.anim = ""; live = false; break;
+        case "look":
+          s.power = true; live = false;
+          if (m.out !== undefined) { db.outs[m.out].look = { name: m.name, colors: m.colors }; db.outs[m.out].speed = m.speed || 5; s.outRev++; break; }
+          s.look = { name: m.name, colors: m.colors }; s.anim = ""; together(); break;
+        case "stop":
+          if (m.out !== undefined) { delete db.outs[m.out].look; s.outRev++; break; }
+          s.look = null; s.anim = ""; live = false; together(); break;
+        case "out.list": out.items = db.outs; out.rev = s.outRev; dirty = false; break;
+        case "out.find": dirty = false; break;
+        case "out.set":
+          ["leds", "type", "order", "side", "flip", "jobs", "name"].forEach(function (k) { if (k in m) db.outs[m.n][k] = m[k]; });
+          s.leds = db.outs.reduce(function (n, o) { return n + o.leds; }, 0);
+          s.sync.placed = db.outs.some(function (o) { return o.leds && o.side !== "none"; });
+          s.outRev++; break;
         case "driving":
           ["startup", "drl", "blinker", "brake"].forEach(function (k) { if (k in m) s.driving[k] = m[k]; }); break;
-        case "config": ["leds", "maxMa", "rgbw", "volts", "order"].forEach(function (k) { if (k in m) s[k] = m[k]; }); break;
+        case "config": ["maxMa", "maxMa12"].forEach(function (k) { if (k in m) s[k] = m[k]; }); break;
         case "sync":
-          ["on", "code", "pos", "mode", "flip"].forEach(function (k) { if (k in m) s.sync[k] = m[k]; });
+          ["on", "code", "pos", "mode", "flip", "convoy"].forEach(function (k) { if (k in m) s.sync[k] = m[k]; });
           s.sync.mates = s.sync.on && s.sync.code ? [{ name: "Demo friend", pos: 2, leds: 120 }] : [];
           break;
         case "up.begin": up = []; dirty = false; break;

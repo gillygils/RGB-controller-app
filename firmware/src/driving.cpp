@@ -1,4 +1,5 @@
 #include "driving.h"
+#include "outputs.h"
 
 struct Debounced {
     bool stable = false, last = false;
@@ -90,41 +91,69 @@ bool drivingStartup(uint32_t now, CRGB* leds, uint16_t n, const DrivingConfig& c
     return true;
 }
 
-void drivingDrl(CRGB* leds, uint16_t n, const DrivingConfig& cfg) {
-    if (cfg.drlStyle == DRL_OFF) { fill_solid(leds, n, CRGB(0, 0, 0)); return; }
-    fill_solid(leds, n, cfg.drlColor);
-    if (cfg.drlStyle == DRL_BREATHING) {
-        uint8_t v = beatsin8(30, 60, 255);
-        for (uint16_t i = 0; i < n; i++) leds[i].nscale8(v);
-    }
+CRGB drivingDrl(const DrivingConfig& cfg) {
+    if (cfg.drlStyle == DRL_OFF) return CRGB(0, 0, 0);
+    CRGB c = cfg.drlColor;
+    if (cfg.drlStyle == DRL_BREATHING) c.nscale8(beatsin8(30, 60, 255));
+    return c;
 }
 
-static void drawBlinker(CRGB* leds, uint16_t count, uint32_t elapsed, const DrivingConfig& cfg) {
+// LED i of a blinker of n, sweeping from 0 upwards.
+static CRGB blinkerAt(uint16_t i, uint16_t n, uint32_t elapsed, const DrivingConfig& cfg) {
     float phase = (float)(elapsed % BLINK_PERIOD_MS) / BLINK_PERIOD_MS;
+    CRGB c = cfg.blinkerColor;
     if (cfg.blinkerStyle == BLINKER_CHASE) {
-        int pos = phase * count;
-        for (int i = 0; i < count; i++) {
-            int d = abs(i - pos);
-            leds[i] = cfg.blinkerColor;
-            leds[i].nscale8(d < 4 ? 255 - d * 60 : 0);
-        }
-        return;
+        int d = abs((int)i - (int)(phase * n));
+        c.nscale8(d < 4 ? 255 - d * 60 : 0);
+        return c;
     }
     // Sequential fills over the first 70% and holds, so the last LED is seen.
-    uint16_t lit = cfg.blinkerStyle == BLINKER_STANDARD
-        ? (phase < 0.5f ? count : 0)
-        : (uint16_t)min((float)count, phase / 0.7f * count + 1);
-    for (uint16_t i = 0; i < count; i++) leds[i] = i < lit ? cfg.blinkerColor : CRGB(0, 0, 0);
+    bool on = cfg.blinkerStyle == BLINKER_STANDARD ? phase < 0.5f : i < phase / 0.7f * n + 1;
+    return on ? c : CRGB(0, 0, 0);
 }
 
-void drivingSignals(uint32_t now, CRGB* leds, uint16_t n, const DrivingConfig& cfg) {
-    if (brake.stable) {
-        uint32_t e = now - brakeStart;
-        // Three quick flashes in 300ms, starting lit, then solid.
-        bool dark = cfg.brakeFlash && e < 300 && (e / 50) % 2 == 1;
-        fill_solid(leds, n, dark ? CRGB(0, 0, 0) : cfg.brakeColor);
+// Does the lap run towards the outside (or the back) on this side of the car?
+static bool sweepsForward(uint8_t side, bool left) {
+    switch (side) {
+        case SIDE_FRONT: return !left;     // the lap goes left to right here
+        case SIDE_REAR:  return left;      // and right to left here
+        case SIDE_LEFT:  return false;     // and forwards here, so sweep the other way
+        default:         return true;
     }
-    uint16_t half = n / 2;
-    if (side[0].active) drawBlinker(leds, half, now - side[0].start, cfg);
-    if (side[1].active) drawBlinker(leds + half, n - half, now - side[1].start, cfg);
+}
+
+void drivingSignals(uint32_t now, CRGB* leds, uint16_t n, const Settings& s) {
+    const DrivingConfig& cfg = s.driving;
+    bool braking = brake.stable;
+    // Three quick flashes in 300ms, starting lit, then solid.
+    uint32_t e = now - brakeStart;
+    CRGB stop = cfg.brakeFlash && e < 300 && (e / 50) % 2 == 1 ? CRGB(0, 0, 0) : cfg.brakeColor;
+
+    uint8_t given = 0;
+    for (uint8_t o = 0; o < OUTPUTS; o++) if (s.out[o].leds) given |= s.out[o].jobs & (JOB_LEFT | JOB_RIGHT | JOB_BRAKE);
+    if (!given) {
+        // No jobs handed out: every LED brakes, and each half of them blinks its way.
+        if (braking) fill_solid(leds, n, stop);
+        uint16_t half = n / 2;
+        if (side[0].active) for (uint16_t i = 0; i < half; i++) leds[i] = blinkerAt(i, half, now - side[0].start, cfg);
+        if (side[1].active) for (uint16_t i = half; i < n; i++) leds[i] = blinkerAt(i - half, n - half, now - side[1].start, cfg);
+        return;
+    }
+    for (uint8_t o = 0; o < OUTPUTS; o++) {
+        const Output& p = s.out[o];
+        if (braking && (p.jobs & JOB_BRAKE)) for (uint16_t i = 0; i < p.leds; i++) leds[outputLed(s, o, i)] = stop;
+        bool both = (p.jobs & JOB_LEFT) && (p.jobs & JOB_RIGHT);
+        for (int w = 0; w < 2; w++) {                    // 0 = left, 1 = right
+            if (!side[w].active || !(p.jobs & (w ? JOB_RIGHT : JOB_LEFT))) continue;
+            uint16_t from = 0, count = p.leds;
+            bool up = sweepsForward(p.side, w == 0);
+            if (both) {
+                // One bar across the car: from the middle outwards.
+                uint16_t half = p.leds / 2;
+                bool low = (p.side == SIDE_REAR) == (w == 1);      // is this way the first half?
+                from = low ? 0 : half; count = low ? half : p.leds - half; up = !low;
+            }
+            for (uint16_t i = 0; i < count; i++) leds[outputLed(s, o, from + (up ? i : count - 1 - i))] = blinkerAt(i, count, now - side[w].start, cfg);
+        }
+    }
 }

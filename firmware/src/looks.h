@@ -7,6 +7,16 @@
 #define LOOK_MUSIC  26
 
 bool lookValid(const Look& l);
-// One frame at clock c (ms). level: how loud it is, 0-65535, for LOOK_MUSIC.
-// The strip can be a part of a longer one: `first` LEDs come before it, `total` in all.
-void lookDraw(const Look& l, CRGB* leds, uint16_t n, uint32_t c, uint16_t level, uint16_t first, uint16_t total, bool flip);
+// Draws one scene, LED by LED. level: how loud it is, 0-65535, for LOOK_MUSIC.
+class LookBrush {
+public:
+    LookBrush(const Look& look, uint16_t level = 0);
+    // LED i of a strip of n at clock c (ms).
+    CRGB at(uint32_t i, uint32_t n, uint32_t c) const;
+    CRGB background() const { return bg; }
+private:
+    const Look& l;
+    CRGB bg;
+    uint8_t nc;
+    uint16_t level;
+};

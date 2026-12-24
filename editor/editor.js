@@ -1751,6 +1751,11 @@
   var ctlMenu = document.getElementById("ctl-menu");
   var ledsInput = document.getElementById("ctl-leds");
   var typeInput = document.getElementById("ctl-type");
+  var outInput = document.getElementById("ctl-out");
+  S.output = 0;              // the one the settings and the scan are about
+  function firstLed(n) { return S.conn.outputs.slice(0, n).reduce(function (sum, o) { return sum + o.leds; }, 0); }
+  // 5V and 12V LEDs have their own supply, each with a limit.
+  function limitKey() { var o = S.conn.outputs[S.output]; return o && o.type === "rgb12" && S.conn.state.maxMa12 !== undefined ? "maxMa12" : "maxMa"; }
   var orderInput = document.getElementById("ctl-order");
   var maInput = document.getElementById("ctl-ma");
   var sendStatus = document.getElementById("send-status");
@@ -1770,18 +1775,27 @@
     var note = document.getElementById("power-note");
     note.classList.toggle("hidden", !c || c.kind === "Demo");
     if (c) {
-      note.textContent = c.state.power === false ? "The lights are switched off. Click here to turn them on." : "Power limit: " + c.state.maxMa + " mA. The more LEDs are lit, the more it dims them to stay under it. Change it in Map mode.";
-      var old = c.state.rgbw === undefined;      // firmware 1.0
-      document.getElementById("ctl-type-row").classList.toggle("hidden", old);
-      document.getElementById("ctl-old").classList.toggle("hidden", !old);
-      typeInput.value = c.state.rgbw ? "rgbw" : c.state.volts === 12 ? "rgb12" : "rgb";
-      typeInput.querySelector("[value=rgb12]").disabled = c.state.volts === undefined;
+      note.textContent = c.state.power === false ? "The lights are switched off. Click here to turn them on." : "Power limit: " + c.state[limitKey()] + " mA. The more LEDs are lit, the more it dims them to stay under it. Change it in Map mode.";
+      var many = !!c.info.outputs, o = c.outputs[S.output] || c.outputs[S.output = 0];
+      outInput.innerHTML = "";
+      c.outputs.forEach(function (x, n) {
+        var el = document.createElement("option");
+        el.value = n; el.textContent = (n + 1) + (x.name ? " " + x.name : "") + (x.leds ? " (" + x.leds + ")" : "");
+        outInput.appendChild(el);
+      });
+      outInput.value = S.output;
+      document.getElementById("ctl-out-row").classList.toggle("hidden", !many);
+      var from = firstLed(S.output);
+      document.getElementById("ctl-out-info").textContent = !many ? "" : !o.leds ? "Nothing on this output yet."
+        : "Its LEDs are addresses " + from + " to " + (from + o.leds - 1) + ". Blinker, brake and other jobs are set in the phone app.";
+      document.getElementById("ctl-old").classList.toggle("hidden", c.state.rgbw !== undefined);
+      typeInput.value = o.type;
       document.getElementById("ctl-order-row").classList.toggle("hidden", c.state.order === undefined);
-      orderInput.value = c.state.order || "GRB";
-      [].forEach.call(orderInput.options, function (o) { o.textContent = o.value + (c.state.rgbw ? "W" : ""); });   // white is always last
-      ledsInput.max = c.info.maxLeds;
-      if (document.activeElement !== ledsInput) ledsInput.value = c.state.leds;
-      if (document.activeElement !== maInput) maInput.value = c.state.maxMa;
+      orderInput.value = o.order;
+      [].forEach.call(orderInput.options, function (x) { x.textContent = x.value + (o.type === "rgbw" ? "W" : ""); });   // white is always last
+      ledsInput.min = many ? 0 : 1; ledsInput.max = c.info.maxLeds;
+      if (document.activeElement !== ledsInput) ledsInput.value = o.leds;
+      if (document.activeElement !== maInput) maInput.value = c.state[limitKey()];
     }
   }
 
@@ -1800,7 +1814,9 @@
     try {
       var c = await RGB["connect" + kind]();
       S.conn = c;
+      S.output = 0;
       c.on("state", updateConnUI);
+      c.on("outputs", updateConnUI);
       // Live preview would paint over a scene picked on the phone, so give way.
       var playing = JSON.stringify([c.state.look, c.state.anim]);
       c.on("state", function (s) {
@@ -1832,18 +1848,29 @@
     if (S.conn) S.conn.close();
   });
   ledsInput.addEventListener("change", function () {
-    if (S.conn) S.conn.latest("config", { leds: Math.max(1, Math.min(S.conn.info.maxLeds, parseInt(ledsInput.value) || 1)) });
+    if (S.conn) {
+      var others = S.conn.state.leds - S.conn.outputs[S.output].leds;
+      S.conn.setOutput(S.output, { leds: Math.max(others ? 0 : 1, Math.min(S.conn.info.maxLeds - others, parseInt(ledsInput.value) || 0)) });
+    }
     ledsInput.blur();
   });
   typeInput.addEventListener("change", function () {
-    if (S.conn) S.conn.latest("config", { rgbw: typeInput.value === "rgbw", volts: typeInput.value === "rgb12" ? 12 : 5 });
+    if (S.conn) S.conn.setOutput(S.output, { type: typeInput.value });
   });
-  orderInput.addEventListener("change", function () { if (S.conn) S.conn.latest("config", { order: orderInput.value }); });
+  orderInput.addEventListener("change", function () { if (S.conn) S.conn.setOutput(S.output, { order: orderInput.value }); });
+  outInput.addEventListener("change", function () {
+    S.output = parseInt(outInput.value);
+    scanTo(-1);
+    updateConnUI();
+    var first = firstLed(S.output);
+    document.getElementById("quick-start").value = first;
+    document.getElementById("identify-addr").value = first;
+  });
   // Lighting LEDs from here switches the controller on if the phone had it off.
   function wake() { if (S.conn && S.conn.state.power === false) S.conn.latest("set", { power: true }); }
   document.getElementById("power-note").addEventListener("click", wake);
   maInput.addEventListener("change", function () {
-    if (S.conn) S.conn.latest("config", { maxMa: Math.max(100, parseInt(maInput.value) || 500) });
+    if (S.conn) { var limit = {}; limit[limitKey()] = Math.max(100, parseInt(maInput.value) || 500); S.conn.latest("config", limit); }
     maInput.blur();
   });
 
@@ -1980,7 +2007,8 @@
   function scanTo(addr) {
     scanResult.classList.add("hidden");
     S.mapHold = true;
-    S.scanning = !!S.conn && addr >= 0 && addr < S.conn.state.leds;
+    var from = S.conn ? firstLed(S.output) : 0, end = S.conn ? from + S.conn.outputs[S.output].leds : 0;
+    S.scanning = !!S.conn && addr >= from && addr < end;
     S.scanAddr = S.scanning ? addr : 0;
     S.probe = S.scanning ? addr : -1;
     updateScanUI(); render();
@@ -1990,16 +2018,16 @@
     scanTo(last + 1);
     if (S.scanning) return;
     var empty = Object.keys(S.leds).filter(function (k) { return S.leds[k].address < 0; }).length;
-    scanResult.textContent = "Scan finished at LED " + last + ", because the strip is set to " + (last + 1) + " LEDs. " +
+    scanResult.textContent = "Scan finished at LED " + last + ", the last one on output " + (S.output + 1) + ". " +
       (empty ? empty + (empty > 1 ? " nodes have" : " node has") + " no address." : "Every node has an address.");
     scanResult.classList.remove("hidden");
   }
-  scanBtn.addEventListener("click", function () { if (needController()) return; wake(); scanTo(0); });
+  scanBtn.addEventListener("click", function () { if (needController()) return; wake(); scanTo(firstLed(S.output)); });
   document.getElementById("btn-scan-skip").addEventListener("click", function () { if (S.scanning) scanNext(); });
   document.getElementById("btn-scan-stop").addEventListener("click", function () { scanTo(-1); });
   function updateScanUI() {
-    scanText.textContent = S.scanAddr === 0
-      ? "The first LED on the strip (LED 0) is lit now. Click its node."
+    scanText.textContent = S.conn && S.scanAddr === firstLed(S.output)
+      ? "The first LED on output " + (S.output + 1) + " (LED " + S.scanAddr + ") is lit now. Click its node."
       : "LED " + S.scanAddr + " is lit now. Click its node.";
     var sd = document.getElementById("scan-status");
     if (sd) sd.classList.toggle("hidden", !S.scanning);

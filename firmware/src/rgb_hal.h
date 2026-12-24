@@ -25,7 +25,7 @@ struct SyncPacket {
     uint32_t code;
     uint32_t rev;        // higher = more recent change
     Look look;
-    uint8_t mode, brightness, speed;      // look to speed is what everyone agrees on
+    uint8_t mode, convoy, brightness, speed;      // look to speed is what everyone agrees on
     uint8_t pos;                          // the rest is about the sender
     uint16_t leds;
     uint32_t id, clock;

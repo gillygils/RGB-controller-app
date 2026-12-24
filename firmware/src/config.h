@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <FastLED.h>
 
-#define FW_VERSION         "1.5.0"
+#define FW_VERSION         "1.6.0"
 #define PROTO_VERSION      2
 
 // ---------------------------------------------------------------- pins
@@ -12,13 +12,14 @@
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
   // Avoid on the S3: 0/3/45/46 (boot straps), 19/20 (USB), 26-32 (flash),
   // 22-25 (do not exist).
-  #define LED_PIN            5
+  // Outputs 1 to 8. Change these to match your own board.
+  #define OUTPUT_PINS        5, 4, 15, 16, 17, 18, 21, 47
   #define BLINKER_LEFT_PIN   6
   #define BLINKER_RIGHT_PIN  7
   #define BRAKE_PIN          8
   #define MIC_PIN            1
 #else
-  #define LED_PIN            5
+  #define OUTPUT_PINS        5, 4, 16, 17, 18, 19, 21, 22
   #define BLINKER_LEFT_PIN   25
   #define BLINKER_RIGHT_PIN  26
   #define BRAKE_PIN          27
@@ -28,7 +29,8 @@
 // ---------------------------------------------------------------- LEDs
 #define LED_TYPE           WS2812B
 #define COLOR_ORDER        GRB
-#define MAX_LEDS           300
+#define OUTPUTS            8
+#define MAX_LEDS           800    // all outputs together
 #define DEFAULT_LEDS       120
 // The strip is dimmed as needed to stay under this estimate. The default is
 // safe on a USB cable; raise it from the Studio once a real 5V supply is wired.
@@ -92,9 +94,33 @@ enum GroupMode : uint8_t {
     GROUP_MIRROR,    // the right half of the line-up runs the other way
     GROUP_TURNS,     // one vehicle at a time
     GROUP_FOLLOW,    // the same, each a little behind the last
+    GROUP_LOOP,      // one lap around the outside of the whole group
     GROUP_COUNT
 };
 #define GROUP_MAX 8
+
+// One LED connector.
+enum LedType : uint8_t { LED_RGB, LED_RGBW, LED_RGB12, LED_TYPE_COUNT };      // 5V, 5V with white, 12V
+// Where it is on the vehicle, in the order of a lap: the front from left to
+// right, the right side front to back, the rear right to left, the left side
+// back to front (left and right as seen from the driver's seat).
+enum Side : uint8_t { SIDE_NONE, SIDE_FRONT, SIDE_RIGHT, SIDE_REAR, SIDE_LEFT, SIDE_COUNT };
+#define JOB_LEFT   1      // blinks left
+#define JOB_RIGHT  2      // blinks right; both = one bar across, each half its own way
+#define JOB_BRAKE  4
+#define JOB_DRL    8      // keeps the daytime light while a scene plays on the rest
+#define JOB_ALL    15
+struct Output {
+    uint16_t leds = 0;             // 0 = not used
+    uint8_t type = LED_RGB;
+    char order[4] = "GRB";
+    uint8_t side = SIDE_NONE;
+    bool flip = false;             // the first LED is at the far end of the lap direction
+    uint8_t jobs = 0;
+    uint8_t speed = 5;             // for its own scene
+    char name[17] = "";
+    Look look;                     // its own scene; none = plays along with the rest
+};
 
 // Everything that survives a power cycle, apart from the animations themselves.
 struct Settings {
@@ -120,5 +146,11 @@ struct Settings {
     uint8_t groupMode = GROUP_SAME;
     bool groupFlip = false;        // our strip starts on the right
     uint8_t pad = 0;
+    // From 1.6 on `out` holds what leds, rgbw, volts and order above used to.
+    Output out[OUTPUTS];
+    uint16_t maxMa12 = DEFAULT_MAX_MA;   // the 12V supply; maxMa is the 5V one
+    bool convoy = false;           // the line-up is front to back, not side by side
+    uint8_t pad2 = 0;
 };
 #define SETTINGS_1_1_SIZE 68       // what firmware 1.1 and 1.2 saved
+#define SETTINGS_1_5_SIZE 132

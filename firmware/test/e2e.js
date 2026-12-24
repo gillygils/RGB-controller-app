@@ -124,15 +124,17 @@ function fakePorts(ids) {
       await ph.fill("#max-ma", "1600"); await ph.press("#max-ma", "Enter");
       await until("power limit reaches the Studio too", async () => /1600 mA/.test(await st.textContent("#power-note")));
       // LED setup from the phone, back to how it was afterwards.
-      await ph.selectOption("#led-type", "rgb12"); await ph.selectOption("#led-order", "RGB"); await ph.fill("#led-count", "84"); await ph.press("#led-count", "Enter");
+      const openOutput = async n => { await ph.click("[data-tab=settings]"); if (await ph.isVisible("#output-back")) await ph.click("#output-back"); await ph.click(`[data-output="${n}"]`); };
+      await openOutput(0); await ph.selectOption("#led-type", "rgb12"); await ph.selectOption("#led-order", "RGB"); await ph.fill("#led-count", "84"); await ph.press("#led-count", "Enter");
       await until("LED setup saved", async () => h.last.volts === 12 && !h.last.rgbw && h.last.order === "RGB" && h.last.leds === 84);
-      if (shots) { await ph.locator("#power-card").scrollIntoViewIfNeeded(); await ph.locator("#power-card").screenshot({ path: shots + "/phone-settings.png" }); }
-      await ph.click("[data-tab=scenes]"); await ph.click("[data-scene=Fire]"); await until("a scene is playing", async () => h.last.look && h.last.look.name === "Fire"); await ph.click("[data-tab=settings]");
+      await ph.click("[data-tab=scenes]"); await ph.click("[data-scene=Fire]"); await until("a scene is playing", async () => h.last.look && h.last.look.name === "Fire"); await openOutput(0);
       await ph.click("[data-test='Solid Green']"); assert(await ph.locator("[data-test='Solid Green'].on").count()); await until("color test", async () => (await h.dump()).leds.every(x => x === "00ff00"));
       await ph.selectOption("#led-type", "rgbw"); await until("RGBW is 5V", async () => h.last.volts === 5 && h.last.rgbw);
       await until("order shows the W", () => ph.evaluate(() => document.getElementById("led-order").selectedOptions[0].textContent === "RGBW" && document.getElementById("led-order").value === "RGB"));
       await ph.selectOption("#led-type", "rgb"); await ph.selectOption("#led-order", "GRB"); await ph.fill("#led-count", "120"); await ph.press("#led-count", "Enter");
       await until("LED setup restored", async () => h.last.leds === 120 && h.last.order === "GRB");
+      await ph.click("#output-back"); assert(/120 LEDs, 5V RGB/.test(await ph.textContent("[data-output='0']")));
+      await until("the scene is back after the color test", async () => (await h.dump()).leds.some(x => x !== "00ff00"));
       await st.click("#btn-send"); await until("custom animation again", async () => h.last.anim === "Night Drive");
       await ph.click("[data-tab=scenes]");
       await until("phone lists it as playing", async () => /Night Drive.*Playing/.test(await ph.textContent("#anim-list")));
@@ -226,6 +228,52 @@ function fakePorts(ids) {
       await h.end(); return "edit to LED in " + lag + " ms";
     },
 
+    async "8 outputs: set up on the phone, own scenes, jobs, and in the Studio"() {
+      const h = await board(), ph = await open(await browser.newContext(devices["Pixel 7"]), "phone out", "/", h, [2]);
+      await ph.click("[data-tab=settings]"); await ph.click("[data-connect=BLE]"); await until("connected", async () => (await ph.textContent("#conn-device")) === "OCC-RGB-TEST");
+      assert.strictEqual(await ph.locator("[data-output]").count(), 8);
+      const setup = async (n, leds, name, side, jobs, flip) => {
+        await ph.click(`[data-output="${n}"]`); await ph.fill("#led-count", String(leds)); await ph.press("#led-count", "Enter");
+        await ph.fill("#out-name", name); await ph.press("#out-name", "Enter"); await ph.selectOption("#out-side", side);
+        for (const j of jobs) await ph.click(`.toggle:has([data-job="${j}"])`);
+        if (flip) await ph.selectOption("#out-flip", "1");
+        if (shots && n === 1) await ph.screenshot({ path: shots + "/phone-output.png", fullPage: true });
+        await ph.click("#output-back");
+      };
+      await setup(0, 30, "Tail", "rear", [1, 2, 4]); await setup(1, 10, "Front left", "front", [1]); await setup(2, 10, "Front right", "front", [2]); await setup(3, 40, "Underglow", "left", [], true);
+      await until("on the controller", async () => h.last.leds === 90 && h.last.sync.placed);
+      assert(/40 LEDs, 5V RGB, Left side/.test(await ph.textContent("[data-output='3']"))); assert(/left blinker, right blinker, brake/.test(await ph.textContent("[data-output='0']")));
+      if (shots) await ph.screenshot({ path: shots + "/phone-outputs.png", fullPage: true });
+      const f = async () => { const l = (await h.dump()).leds; return { tail: l.slice(0, 30), fl: l.slice(30, 40), fr: l.slice(40, 50), glow: l.slice(50) }; }, all = (l, x) => l.every(v => v === x);
+      // One scene for everything, then another on one output.
+      await ph.click("[data-tab=scenes]"); await ph.click("[data-cat=Solid]"); await ph.click('[data-scene="Solid Blue"]'); await until("all blue", async () => all((await h.dump()).leds, "0000ff"));
+      assert.strictEqual(await ph.locator("#targets .chip").count(), 5);
+      await ph.click("[data-target='3']"); assert.strictEqual(await ph.textContent("#now-name"), "Same as the rest"); await ph.click('[data-scene="Solid Red"]');
+      await until("only the underglow is red", async () => { const x = await f(); return all(x.glow, "ff0000") && all(x.tail, "0000ff") && all(x.fr, "0000ff"); });
+      await ph.evaluate(() => { const i = document.querySelector("#now-colors input"); i.value = "#ff00ff"; i.dispatchEvent(new Event("input", { bubbles: true })); });
+      await until("its own color", async () => { const x = await f(); return all(x.glow, "ff00ff") && all(x.tail, "0000ff"); });
+      if (shots) { await sleep(300); await ph.screenshot({ path: shots + "/phone-targets.png" }); }
+      await ph.click("#stop-btn"); await until("back with the rest", async () => all((await h.dump()).leds, "0000ff"));
+      await ph.click('[data-scene="Solid Red"]'); await ph.click("[data-target='-1']"); await ph.click('[data-scene="Solid Green"]'); await until("everything green", async () => all((await h.dump()).leds, "00ff00"));
+      // The car signals: brake on the tail only, left on the two that blink left.
+      h.car(0, 0, 1); await until("tail brakes", async () => { const x = await f(); return all(x.tail, "ff0000") && all(x.glow, "00ff00") && all(x.fl, "00ff00"); });
+      h.car(1, 0, 0); await until("front left blinks", async () => { const x = await f(); return x.fl.includes("ff8800") && !x.fr.includes("ff8800") && !x.glow.includes("ff8800"); }); h.car(0, 0, 0);
+      await ph.click("[data-tab=driving]"); assert(/Left: Tail, Front left\. Right: Tail, Front right\. Brakes: Tail\./.test(await ph.textContent("#jobs-note")));
+      // Blink to find, and a color test that ends when leaving the page.
+      await ph.click("[data-tab=settings]"); await ph.click("[data-output='2']"); await ph.click("#out-find"); await until("front right blinks white", async () => { const x = await f(); return all(x.fr, "ffffff") && !x.tail.includes("ffffff"); });
+      await sleep(3300); await ph.click("[data-test='Solid Red']"); await until("test color there only", async () => { const x = await f(); return all(x.fr, "ff0000") && all(x.fl, "00ff00"); });
+      await ph.click("#output-back"); await until("test over", async () => all((await h.dump()).leds, "00ff00"));
+      // The Studio maps one output at a time.
+      const st = await open(await browser.newContext({ viewport: { width: 1360, height: 900 } }), "studio out", "/editor/", h, [0]);
+      await st.click("#ctl-btn"); await st.click("[data-connect=USB]"); await until("studio connected", async () => (await st.textContent("#ctl-label")) === "OCC-RGB-TEST");
+      await st.click("[data-mode=map]"); await st.selectOption("#ctl-out", "2"); assert(/addresses 40 to 49/.test(await st.textContent("#ctl-out-info"))); assert.strictEqual(await st.inputValue("#quick-start"), "40");
+      await st.click("#btn-start-scan"); await until("scan starts on that output", async () => { const l = (await h.dump()).leds; return l.every((x, i) => x === (i === 40 ? "ffffff" : "000000")); });
+      if (shots) await st.screenshot({ path: shots + "/studio-map.png" });
+      await st.click("#btn-scan-stop"); await st.selectOption("#ctl-type", "rgb12"); await until("its type changed", async () => /12V/.test(await ph.textContent("[data-output='2']")));
+      await until("12V limit appears", () => ph.isVisible("#max-ma12"));
+      await h.end();
+    },
+
     async "two bikes side by side, each with its own phone"() {
       const hs = [await board(0xA1), await board(0xB2)], ph = [];
       hs[0].onSync = p => hs[1].cmd("Y " + p); hs[1].onSync = p => hs[0].cmd("Y " + p);
@@ -245,6 +293,17 @@ function fakePorts(ids) {
       // The light leaves one bike and enters the other, back and forth.
       let hand = 0, was = null; const lit = l => l.some(x => parseInt(x.slice(0, 2), 16) > 200);
       await until("bounces between them", async () => { const [a, b] = await Promise.all(hs.map(h => h.dump())); const now = lit(a.leds) && !lit(b.leds) ? 0 : lit(b.leds) && !lit(a.leds) ? 1 : was; if (was !== null && now !== was) hand++; was = now; return hand >= 4; }, 9000);
+      // Front to back, and one big lap: only outputs with a place can join in.
+      await ph[0].click("[data-convoy='1']"); await ph[0].click("[data-mode='5']"); await until("friend agrees", async () => (await ph[1].textContent("#spot-label")) === "My spot from the front" && await ph[1].locator(".mode-item.active[data-mode='5']").count());
+      assert(/set where each of your outputs is/.test(await ph[0].textContent("#mode-text")));
+      for (const h of hs) for (const [n, side] of ["front", "right", "rear", "left"].entries()) h.rx(0, JSON.stringify({ id: 1, cmd: "out.set", n, leds: 20, side }) + "\n");
+      await until("hint gone", async () => !/set where/.test(await ph[0].textContent("#mode-text")));
+      await ph[0].click('[data-group="Pink Loop"]'); const pink = new Set();
+      await until("lap uses the lead's front and sides, the last one's sides and rear", async () => {
+        for (const [v, h] of hs.entries()) { const l = (await h.dump()).leds; if (l.length !== 80) return false; ["front", "right", "rear", "left"].forEach((side, n) => { if (l.slice(n * 20, n * 20 + 20).includes("ff2d95")) pink.add(v + side); }); }
+        assert(!pink.has("0rear") && !pink.has("1front")); return pink.size === 6;
+      }, 12000);
+      if (shots) { await ph[0].evaluate(() => scrollTo(0, 0)); await sleep(300); await ph[0].screenshot({ path: shots + "/phone-friends.png", fullPage: true }); }
       for (const h of hs) await h.end();
     },
 

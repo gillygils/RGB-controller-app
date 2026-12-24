@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>RGB Controller</title>
-<link rel="stylesheet" href="style.css?v=bb595dcd">
+<link rel="stylesheet" href="style.css?v=0d28c5ea">
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -40,6 +40,7 @@
               <h2 class="now-name" id="now-name"></h2>
               <button class="btn btn-sm" id="stop-btn">Stop</button>
             </div>
+            <div class="chips targets hidden" id="targets" role="group" aria-label="Which lights"></div>
             <div class="now-colors" id="now-colors"></div>
             <div class="now-sliders">
               <label for="brightness">Brightness <span id="brightness-val">80%</span>
@@ -71,6 +72,7 @@
       <canvas class="car" id="car-rear" role="img" aria-label="The back of your car, showing how the blinkers and brake light will look"></canvas>
       <div class="page">
         <h1>Blinkers</h1>
+        <p class="hint hidden" id="jobs-note"></p>
         <div class="tabs" id="blinker-tabs" role="group" aria-label="Blinker animation">
           <button data-blinker="sequential">Sweep</button><button data-blinker="standard">Flash</button><button data-blinker="chase">Chase</button>
         </div>
@@ -120,7 +122,10 @@
           <p class="hint" id="lineup-note"></p>
           <div class="mode-list" id="mode-list"></div>
           <p class="hint" id="mode-text"></p>
-          <div class="row">My spot from the left
+          <div class="row">Formation
+            <div class="tabs" id="formation" role="group" aria-label="Formation"><button data-convoy="0">Side by side</button><button data-convoy="1">Front to back</button></div>
+          </div>
+          <div class="row"><span id="spot-label">My spot from the left</span>
             <div class="stepper">
               <button id="spot-less" aria-label="Move left">&minus;</button>
               <span id="spot">1</span>
@@ -163,8 +168,42 @@
         <button class="btn btn-full hidden" id="disconnect-btn">Disconnect</button>
 
         <div class="hidden" id="power-card">
-          <h2>LED setup</h2>
-          <p class="hint hidden" id="led-old">Update the controller's firmware to set the LED type and color order here.</p>
+          <h2>Outputs</h2>
+          <p class="hint" id="outputs-hint">Each connector on your controller. Tap one to set what is plugged in.</p>
+          <div id="output-list"></div>
+
+          <h2>Power</h2>
+          <div class="row" id="max-ma-row"><label for="max-ma">5V limit in milliamps</label>
+            <input type="number" id="max-ma" inputmode="numeric" min="100" max="60000" step="100">
+          </div>
+          <div class="row hidden" id="max-ma12-row"><label for="max-ma12">12V limit in milliamps</label>
+            <input type="number" id="max-ma12" inputmode="numeric" min="100" max="60000" step="100">
+          </div>
+          <p class="hint">The lights dim to stay under this. The controller can't tell what is powering them, so set it to about 80% of your supply's rating: 1600 for 2A, 4000 for 5A. Keep it at 500 if the lights run off USB.</p>
+        </div>
+
+        <h2>About</h2>
+        <div class="row">App version<span class="value" id="app-build">14271e</span></div>
+        <div class="row">Firmware<span class="value" id="firmware-ver">--</span></div>
+        <div class="row">Controller<span class="value" id="hw-name">--</span></div>
+        <button class="row" id="credits-btn">Credits<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+    </section>
+
+    <!-- ===== ONE OUTPUT, opened from Settings ===== -->
+    <section class="tab-content plain" id="tab-output">
+      <div class="page">
+        <button class="back" id="output-back"><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Settings</button>
+        <h1 id="output-title">Output 1</h1>
+        <p class="hint hidden" id="led-old">Update the controller's firmware to use all outputs and to give them jobs.</p>
+        <div class="row"><label for="led-count">Number of LEDs<small>0 if nothing is plugged in</small></label>
+          <input type="number" id="led-count" inputmode="numeric" min="0" max="800">
+        </div>
+        <div id="output-used">
+          <div class="row out-new"><label for="out-name">Name</label><input type="text" id="out-name" maxlength="16" placeholder="Front bumper" autocomplete="off"></div>
+          <div class="btn-row out-new"><button class="btn" id="out-find">Blink these lights</button></div>
+
+          <h2>LEDs</h2>
           <div class="row" id="led-type-row"><label for="led-type">LED type</label>
             <select id="led-type">
               <option value="rgb">5V RGB (WS2812B)</option>
@@ -172,33 +211,35 @@
               <option value="rgb12">12V RGB (SK6813HV, WS2815)</option>
             </select>
           </div>
-          <div id="led-order-row">
-            <div class="row"><label for="led-order">Color order</label>
-              <select id="led-order">
-                <option value="GRB">GRB</option><option value="RGB">RGB</option><option value="BRG">BRG</option><option value="RBG">RBG</option><option value="GBR">GBR</option><option value="BGR">BGR</option>
-              </select>
-            </div>
-            <div class="btn-row color-test">
-              <button class="btn" data-test="Solid Red">Red</button>
-              <button class="btn" data-test="Solid Green">Green</button>
-              <button class="btn" data-test="Solid Blue">Blue</button>
-            </div>
-            <p class="hint">Tap a color. If your lights show a different one, try another order until all three match.</p>
+          <div class="row" id="led-order-row"><label for="led-order">Color order</label>
+            <select id="led-order">
+              <option value="GRB">GRB</option><option value="RGB">RGB</option><option value="BRG">BRG</option><option value="RBG">RBG</option><option value="GBR">GBR</option><option value="BGR">BGR</option>
+            </select>
           </div>
-          <div class="row"><label for="led-count">Number of LEDs</label>
-            <input type="number" id="led-count" inputmode="numeric" min="1" max="300">
+          <div class="btn-row color-test">
+            <button class="btn" data-test="Solid Red">Red</button>
+            <button class="btn" data-test="Solid Green">Green</button>
+            <button class="btn" data-test="Solid Blue">Blue</button>
           </div>
-          <div class="row"><label for="max-ma">Power limit in milliamps</label>
-            <input type="number" id="max-ma" inputmode="numeric" min="100" max="60000" step="100">
-          </div>
-          <p class="hint">The lights dim to stay under this. The controller can't tell what is powering them, so set it to about 80% of your supply's rating: 1600 for 2A, 4000 for 5A. Keep it at 500 if the lights run off USB.</p>
-        </div>
+          <p class="hint">Tap a color. If your lights show a different one, try another order until all three match.</p>
 
-        <h2>About</h2>
-        <div class="row">App version<span class="value" id="app-build">89c00b</span></div>
-        <div class="row">Firmware<span class="value" id="firmware-ver">--</span></div>
-        <div class="row">Controller<span class="value" id="hw-name">--</span></div>
-        <button class="row" id="credits-btn">Credits<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+          <div class="out-new">
+            <h2>Jobs</h2>
+            <div class="row"><div>Left blinker</div><label class="toggle"><input type="checkbox" data-job="1" aria-label="Left blinker"><span class="toggle-track"></span></label></div>
+            <div class="row"><div>Right blinker<small>With both on, each half blinks its own way</small></div><label class="toggle"><input type="checkbox" data-job="2" aria-label="Right blinker"><span class="toggle-track"></span></label></div>
+            <div class="row"><div>Brake light</div><label class="toggle"><input type="checkbox" data-job="4" aria-label="Brake light"><span class="toggle-track"></span></label></div>
+            <div class="row"><div>Daytime light<small>Stays on while scenes play on the rest</small></div><label class="toggle"><input type="checkbox" data-job="8" aria-label="Daytime light"><span class="toggle-track"></span></label></div>
+
+            <h2>Place</h2>
+            <div class="row"><label for="out-side">Where it is<small>Left and right from the driver's seat</small></label>
+              <select id="out-side"><option value="none">Not set</option><option value="front">Front</option><option value="right">Right side</option><option value="rear">Rear</option><option value="left">Left side</option></select>
+            </div>
+            <div class="row"><label for="out-flip">First LED is at the</label>
+              <select id="out-flip"><option value="0"></option><option value="1"></option></select>
+            </div>
+            <p class="hint">With places set, scenes run around your vehicle, and Big loop works with friends.</p>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -243,8 +284,8 @@
 
 <script src="effects.js?v=5d7e1040"></script>
 <script src="looks.js?v=4eb38445"></script>
-<script src="controller.js?v=1a3c0eef"></script>
+<script src="controller.js?v=c2c32501"></script>
 <script src="car.js?v=848df4c2"></script>
-<script src="app.js?v=016b8679"></script>
+<script src="app.js?v=5b803183"></script>
 </body>
 </html>

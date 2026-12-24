@@ -1,6 +1,7 @@
 #include "rgb_controller.h"
 #include "anim.h"
 #include "looks.h"
+#include "outputs.h"
 #include <ArduinoJson.h>
 #include <string>
 
@@ -14,6 +15,8 @@
 static const char* STARTUP_NAMES[] = { "none", "fade", "sequential", "flash", "rainbow" };
 static const char* DRL_NAMES[]     = { "solid", "breathing", "off" };
 static const char* BLINKER_NAMES[] = { "sequential", "standard", "chase" };
+static const char* TYPE_NAMES[]    = { "rgb", "rgbw", "rgb12" };
+static const char* SIDE_NAMES[]    = { "none", "front", "right", "rear", "left" };
 
 static Settings S;
 static const char* devName = "";
@@ -40,6 +43,10 @@ static CRGB liveLeds[MAX_LEDS];
 static bool saveDue = false, stateDue = false;
 static uint32_t changedAt = 0, stateAt = 0;
 static uint32_t syncRev = 0, syncAt = 0;
+static uint32_t ownClock[OUTPUTS], ownRest[OUTPUTS];     // the same for outputs with their own scene
+static uint16_t outRev = 1;                      // goes up when an output changes, so apps know to ask
+static int8_t findOut = -1;                      // blinking so that someone can find it
+static uint32_t findAt = 0;
 static uint32_t lookClock = 0, lookRest = 0, lookAt = 0;       // runs faster or slower with the speed setting
 
 struct Mate { uint32_t id, seen; uint16_t leds; uint8_t pos; };
@@ -47,6 +54,7 @@ static Mate mates[GROUP_MAX - 1];                // friends heard lately; id 0 =
 static uint32_t myId = 0;
 
 static_assert(offsetof(Settings, power) == SETTINGS_1_1_SIZE, "older saved settings would be misread");
+static_assert(offsetof(Settings, out) == SETTINGS_1_5_SIZE, "older saved settings would be misread");
 
 // ------------------------------------------------------------- helpers
 static void toHex(CRGB c, char* out) { snprintf(out, 8, "#%02x%02x%02x", c.r, c.g, c.b); }
@@ -106,22 +114,28 @@ static void sendDoc(int link, JsonDocument& doc) {
 
 static void advanceClock(uint32_t now) {
     static const uint16_t RATE[10] = { 25, 40, 60, 80, 100, 130, 170, 210, 250, 300 };   // percent
-    lookRest += (now - lookAt) * RATE[S.speed - 1];
-    lookAt = now; lookClock += lookRest / 100; lookRest %= 100;
+    uint32_t dt = now - lookAt;
+    lookAt = now;
+    lookRest += dt * RATE[S.speed - 1];
+    lookClock += lookRest / 100; lookRest %= 100;
+    for (uint8_t o = 0; o < OUTPUTS; o++) {
+        ownRest[o] += dt * RATE[S.out[o].speed - 1];
+        ownClock[o] += ownRest[o] / 100; ownRest[o] %= 100;
+    }
 }
 
 // A friend counts only while we take part ourselves.
 static bool inGroup() { return S.syncOn && S.syncCode && S.power && !S.anim[0]; }
 
-// Our place in the line-up, left to right.
-struct Place { uint8_t index, count; uint16_t first, total; };
+// Our place in the line-up, from the left or the front.
+struct Place { uint8_t index, count; };
 static Place myPlace() {
-    Place p = { 0, 1, 0, S.leds };
+    Place p = { 0, 1 };
     if (!inGroup()) return p;
     for (const Mate& m : mates) {
         if (!m.id) continue;
-        p.count++; p.total += m.leds;
-        if (m.pos < S.groupPos || (m.pos == S.groupPos && m.id < myId)) { p.index++; p.first += m.leds; }
+        p.count++;
+        if (m.pos < S.groupPos || (m.pos == S.groupPos && m.id < myId)) p.index++;
     }
     return p;
 }
@@ -139,6 +153,15 @@ static void stopAnim() {
 }
 
 static void stopLook() { S.look = Look(); }
+
+static void outputsChanged(uint32_t now) { outRev++; outputsBuild(S); changed(now); }
+
+// Something new for all outputs: none of them keeps a scene of its own.
+static void stopOwn(uint32_t now) {
+    bool any = false;
+    for (Output& o : S.out) if (o.look.name[0]) { o.look = Look(); any = true; }
+    if (any) outputsChanged(now);
+}
 
 static bool startAnim(uint8_t* data, size_t len, uint32_t now) {   // takes ownership
     AnimInfo info;
@@ -160,10 +183,25 @@ static void sanitize() {
     S.speed = constrain(S.speed, 1, 10);
     S.look.name[sizeof(S.look.name) - 1] = 0;
     if (S.look.name[0] && !lookValid(S.look)) stopLook();
-    if (S.volts != 12) S.volts = 5;
-    S.order[3] = 0;
-    if (!orderValid(S.order)) strcpy(S.order, "GRB");
-    S.leds = constrain(S.leds, 1, MAX_LEDS);
+    // Output 1 takes whatever is left when the total is too high.
+    uint32_t total = 0;
+    for (int o = OUTPUTS - 1; o >= 0; o--) {
+        Output& p = S.out[o];
+        if (total + p.leds > MAX_LEDS) p.leds = MAX_LEDS - total;
+        total += p.leds;
+        if (p.type >= LED_TYPE_COUNT) p.type = LED_RGB;
+        p.order[3] = 0;
+        if (!orderValid(p.order)) strcpy(p.order, "GRB");
+        if (p.side >= SIDE_COUNT) p.side = SIDE_NONE;
+        p.jobs &= JOB_ALL;
+        p.speed = constrain(p.speed, 1, 10);
+        p.name[sizeof(p.name) - 1] = 0;
+        p.look.name[sizeof(p.look.name) - 1] = 0;
+        if (p.look.name[0] && !lookValid(p.look)) p.look = Look();
+    }
+    if (!total) S.out[0].leds = 1;
+    S.leds = total ? total : 1;
+    S.maxMa12 = constrain(S.maxMa12, 100, 60000);
     S.maxMa = constrain(S.maxMa, 100, 60000);
     S.anim[MAX_NAME] = 0;
     S.groupPos = constrain(S.groupPos, 1, GROUP_MAX);
@@ -173,6 +211,27 @@ static void sanitize() {
     if (d.drlStyle >= DRL_COUNT) d.drlStyle = DRL_SOLID;
     if (d.blinkerStyle >= BLINKER_COUNT) d.blinkerStyle = BLINKER_SEQUENTIAL;
     d.blinkerCycles = constrain(d.blinkerCycles, 1, 10);
+}
+
+static void writeOutputs(JsonArray items) {
+    char hex[8];
+    for (uint8_t n = 0; n < OUTPUTS; n++) {
+        const Output& p = S.out[n];
+        JsonObject o = items.add<JsonObject>();
+        o["leds"] = p.leds;
+        o["type"] = TYPE_NAMES[p.type];
+        o["order"] = (const char*)p.order;
+        o["side"] = SIDE_NAMES[p.side];
+        o["flip"] = p.flip;
+        o["jobs"] = p.jobs;
+        o["name"] = (const char*)p.name;
+        if (!p.look.name[0]) continue;
+        o["speed"] = p.speed;
+        JsonObject l = o["look"].to<JsonObject>();
+        l["name"] = (const char*)p.look.name;
+        JsonArray c = l["colors"].to<JsonArray>();
+        for (uint8_t i = 0; i < p.look.count; i++) { toHex(p.look.colors[i], hex); c.add(hex); }
+    }
 }
 
 static void writeState(JsonObject o) {
@@ -191,15 +250,20 @@ static void writeState(JsonObject o) {
     o["live"] = live;
     o["leds"] = S.leds;
     o["maxMa"] = S.maxMa;
-    o["rgbw"] = S.rgbw;
-    o["volts"] = S.volts;
-    o["order"] = (const char*)S.order;
+    o["maxMa12"] = S.maxMa12;
+    o["outRev"] = outRev;
+    // Output 1 the way older apps expect it.
+    o["rgbw"] = S.out[0].type == LED_RGBW;
+    o["volts"] = S.out[0].type == LED_RGB12 ? 12 : 5;
+    o["order"] = (const char*)S.out[0].order;
     JsonObject y = o["sync"].to<JsonObject>();
     y["on"] = S.syncOn;
     y["code"] = S.syncCode;
     y["pos"] = S.groupPos;
     y["mode"] = S.groupMode;
     y["flip"] = S.groupFlip;
+    y["convoy"] = S.convoy;
+    y["placed"] = outputsPlaced();
     JsonArray ms = y["mates"].to<JsonArray>();
     for (const Mate& m : mates) {
         if (!m.id) continue;
@@ -254,8 +318,21 @@ static const char* cmdLook(JsonDocument& in, uint32_t now) {
         l.count++;
     }
     if (!lookValid(l)) return "This controller's firmware is too old for that scene";
+    if (in["out"].is<int>()) {
+        int n = in["out"];
+        if (n < 0 || n >= OUTPUTS || !S.out[n].leds) return "That output has no LEDs";
+        Output& o = S.out[n];
+        advanceClock(now);
+        if (strcmp(l.name, o.look.name) != 0) ownClock[n] = ownRest[n] = 0;
+        o.look = l;
+        o.speed = constrain(in["speed"] | 5, 1, 10);
+        S.power = true;
+        live = false;
+        outputsChanged(now);
+        return nullptr;
+    }
     // A new color on the scene that is already playing should not restart it.
-    if (strcmp(l.name, S.look.name) != 0) { lookClock = lookRest = 0; lookAt = now; }
+    if (strcmp(l.name, S.look.name) != 0) { lookClock = lookRest = 0; lookAt = now; stopOwn(now); }
     stopAnim();
     live = false;
     S.look = l;
@@ -265,8 +342,15 @@ static const char* cmdLook(JsonDocument& in, uint32_t now) {
     return nullptr;
 }
 
-static const char* cmdStop(uint32_t now) {
-    stopAnim(); stopLook();
+static const char* cmdStop(JsonDocument& in, uint32_t now) {
+    if (in["out"].is<int>()) {              // plays along with the rest again
+        int n = in["out"];
+        if (n < 0 || n >= OUTPUTS) return "No such output";
+        S.out[n].look = Look();
+        outputsChanged(now);
+        return nullptr;
+    }
+    stopAnim(); stopLook(); stopOwn(now);
     live = false;
     syncRev++;
     changed(now);
@@ -285,20 +369,62 @@ static const char* cmdDriving(JsonDocument& in, uint32_t now) {
     c.brakeFlash = in["brake"]["flash"] | c.brakeFlash;
     parseHex(in["brake"]["color"], c.brakeColor);
     sanitize();
+    outputsBuild(S);         // daytime light outputs join the scene when it is off
     changed(now);
     return nullptr;
 }
 
-static const char* cmdConfig(JsonDocument& in, uint32_t now) {
-    if (in["leds"].is<int>()) S.leds = constrain(in["leds"].as<int>(), 1, MAX_LEDS);
-    if (in["maxMa"].is<int>()) S.maxMa = constrain(in["maxMa"].as<int>(), 100, 60000);
-    S.rgbw = in["rgbw"] | S.rgbw;
-    if (in["volts"].is<int>()) S.volts = in["volts"].as<int>() == 12 ? 12 : 5;
+// Settings of one output; only what is sent changes.
+static const char* cmdOutSet(JsonDocument& in, uint32_t now) {
+    int n = in["n"] | -1;
+    if (n < 0 || n >= OUTPUTS) return "No such output";
+    Output p = S.out[n];
+    if (in["leds"].is<int>()) {
+        int leds = in["leds"], others = S.leds - S.out[n].leds;
+        if (leds < 0) return "Bad LED count";
+        if (leds + others > MAX_LEDS) return "Too many LEDs. All outputs together can have 800";
+        if (leds + others == 0) return "At least one output needs LEDs";
+        p.leds = leds;
+        if (!leds) p.look = Look();
+    }
     if (in["order"].is<const char*>()) {
         if (!orderValid(in["order"])) return "Bad color order";
-        strcpy(S.order, in["order"]);
+        strcpy(p.order, in["order"]);
     }
-    changed(now);
+    parseName(in["type"], TYPE_NAMES, LED_TYPE_COUNT, *(LedType*)&p.type);
+    parseName(in["side"], SIDE_NAMES, SIDE_COUNT, *(Side*)&p.side);
+    p.flip = in["flip"] | p.flip;
+    if (in["jobs"].is<int>()) p.jobs = in["jobs"].as<int>() & JOB_ALL;
+    if (in["name"].is<const char*>()) {
+        const char* name = in["name"];
+        if (strlen(name) >= sizeof(p.name)) return "That name is too long";
+        for (const char* c = name; *c; c++) if ((uint8_t)*c < 32 || *c == 127) return "Bad name";
+        memset(p.name, 0, sizeof(p.name));
+        strcpy(p.name, name);
+    }
+    S.out[n] = p;
+    sanitize();
+    outputsChanged(now);
+    return nullptr;
+}
+
+static const char* cmdConfig(JsonDocument& in, uint32_t now) {
+    if (in["maxMa"].is<int>()) S.maxMa = constrain(in["maxMa"].as<int>(), 100, 60000);
+    if (in["maxMa12"].is<int>()) S.maxMa12 = constrain(in["maxMa12"].as<int>(), 100, 60000);
+    // Apps from before 1.6 only know output 1.
+    Output& p = S.out[0];
+    if (in["leds"].is<int>()) p.leds = constrain(in["leds"].as<int>(), 1, MAX_LEDS - (S.leds - p.leds));
+    if (in["rgbw"].is<bool>() || in["volts"].is<int>()) {
+        bool rgbw = in["rgbw"] | (p.type == LED_RGBW);
+        int volts = in["volts"] | (p.type == LED_RGB12 ? 12 : 5);
+        p.type = rgbw ? LED_RGBW : volts == 12 ? LED_RGB12 : LED_RGB;
+    }
+    if (in["order"].is<const char*>()) {
+        if (!orderValid(in["order"])) return "Bad color order";
+        strcpy(p.order, in["order"]);
+    }
+    sanitize();
+    outputsChanged(now);
     return nullptr;
 }
 
@@ -344,7 +470,7 @@ static const char* cmdUpEnd(JsonDocument& in, int link, uint32_t now) {
     if (!storeAnimSave(info.name, up, upSize)) { dropUpload(); return "Could not save on the controller"; }
     uint8_t* data = up; size_t len = upSize;
     up = nullptr; dropUpload();
-    if (in["play"] | true) { live = false; startAnim(data, len, now); syncRev++; }
+    if (in["play"] | true) { live = false; stopOwn(now); startAnim(data, len, now); syncRev++; }
     else free(data);
     changed(now);
     return nullptr;
@@ -356,6 +482,7 @@ static const char* cmdAnimPlay(JsonDocument& in, uint32_t now) {
     uint8_t* data = storeAnimLoad(name, len);
     if (!data) return "Not on the controller";
     if (!startAnim(data, len, now)) return "Saved animation is damaged. Send it again";
+    stopOwn(now);
     live = false;
     syncRev++;
     changed(now);
@@ -394,6 +521,7 @@ static const char* cmdSync(JsonDocument& in, uint32_t now) {
         if (m < 0 || m >= GROUP_COUNT) return "Unknown behavior";
         if (m != S.groupMode) { S.groupMode = m; syncRev++; }
     }
+    if (in["convoy"].is<bool>() && in["convoy"].as<bool>() != S.convoy) { S.convoy = in["convoy"]; syncRev++; }
     if (in["pos"].is<int>()) S.groupPos = constrain(in["pos"].as<int>(), 1, GROUP_MAX);
     S.groupFlip = in["flip"] | S.groupFlip;
     syncAt = now - 1000;     // tell the others right away
@@ -415,14 +543,22 @@ static void handleJson(int link, const char* line, size_t len, uint32_t now) {
         out["anim"] = 3;     // newest animation format we play
         out["looks"] = LOOK_COUNT;
         out["maxLeds"] = MAX_LEDS;
+        out["outputs"] = OUTPUTS;
         out["maxAnim"] = MAX_ANIM_BYTES;
         out["packet"] = halPacketSize(link);
         writeState(out["state"].to<JsonObject>());
     }
     else if (!strcmp(cmd, "set"))         err = cmdSet(in, now);
     else if (!strcmp(cmd, "look"))        err = cmdLook(in, now);
-    else if (!strcmp(cmd, "stop"))        err = cmdStop(now);
+    else if (!strcmp(cmd, "stop"))        err = cmdStop(in, now);
     else if (!strcmp(cmd, "driving"))     err = cmdDriving(in, now);
+    else if (!strcmp(cmd, "out.set"))     err = cmdOutSet(in, now);
+    else if (!strcmp(cmd, "out.list"))    { out["rev"] = outRev; writeOutputs(out["items"].to<JsonArray>()); }
+    else if (!strcmp(cmd, "out.find")) {
+        int n = in["n"] | -1;
+        if (n < 0 || n >= OUTPUTS || !S.out[n].leds) err = "That output has no LEDs";
+        else { findOut = n; findAt = now; }
+    }
     else if (!strcmp(cmd, "config"))      err = cmdConfig(in, now);
     else if (!strcmp(cmd, "sync"))        err = cmdSync(in, now);
     else if (!strcmp(cmd, "up.begin"))    err = cmdUpBegin(in, link);
@@ -470,12 +606,22 @@ void controllerBegin(uint32_t now, const char* deviceName) {
         S.rev = 1;
         saveDue = true; changedAt = now;
     }
+    if (S.rev < 2) {         // one strip becomes output 1
+        S.out[0].leds = S.leds;
+        S.out[0].type = S.rgbw ? LED_RGBW : S.volts == 12 ? LED_RGB12 : LED_RGB;
+        S.order[3] = 0;
+        strcpy(S.out[0].order, S.order);
+        if (S.volts == 12) { S.maxMa12 = S.maxMa; S.maxMa = DEFAULT_MAX_MA; }
+        S.rev = 2;
+        saveDue = true; changedAt = now;
+    }
     sanitize();
     if (S.anim[0]) {
         size_t len = 0;
         uint8_t* data = storeAnimLoad(S.anim, len);
         if (!startAnim(data, len, now)) S.anim[0] = 0;
     }
+    outputsBuild(S);
     lookAt = now;
     drivingBegin(now);
     if (S.syncOn) syncEnable(true);
@@ -520,8 +666,8 @@ static void syncTick(uint32_t now) {
     advanceClock(now);
     SyncPacket mine, p;
     memset((void*)&mine, 0, sizeof(mine));
-    mine.magic = 0x3343434F; mine.code = S.syncCode; mine.rev = syncRev;
-    mine.look = S.look; mine.mode = S.groupMode; mine.brightness = S.brightness; mine.speed = S.speed;
+    mine.magic = 0x3443434F; mine.code = S.syncCode; mine.rev = syncRev;
+    mine.look = S.look; mine.mode = S.groupMode; mine.convoy = S.convoy; mine.brightness = S.brightness; mine.speed = S.speed;
     while (syncReceive(p)) {
         if (p.magic != mine.magic || p.code != mine.code || !p.id || p.id == myId) continue;
         p.look.name[sizeof(p.look.name) - 1] = 0;
@@ -533,11 +679,11 @@ static void syncTick(uint32_t now) {
             : memcmp(&p.look, &mine.look, offsetof(SyncPacket, speed) + 1 - offsetof(SyncPacket, look));
         if (newer > 0) {
             stopAnim();
-            S.look = p.look; S.groupMode = p.mode; S.brightness = p.brightness; S.speed = p.speed;
+            S.look = p.look; S.groupMode = p.mode; S.convoy = p.convoy != 0; S.brightness = p.brightness; S.speed = p.speed;
             lookClock = p.clock; lookRest = 0;
             sanitize();
             syncRev = p.rev;
-            mine.rev = p.rev; mine.look = p.look; mine.mode = p.mode; mine.brightness = p.brightness; mine.speed = p.speed;
+            mine.rev = p.rev; mine.look = p.look; mine.mode = p.mode; mine.convoy = p.convoy; mine.brightness = p.brightness; mine.speed = p.speed;
             changed(now);
         } else if (newer == 0 && p.id < myId) {
             // Everyone keeps time with the lowest id. Small differences are eased
@@ -556,26 +702,85 @@ static void syncTick(uint32_t now) {
     }
 }
 
-// The scene as this vehicle should show it.
-static void drawLook(uint16_t n) {
-    uint16_t level = S.look.fx == LOOK_MUSIC ? halLoudness() : 0;
-    Place p = myPlace();
-    bool flip = S.syncOn && S.groupFlip;
-    uint16_t first = 0, total = n;
-    uint32_t c = lookClock;
-    if (p.count > 1) switch (S.groupMode) {
-        case GROUP_TRAVEL: first = p.first; total = p.total; break;
-        case GROUP_MIRROR: if (p.index * 2 >= p.count) flip = !flip; break;
-        case GROUP_TURNS:
-            if (c / S.look.cycle % p.count != p.index) {
-                bool bg = (S.look.flags & LOOK_BG) && S.look.count > 1;
-                fill_solid(leds, n, bg ? S.look.colors[S.look.count - 1] : CRGB(0, 0, 0));
-                return;
-            }
-            break;
-        case GROUP_FOLLOW: c += (uint32_t)S.look.cycle * (p.count - p.index) / p.count; break;
+// Each vehicle is 1024 long in the shared patterns, whatever its LED count, and
+// 471 wide for the big loop.
+static const uint32_t LONG = 1024, WIDE = 471;
+
+// How far across the line-up an LED is within its vehicle, 0-1023.
+static uint32_t acrossVehicle(const MainLed& m, uint16_t i) {
+    if (!outputsPlaced()) return (uint32_t)i * LONG / mainCount();
+    // Front to back: 0 at the nose. Side by side: 0 is the left for the people
+    // watching, which is the right of a vehicle that faces them.
+    switch (m.side) {
+        case SIDE_FRONT: return S.convoy ? 0 : LONG - 1 - m.along;
+        case SIDE_RIGHT: return S.convoy ? m.along : 0;
+        case SIDE_REAR:  return S.convoy ? LONG - 1 : m.along;
+        case SIDE_LEFT:  return S.convoy ? LONG - 1 - m.along : LONG - 1;
+        default:         return LONG / 2;
     }
-    lookDraw(S.look, leds, n, c, level, first, total, flip);
+}
+
+// How far along one lap around the group, or -1 for a side that faces another
+// vehicle. The lead has its front and sides in it, the last its sides and rear.
+static int32_t aroundGroup(const MainLed& m, const Place& p) {
+    uint32_t n = p.count, k = p.index, end = n - 1 - k, f = m.along, w = f * WIDE / LONG;
+    if (S.convoy) switch (m.side) {
+        case SIDE_FRONT: return k == 0 ? w : -1;
+        case SIDE_RIGHT: return WIDE + k * LONG + f;
+        case SIDE_REAR:  return end == 0 ? WIDE + n * LONG + w : -1;
+        case SIDE_LEFT:  return 2 * WIDE + n * LONG + end * LONG + f;
+        default: return -1;
+    }
+    switch (m.side) {
+        case SIDE_FRONT: return end * WIDE + w;
+        case SIDE_RIGHT: return k == 0 ? n * WIDE + f : -1;
+        case SIDE_REAR:  return n * WIDE + LONG + k * WIDE + w;
+        case SIDE_LEFT:  return end == 0 ? 2 * n * WIDE + LONG + f : -1;
+        default: return -1;
+    }
+}
+
+// The main scene as this vehicle should show it.
+static void drawLook() {
+    LookBrush brush(S.look, S.look.fx == LOOK_MUSIC ? halLoudness() : 0);
+    uint16_t n = mainCount();
+    Place p = myPlace();
+    uint8_t mode = p.count > 1 ? S.groupMode : GROUP_SAME;
+    if (mode == GROUP_LOOP && !outputsPlaced()) mode = GROUP_TRAVEL;
+    bool flip = S.syncOn && S.groupFlip;
+    uint32_t c = lookClock;
+    bool rest = false;                       // only the background
+    if (mode == GROUP_MIRROR && p.index * 2 >= p.count) flip = !flip;
+    if (mode == GROUP_TURNS) rest = c / S.look.cycle % p.count != p.index;
+    if (mode == GROUP_FOLLOW) c += (uint32_t)S.look.cycle * (p.count - p.index) / p.count;
+    uint32_t lap = S.convoy ? 2 * (WIDE + p.count * LONG) : 2 * (p.count * WIDE + LONG);
+    if (mode == GROUP_LOOP) c = (uint64_t)c * 2 * (WIDE + LONG) / lap;      // the same pace however long the line
+
+    for (uint16_t i = 0; i < n; i++) {
+        const MainLed& m = mainLed(flip ? n - 1 - i : i);
+        CRGB& led = leds[m.address];
+        if (rest) led = brush.background();
+        else if (mode == GROUP_TRAVEL) led = brush.at(p.index * LONG + acrossVehicle(m, i), p.count * LONG, c);
+        else if (mode == GROUP_LOOP) {
+            int32_t at = aroundGroup(m, p);
+            led = at < 0 ? brush.background() : brush.at(at, lap, c);
+        }
+        else led = brush.at(i, n, c);
+    }
+}
+
+// Outputs that don't follow the main scene.
+static void drawOwn(CRGB drl) {
+    for (uint8_t o = 0; o < OUTPUTS; o++) {
+        const Output& p = S.out[o];
+        if (!p.leds) continue;
+        if (p.look.name[0]) {
+            LookBrush brush(p.look, p.look.fx == LOOK_MUSIC ? halLoudness() : 0);
+            for (uint16_t i = 0; i < p.leds; i++) leds[outputLed(S, o, i)] = brush.at(i, p.leds, ownClock[o]);
+        } else if (outputHasDrl(S, o)) {
+            fill_solid(leds + outputsFirst(o), p.leds, drl);
+        }
+    }
 }
 
 void controllerTick(uint32_t now, const DriveInputs& inputs) {
@@ -602,11 +807,22 @@ void controllerDraw(uint32_t now) {
     } else if (live) {
         for (uint16_t i = 0; i < n; i++) leds[i] = liveLeds[i];
     } else if (!drivingStartup(now, leds, n, S.driving)) {
+        CRGB drl = drivingDrl(S.driving);
         if (anim) animRender(anim, animLen, (now - animStart) % animInfo.duration, leds, n);
-        else if (S.look.name[0]) drawLook(n);
-        else drivingDrl(leds, n, S.driving);
+        else if (S.look.name[0]) drawLook();
+        else {
+            // Nothing playing: the daytime light, on its own outputs if it has any.
+            bool some = false;
+            for (const Output& p : S.out) some |= p.leds && (p.jobs & JOB_DRL);
+            fill_solid(leds, n, some ? CRGB(0, 0, 0) : drl);
+        }
+        drawOwn(drl);
     }
-    drivingSignals(now, leds, n, S.driving);   // the car's signals always win
+    if (findOut >= 0) {
+        if (now - findAt > 3000) findOut = -1;
+        else fill_solid(leds + outputsFirst(findOut), S.out[findOut].leds, (now - findAt) / 200 % 2 ? CRGB(0, 0, 0) : CRGB(255, 255, 255));
+    }
+    drivingSignals(now, leds, n, S);   // the car's signals always win
 }
 
 CRGB* controllerLeds() { return leds; }

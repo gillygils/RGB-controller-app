@@ -5,6 +5,7 @@
 //   D                print the frame: D <brightness> <rrggbb...>
 // Prints "S <link> <hex>" for everything the controller sends.
 #include "../../src/rgb_controller.h"
+#include "../../src/outputs.h"
 #include <dirent.h>
 #include <string>
 #include <sys/stat.h>
@@ -114,6 +115,15 @@ int main(int argc, char** argv) {
                     if (hostNow % 16 < 4) controllerDraw(hostNow);
                 }
                 break;
+            case 'P': {                     // how far each output is dimmed, 0-255
+                uint8_t k[OUTPUTS];
+                controllerDraw(hostNow);
+                outputsLimit(controllerSettings(), controllerLeds(), controllerBrightness(), k);
+                printf("P");
+                for (uint8_t v : k) printf(" %d", v);
+                printf("\n");
+                break;
+            }
             case 'D':
                 controllerDraw(hostNow);
                 printf("D %d ", controllerBrightness());

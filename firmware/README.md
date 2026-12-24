@@ -16,12 +16,25 @@ ESP32-C3, C6 and S2 boards are not supported.
 
 | Signal | ESP32-S3 | Original ESP32 |
 |---|---|---|
-| LED strip data (all LED types) | GPIO 5 | GPIO 5 |
+| Output 1 data | GPIO 5 | GPIO 5 |
+| Output 2 | GPIO 4 | GPIO 4 |
+| Output 3 | GPIO 15 | GPIO 16 |
+| Output 4 | GPIO 16 | GPIO 17 |
+| Output 5 | GPIO 17 | GPIO 18 |
+| Output 6 | GPIO 18 | GPIO 19 |
+| Output 7 | GPIO 21 | GPIO 21 |
+| Output 8 | GPIO 47 | GPIO 22 |
 | Left blinker (pull to GND) | GPIO 6 | GPIO 25 |
 | Right blinker (pull to GND) | GPIO 7 | GPIO 26 |
 | Brake (pull to GND) | GPIO 8 | GPIO 27 |
 | Microphone for Music Sync (optional) | GPIO 1 | GPIO 36 |
 
+- The output pins are `OUTPUT_PINS` in `src/config.h`, in order. Change them there for
+  your own board. In the app, Settings > Outputs says what is on each: LED type and
+  count, where it is, and whether it is a blinker, brake or daytime light.
+- All outputs together can have 800 LEDs. The chip sends to two or three outputs at a
+  time, so many long strips lower the frame rate.
+- Data needs a level shifter channel per output; one 74AHCT125 has four.
 - **Never connect 12V car wires to a GPIO.** Use one optocoupler per signal that
   pulls the pin to GND. On the bench, touching the pin to GND does the same job.
 - 5V RGB (WS2812B), 5V RGBW (SK6812 RGBW) and 12V RGB (SK6813HV, WS2815) LEDs work. Pick the
@@ -71,23 +84,29 @@ controller {"f":1}
 |---|---|
 | `hello` | |
 | `set` | `power`, `brightness` 0-100, `speed` 1-10 |
-| `look` | a ready-made scene: `name`, `fx`, `colors`, `size`, `cycle`, `flags` (see `looks.js`) |
-| `stop` | |
+| `look` | with `out` 0-7 only on that output, with its own `speed`. A ready-made scene: `name`, `fx`, `colors`, `size`, `cycle`, `flags` (see `looks.js`) |
+| `stop` | with `out`, that output plays along with the rest again |
 | `driving` | `startup`, `drl`, `blinker`, `brake` |
+| `out.list` | the 8 outputs. Ask again when `outRev` in the state changes |
+| `out.set` | `n` 0-7 and any of `leds`, `type` "rgb" "rgbw" "rgb12", `order`, `side` "none" "front" "right" "rear" "left", `flip`, `jobs` (1 left blinker, 2 right blinker, 4 brake, 8 daytime light), `name` |
+| `out.find` | `n`: blinks that output for 3 seconds |
 | `config` | `leds` 1-300, `maxMa`, `rgbw`, `volts` 5 or 12, `order` "GRB" |
 | `up.begin` / `up.data` / `up.end` | `size`, `crc` / `off`, `d` (base64) / `play` |
 | `anim.list`, `anim.play`, `anim.delete` | `name` |
 | `live.stop` | |
-| `sync` | `on`, `code`, `pos` 1-8 from the left, `flip`, `mode` 0-4 (`GroupMode` in `src/config.h`) |
+| `sync` | `on`, `code`, `pos` 1-8 from the left, `flip`, `convoy`, `mode` 0-5 (`GroupMode` in `src/config.h`) |
 
 Bluetooth uses one service with two characteristics (ids in `src/config.h`):
 write to one, get notifications from the other. There is no pairing PIN yet, so
 anyone in range with the app can connect.
 
-What shows on the strip, highest first: turn signals, brake, live preview,
-startup animation, custom animation or scene, daytime lights (off unless chosen). Switched off in the
-app, only the turn signals and brake show. The left blinker
-is the first half of the strip, the right blinker the second half.
+What shows, highest first: turn signals, brake, live preview, startup animation,
+an output's own scene or daytime light, custom animation or scene. Switched off in the
+app, only the turn signals and brake show. Signals use the outputs with that job; until
+any output has one, every LED brakes and each half blinks its way.
+
+LEDs share one list of addresses: output 1 first, then output 2 and so on. The main
+scene runs front, right side, rear, left side when outputs have a place.
 
 ## Tests without a board
 

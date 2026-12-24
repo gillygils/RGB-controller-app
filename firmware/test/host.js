@@ -7,7 +7,7 @@ exports.build = function () {
   if (process.env.HOST_BIN) return process.env.HOST_BIN;
   const json = process.env.ARDUINOJSON || path.join(__dirname, "../.pio/libdeps/esp32s3/ArduinoJson/src");
   const bin = path.join(os.tmpdir(), "rgb-host-" + process.pid);
-  const src = ["anim", "driving", "looks", "rgb_controller"].map(f => path.join(__dirname, "../src", f + ".cpp"));
+  const src = ["anim", "driving", "looks", "outputs", "rgb_controller"].map(f => path.join(__dirname, "../src", f + ".cpp"));
   execFileSync("g++", ["-std=c++17", "-O1", "-g", "-w", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined",
     "-I" + path.join(__dirname, "host"), "-I" + json, ...src, path.join(__dirname, "host/host.cpp"), "-o", bin], { stdio: "inherit" });
   return bin;
@@ -25,6 +25,7 @@ exports.Host = class {
         const f = l.split(" ");
         if (f[0] === "S") this.onSend(+f[1], Buffer.from(f[2] || "", "hex"));
         if (f[0] === "Y") this.onSync(f[1]);
+        if (f[0] === "P") this.dumps.shift()(f.slice(1).map(Number));
         if (f[0] === "D") this.dumps.shift()({ brightness: +f[1], leds: (f[2] || "").match(/.{6}/g) || [] });
       }
     });
@@ -38,6 +39,7 @@ exports.Host = class {
   rx(link, bytes) { this.cmd(`R ${link} ${Buffer.from(bytes).toString("hex")}`); }
   tick(ms) { this.cmd(`T ${ms}`); }
   car(left, right, brake) { this.cmd(`I ${+left}${+right}${+brake}`); }
+  limits() { return new Promise(r => { this.dumps.push(r); this.cmd("P"); }); }
   dump() { return new Promise(r => { this.dumps.push(r); this.cmd("D"); }); }
   async stop() { this.stopping = true; this.p.stdin.end(); return this.done; }
 };

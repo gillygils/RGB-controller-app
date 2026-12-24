@@ -57,10 +57,11 @@
       var c = await RGB["connect" + kind]();
       conn = c;
       c.on("state", applyState);
+      c.on("outputs", outputsNews);
       c.on("problem", function (e) { toast(e.message); });
       c.on("close", function () {
         if (conn !== c) return;
-        conn = null; group = null; onController = []; playingAnim = "";
+        conn = null; group = null; onController = []; playingAnim = ""; target = -1;
         updateConnectionUI(); renderAnims();
       });
       applyState(c.state);
@@ -121,19 +122,20 @@
     if (target === tab) { window.scrollTo(0, 0); return; }
     scrolls[tab] = window.scrollY;
     tab = target;
-    var nav = target === "credits" ? "settings" : target;
+    var nav = target === "credits" || target === "output" ? "settings" : target;
     tabs.forEach(function (b) {
       b.classList.toggle("active", b.dataset.tab === nav);
       if (b.dataset.tab === nav) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
     panels.forEach(function (p) { p.classList.toggle("active", p.id === "tab-" + target); });
     if (target === "scenes") measure();
-    window.scrollTo(0, target === "credits" ? 0 : scrolls[target] || 0);
+    window.scrollTo(0, target === "credits" || target === "output" ? 0 : scrolls[target] || 0);
+    if (target !== "output") endTest();
     scrolled();
     drawCar();
   }
   tabs.forEach(function (btn) { btn.addEventListener("click", function () { showTab(btn.dataset.tab); }); });
-  ["conn-badge", "welcome-btn", "credits-back"].forEach(function (id) {
+  ["conn-badge", "welcome-btn", "credits-back", "output-back"].forEach(function (id) {
     document.getElementById(id).addEventListener("click", function () { if (tab !== "settings") showTab("settings"); });
   });
   document.getElementById("credits-btn").addEventListener("click", function () { showTab("credits"); });
@@ -164,20 +166,55 @@
   var sceneCat = "Popular";
   var DOTS = 48;
 
+  // Which lights the Scenes tab is about: -1 for all of them, else one output.
+  var target = -1;
+  function used() { return !conn ? [] : conn.outputs.map(function (o, n) { return n; }).filter(function (n) { return conn.outputs[n].leds > 0; }); }
+  function outName(n) { return conn.outputs[n].name || "Output " + (n + 1); }
+  function sceneNow() { return target < 0 ? state.scene : (conn.outputs[target].look || {}).name || ""; }
+  function speedNow() { return target < 0 ? state.speed : conn.outputs[target].speed || 5; }
+  // Plays a scene on the chosen output only.
+  function sendOwn(s, speed) {
+    var o = conn.outputs[target], colors = colorsOf(s);
+    o.look = { name: s.name, colors: colors }; o.speed = speed;
+    send("look", Object.assign(LOOKS.pack(s, colors), { out: target, speed: speed }));
+  }
+  function outputsNews(items) {
+    items.forEach(function (o) {
+      var s = o.look && LOOKS.find(o.look.name);
+      if (s && o.look.colors.join() !== s.colors.join() && o.look.name !== state.scene) state.colors[s.name] = o.look.colors;
+    });
+    clearTimeout(outputsNews.timer);
+    if (conn.busy()) { outputsNews.timer = setTimeout(function () { if (conn) outputsNews(conn.outputs); }, 150); return; }
+    renderControls(); renderOutput();
+  }
+
   function colorsOf(s) { return state.colors[s.name] || s.colors; }
 
   function playScene(s) {
     // Without a controller the scene plays on the car in the app only.
     if (conn && (conn.info.looks === undefined || s.fx > conn.info.looks)) { toast("Update the controller's firmware to play this scene."); return; }
-    state.scene = s.name; state.power = true;
+    state.power = true;
+    if (target >= 0) {
+      sendOwn(s, state.speeds[s.name] || 5);
+      save(); renderScenes(); renderPower(); showLevels();
+      return;
+    }
+    state.scene = s.name;
     save();
     playingAnim = "";
+    if (conn) conn.outputs.forEach(function (o) { delete o.look; });      // everything together again
     renderScenes(); renderAnims(); renderPower();
     send("look", LOOKS.pack(s, colorsOf(s)));
     var speed = state.speeds[s.name] || 5;
     if (speed !== state.speed) { state.speed = speed; save(); showLevels(); send("set", { speed: speed }); }
   }
   function stopAll() {
+    if (target >= 0) {                       // back to playing along with the rest
+      delete conn.outputs[target].look;
+      renderScenes(); showLevels();
+      send("stop", { out: target });
+      return;
+    }
     state.scene = ""; playingAnim = "";
     save(); renderScenes(); renderAnims();
     send("stop", {});
@@ -193,7 +230,7 @@
     name.className = "scene-name"; name.textContent = s.name;
     star.className = "scene-star"; star.setAttribute("aria-label", "Favorite " + s.name);
     el.appendChild(cv); el.appendChild(name); el.appendChild(star);
-    el.addEventListener("click", function () { if (state.scene === s.name) stopAll(); else playScene(s); });
+    el.addEventListener("click", function () { if (sceneNow() === s.name) stopAll(); else playScene(s); });
     star.addEventListener("click", function (e) {
       e.stopPropagation();
       var i = state.favorites.indexOf(s.name);
@@ -251,7 +288,7 @@
       var show = q ? (c.s.name + " " + c.s.cat).toLowerCase().indexOf(q) >= 0
         : sceneCat === "All" || (sceneCat === "Favorites" ? fav : c.s.cat === sceneCat);
       c.el.classList.toggle("hidden", !show);
-      c.el.classList.toggle("active", state.scene === c.s.name);
+      c.el.classList.toggle("active", sceneNow() === c.s.name);
       c.star.classList.toggle("on", fav);
       if (show) shown++;
     });
@@ -260,18 +297,20 @@
     empty.classList.toggle("hidden", shown > 0 || mine);
     document.getElementById("mine").classList.toggle("hidden", !mine);
     empty.textContent = q ? "No scene matches that." : "Tap the star on a scene to keep it here.";
-    document.querySelectorAll("[data-test]").forEach(function (b) { b.classList.toggle("on", !!conn && state.scene === b.dataset.test); });
+    document.querySelectorAll("[data-test]").forEach(function (b) { b.classList.toggle("on", testing === b.dataset.test); });
     renderNow();
   }
 
   // What is playing, and its colors.
   var nowFor = null;
   function renderNow() {
-    var s = LOOKS.find(state.scene), box = document.getElementById("now-colors");
-    document.getElementById("now-name").textContent = conn && conn.state.live ? "Live preview from the Studio" : state.scene || playingAnim || "Nothing playing";
-    document.getElementById("stop-btn").classList.toggle("hidden", !state.scene && !playingAnim);
+    if (target >= 0 && (!conn || !conn.outputs[target] || !conn.outputs[target].leds)) target = -1;
+    var s = LOOKS.find(sceneNow()), box = document.getElementById("now-colors"), own = target >= 0;
+    renderTargets();
+    document.getElementById("now-name").textContent = conn && conn.state.live ? "Live preview from the Studio" : own ? sceneNow() || "Same as the rest" : state.scene || playingAnim || "Nothing playing";
+    document.getElementById("stop-btn").classList.toggle("hidden", own ? !s : !state.scene && !playingAnim);
     // An animation from the Studio has its own timing.
-    document.getElementById("speed-row").classList.toggle("hidden", !state.scene);
+    document.getElementById("speed-row").classList.toggle("hidden", !sceneNow());
     document.getElementById("welcome").classList.toggle("hidden", !!conn);
     renderTitle();
     if (nowFor !== s) {
@@ -304,7 +343,29 @@
   function recolored(s) {
     resample(cards.find(function (c) { return c.s === s; }));
     document.getElementById("now-colors").querySelector("button").classList.toggle("hidden", !state.colors[s.name]);
-    send("look", LOOKS.pack(s, colorsOf(s)));
+    if (target >= 0) sendOwn(s, speedNow()); else send("look", LOOKS.pack(s, colorsOf(s)));
+  }
+
+  // All, or one output at a time. Only there with more than one output in use.
+  function renderTargets() {
+    var box = document.getElementById("targets"), list = used(), key = list.map(function (n) { return n + outName(n); }).join();
+    box.classList.toggle("hidden", list.length < 2);
+    if (list.length < 2) { target = -1; return; }
+    if (box.dataset.key !== key) {
+      box.dataset.key = key; box.innerHTML = "";
+      [-1].concat(list).forEach(function (n) {
+        var b = document.createElement("button");
+        b.className = "chip"; b.dataset.target = n; b.textContent = n < 0 ? "All lights" : outName(n);
+        b.addEventListener("click", function () { target = n; renderScenes(); showLevels(); });
+        box.appendChild(b);
+      });
+    }
+    box.querySelectorAll(".chip").forEach(function (b) {
+      var n = Number(b.dataset.target);
+      b.classList.toggle("active", n === target);
+      b.classList.toggle("own", n >= 0 && !!conn.outputs[n].look);      // a dot: it plays something else
+      b.setAttribute("aria-pressed", String(n === target));
+    });
   }
 
   // Brightness
@@ -321,7 +382,15 @@
   var speedEl = document.getElementById("speed");
   var speedVal = document.getElementById("speed-val");
   speedEl.addEventListener("input", function () {
-    state.speed = parseInt(speedEl.value, 10);
+    var v = parseInt(speedEl.value, 10);
+    if (target >= 0) {
+      var s = LOOKS.find(sceneNow());
+      if (!s) return;
+      state.speeds[s.name] = v; save();
+      sendOwn(s, v); showLevels();
+      return;
+    }
+    state.speed = v;
     showLevels();
     if (state.scene) state.speeds[state.scene] = state.speed;
     save();
@@ -344,9 +413,10 @@
 
   function showLevels() {
     brightnessEl.value = state.brightness; brightnessVal.textContent = state.brightness + "%";
-    speedEl.value = state.speed; speedVal.textContent = state.speed;
+    var speed = speedNow();
+    speedEl.value = speed; speedVal.textContent = speed;
     brightnessEl.style.setProperty("--at", state.brightness + "%");
-    speedEl.style.setProperty("--at", (state.speed - 1) / 9 * 100 + "%");
+    speedEl.style.setProperty("--at", (speed - 1) / 9 * 100 + "%");
   }
 
   // Show the current state on every control.
@@ -366,15 +436,13 @@
     friendSyncEl.checked = state.friendSync;
     friendPanel.classList.toggle("hidden", !state.friendSync);
     if (conn) {
-      var c = conn.state, old = c.order === undefined;       // firmware before 1.3
-      put(maxMaEl, c.maxMa);
-      put(ledCountEl, c.leds);
-      ledTypeEl.value = c.rgbw ? "rgbw" : c.volts === 12 ? "rgb12" : "rgb";
-      ledOrderEl.value = c.order || "GRB";
-      [].forEach.call(ledOrderEl.options, function (o) { o.textContent = o.value + (c.rgbw ? "W" : ""); });   // white is always last
-      document.getElementById("led-old").classList.toggle("hidden", !old);
-      document.getElementById("led-type-row").classList.toggle("hidden", old);
-      document.getElementById("led-order-row").classList.toggle("hidden", old);
+      var on = used().map(function (n) { return conn.outputs[n].type; });
+      put(maxMaEl, conn.state.maxMa);
+      put(maxMa12El, conn.state.maxMa12 || 500);
+      var split = conn.state.maxMa12 !== undefined, has12 = split && on.indexOf("rgb12") >= 0;
+      document.getElementById("max-ma12-row").classList.toggle("hidden", !has12);
+      document.getElementById("max-ma-row").classList.toggle("hidden", has12 && on.every(function (t) { return t === "rgb12"; }));
+      renderOutputs();
     }
     renderCode();
     renderGroup();
@@ -566,19 +634,107 @@
   var ledTypeEl = document.getElementById("led-type");
   var ledCountEl = document.getElementById("led-count");
   var ledOrderEl = document.getElementById("led-order");
-  ledTypeEl.addEventListener("change", function () {
-    send("config", { rgbw: ledTypeEl.value === "rgbw", volts: ledTypeEl.value === "rgb12" ? 12 : 5 });
+  var maxMa12El = document.getElementById("max-ma12"), nameEl = document.getElementById("out-name");
+  var sideEl = document.getElementById("out-side"), flipEl = document.getElementById("out-flip");
+  var output = 0;            // the one that is open
+  var testing = "";          // the test color it shows
+
+  var TYPES = { rgb: "5V RGB", rgbw: "5V RGBW", rgb12: "12V RGB" };
+  var SIDES = { none: "", front: "Front", right: "Right side", rear: "Rear", left: "Left side" };
+  // Where the first LED is, and where it is when the strip is turned around.
+  var ENDS = { none: ["start", "end"], front: ["left", "right"], right: ["front", "back"], rear: ["right", "left"], left: ["back", "front"] };
+  var JOBS = [[1, "left blinker"], [2, "right blinker"], [4, "brake"], [8, "daytime light"]];
+  function jobsOf(o) { return JOBS.filter(function (j) { return o.jobs & j[0]; }).map(function (j) { return j[1]; }); }
+
+  function renderOutputs() {
+    var box = document.getElementById("output-list"), many = !!conn.info.outputs;
+    box.innerHTML = "";
+    conn.outputs.forEach(function (o, n) {
+      var row = document.createElement("button"), main = document.createElement("div"), sub = document.createElement("small");
+      row.className = "row"; row.dataset.output = n;
+      main.textContent = (n + 1) + (o.name ? "  " + o.name : "");
+      sub.textContent = !o.leds ? "Not used" : [o.leds + " LEDs", TYPES[o.type], SIDES[o.side]].concat(jobsOf(o)).filter(Boolean).join(", ");
+      main.appendChild(sub); row.appendChild(main);
+      row.insertAdjacentHTML("beforeend", '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>');
+      row.addEventListener("click", function () { output = n; renderOutput(); showTab("output"); });
+      box.appendChild(row);
+    });
+    var note = document.getElementById("jobs-note"), on = used();
+    note.classList.toggle("hidden", !many || on.length < 2);
+    var who = [["Left", 1], ["Right", 2], ["Brakes", 4]].map(function (j) {
+      var names = on.filter(function (n) { return conn.outputs[n].jobs & j[1]; }).map(outName);
+      return j[0] + ": " + (names.join(", ") || "none") + ".";
+    });
+    note.textContent = on.some(function (n) { return conn.outputs[n].jobs & 7; }) ? who.join(" ") + " Change this in Settings, Outputs."
+      : "No output has a job yet, so all lights brake and each half blinks its way. Pick them in Settings, Outputs.";
+  }
+
+  function renderOutput() {
+    if (!conn || !conn.outputs[output]) { if (tab === "output") showTab("settings"); return; }
+    var o = conn.outputs[output], many = !!conn.info.outputs;
+    function put(el, v) { if (document.activeElement !== el || el.tagName === "SELECT") el.value = v; }
+    document.getElementById("output-title").textContent = "Output " + (output + 1);
+    document.getElementById("led-old").classList.toggle("hidden", many);
+    document.querySelectorAll(".out-new").forEach(function (el) { el.classList.toggle("hidden", !many); });
+    document.getElementById("output-used").classList.toggle("hidden", !o.leds);
+    put(ledCountEl, o.leds); put(nameEl, o.name); put(ledTypeEl, o.type); put(ledOrderEl, o.order); put(sideEl, o.side);
+    [].forEach.call(ledOrderEl.options, function (x) { x.textContent = x.value + (o.type === "rgbw" ? "W" : ""); });   // white is always last
+    [].forEach.call(flipEl.options, function (x, i) { x.textContent = ENDS[o.side][i]; });
+    flipEl.value = o.flip ? "1" : "0";
+    document.querySelectorAll("[data-job]").forEach(function (el) { el.checked = !!(o.jobs & Number(el.dataset.job)); });
+    renderScenes();
+  }
+  function setOutput(change) {
+    if (!conn) return;
+    conn.setOutput(output, change);
+    renderOutput(); renderOutputs();
+  }
+  ledTypeEl.addEventListener("change", function () { setOutput({ type: ledTypeEl.value }); });
+  ledOrderEl.addEventListener("change", function () { setOutput({ order: ledOrderEl.value }); });
+  sideEl.addEventListener("change", function () { setOutput({ side: sideEl.value }); });
+  flipEl.addEventListener("change", function () { setOutput({ flip: flipEl.value === "1" }); });
+  nameEl.addEventListener("change", function () { setOutput({ name: shortName(nameEl.value) }); });
+  document.querySelectorAll("[data-job]").forEach(function (el) {
+    el.addEventListener("change", function () {
+      var bit = Number(el.dataset.job), jobs = conn.outputs[output].jobs;
+      setOutput({ jobs: el.checked ? jobs | bit : jobs & ~bit });
+    });
   });
-  ledOrderEl.addEventListener("change", function () { send("config", { order: ledOrderEl.value }); });
+  // The controller keeps 16 bytes of a name.
+  function shortName(text) {
+    var out = "";
+    Array.from(text.replace(/[\u0000-\u001f\u007f]/g, "").trim()).some(function (ch) {
+      if (new TextEncoder().encode(out + ch).length > 16) return true;
+      out += ch;
+    });
+    return out;
+  }
   ledCountEl.addEventListener("change", function () {
-    var n = Math.max(1, Math.min(conn ? conn.info.maxLeds : 300, parseInt(ledCountEl.value, 10) || 1));
-    ledCountEl.value = n;
+    if (!conn) return;
+    var others = conn.outputs.reduce(function (sum, o, n) { return sum + (n === output ? 0 : o.leds); }, 0);
+    var n = parseInt(ledCountEl.value, 10) || 0, least = others ? 0 : 1, most = conn.info.maxLeds - others;
+    if (n > most) toast("All outputs together can have " + conn.info.maxLeds + " LEDs, so " + most + " are left for this one.");
+    if (n < least) toast("At least one output needs LEDs.");
+    n = Math.max(least, Math.min(most, n));
     ledCountEl.blur();
-    send("config", { leds: n });
+    setOutput({ leds: n });
   });
+  document.getElementById("out-find").addEventListener("click", function () { if (conn) conn.request("out.find", { n: output }).catch(function (e) { toast(e.message); }); });
+  // Test colors show on this output only, and end when the page is left.
   document.querySelectorAll("[data-test]").forEach(function (b) {
-    b.addEventListener("click", function () { send("look", LOOKS.pack(LOOKS.find(b.dataset.test))); state.scene = b.dataset.test; playingAnim = ""; renderScenes(); renderAnims(); });
+    b.addEventListener("click", function () {
+      if (!conn) return;
+      var look = LOOKS.pack(LOOKS.find(b.dataset.test));
+      testing = b.dataset.test;
+      if (conn.info.outputs) look.out = output; else { state.scene = testing; playingAnim = ""; }
+      send("look", look);
+      renderScenes(); renderAnims();
+    });
   });
+  function endTest() {
+    if (testing && conn && conn.info.outputs) { delete conn.outputs[output].look; send("stop", { out: output }); }
+    testing = "";
+  }
   var connectBtns = document.getElementById("connect-btns");
   connectBtns.querySelectorAll("[data-connect]").forEach(function (b) {
     b.addEventListener("click", function () { connect(b.dataset.connect); });
@@ -591,12 +747,19 @@
     maxMaEl.blur();
     send("config", { maxMa: ma });
   });
+  maxMa12El.addEventListener("change", function () {
+    var ma = Math.max(100, Math.min(60000, parseInt(maxMa12El.value, 10) || 500));
+    maxMa12El.value = ma;
+    maxMa12El.blur();
+    send("config", { maxMa12: ma });
+  });
 
   function updateConnectionUI() {
     renderPower();
     renderNow();
     renderGroup();
     document.getElementById("power-card").classList.toggle("hidden", !conn);
+    if (conn) renderOutputs(); else { document.getElementById("jobs-note").classList.add("hidden"); if (tab === "output") showTab("settings"); }
     document.getElementById("conn-dot").classList.toggle("connected", !!conn);
     document.getElementById("conn-dot-lg").classList.toggle("connected", !!conn);
     document.getElementById("conn-label").textContent = !conn ? "Disconnected" : conn.kind === "Demo" ? "Demo" : "Connected";
@@ -658,19 +821,25 @@
     { name: "Travel across", text: "One long strip: the light passes from one to the next and back" },
     { name: "Mirror", text: "The right half runs the opposite way" },
     { name: "Take turns", text: "One at a time, handing over each round" },
-    { name: "Follow", text: "The same, each a moment behind the last" }
+    { name: "Follow", text: "The same, each a moment behind the last" },
+    { name: "Big loop", text: "One lap around the outside of the whole group" }
   ];
   var GROUP_SCENES = ["Knight Rider", "Comet", "Rainbow Wave", "Cylon Blue", "Red Hunter", "Drift King", "Ping Pong", "Stacker",
-    "Rainbow Comet", "Curtain", "Color Wipe", "Meteor Shower", "Heartbeat", "Police", "Ocean Wave", "Theater Chase"].sort(LOOKS.byName);
+    "Rainbow Comet", "Curtain", "Color Wipe", "Meteor Shower", "Heartbeat", "Police", "Ocean Wave", "Theater Chase", "Pink Loop"].sort(LOOKS.byName);
   var CAR_LEDS = 9;          // LEDs per vehicle in the previews
   var oneCar = document.createElement("canvas").getContext("2d");
   oneCar.canvas.width = CAR_LEDS; oneCar.canvas.height = 1;
 
-  // What dot i of vehicle v shows, the way the controllers work it out.
+  // What dot i of vehicle v shows, the way the controllers work it out. A vehicle
+  // is 1024 long and 471 wide; for the big loop this is the side facing us.
   function groupDot(draw, look, mode, v, count, i, c) {
     if (mode === 1) return draw(v * CAR_LEDS + i, count * CAR_LEDS, c, 30000);
     if (mode === 2 && v * 2 >= count) i = CAR_LEDS - 1 - i;
     if (mode === 3 && Math.floor(c / look.cycle) % count !== v) return [0, 0, 0];
+    if (mode === 5) {
+      var x = i / CAR_LEDS, convoy = group && group.convoy, lap = convoy ? 2 * (471 + count * 1024) : 2 * (count * 471 + 1024);
+      return draw(Math.floor(convoy ? 471 + (v + x) * 1024 : (count - v - x) * 470), lap, Math.floor(c * 2990 / lap), 30000);
+    }
     if (mode === 4) c += Math.floor(look.cycle * (count - v) / count);
     return draw(i, CAR_LEDS, c, 30000);
   }
@@ -731,6 +900,9 @@
   }
   document.getElementById("spot-less").addEventListener("click", function () { setSpot(-1); });
   document.getElementById("spot-more").addEventListener("click", function () { setSpot(1); });
+  document.querySelectorAll("[data-convoy]").forEach(function (b) {
+    b.addEventListener("click", function () { group.convoy = b.dataset.convoy === "1"; renderGroup(); send("sync", { convoy: group.convoy }); });
+  });
   document.getElementById("group-flip").addEventListener("change", function () { group.flip = this.checked; send("sync", { flip: this.checked }); });
 
   function renderGroup() {
@@ -755,11 +927,16 @@
     var shared = group.mates.some(function (m) { return m.pos === group.pos; });
     document.getElementById("lineup-note").textContent = !group.mates.length
       ? "No friends heard yet. They need the same code, sync turned on, and a scene from the app rather than a Studio animation."
-      : shared ? "Someone else is on spot " + group.pos + " too. One of you should move." : "Left to right, seen by the people watching you." + (line.all.length > 4 ? " Showing 4 of " + line.all.length + "." : "");
+      : shared ? "Someone else is on spot " + group.pos + " too. One of you should move." : (group.convoy ? "From the front of the line to the back." : "Left to right, seen by the people watching you.") + (line.all.length > 4 ? " Showing 4 of " + line.all.length + "." : "");
     document.getElementById("spot").textContent = group.pos;
     document.getElementById("group-flip").checked = !!group.flip;
     modeEls.forEach(function (el, i) { el.classList.toggle("active", group.mode === i); });
-    document.getElementById("mode-text").textContent = (MODES[group.mode] || MODES[0]).text + ".";
+    document.getElementById("mode-text").textContent = (MODES[group.mode] || MODES[0]).text + "." +
+      (group.mode === 5 && !group.placed ? " To join in, set where each of your outputs is in Settings, Outputs." : "");
+    document.getElementById("spot-label").textContent = group.convoy ? "My spot from the front" : "My spot from the left";
+    document.querySelectorAll("[data-convoy]").forEach(function (b) { b.classList.toggle("active", (b.dataset.convoy === "1") === !!group.convoy); b.setAttribute("aria-pressed", String((b.dataset.convoy === "1") === !!group.convoy)); });
+    document.getElementById("formation").parentNode.classList.toggle("hidden", group.convoy === undefined);
+    modeEls[5].classList.toggle("hidden", group.convoy === undefined);
   }
 
   // Everyone from left to right. The picture has room for four, me included.

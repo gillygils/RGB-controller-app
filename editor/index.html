@@ -111,6 +111,8 @@
             <h4>Controller</h4>
             <div id="serial-status" class="serial-status">Not connected</div>
             <div id="ctl-config" class="hidden">
+              <label id="ctl-out-row">Output <select id="ctl-out"></select></label>
+              <p class="prop-hint" id="ctl-out-info"></p>
               <label id="ctl-type-row">LED type
                 <select id="ctl-type">
                   <option value="rgb">5V RGB (WS2812B)</option>
@@ -124,7 +126,7 @@
                 </select>
               </label>
               <p class="prop-hint hidden" id="ctl-old">Update the controller firmware to use RGBW and 12V LEDs.</p>
-              <label>LEDs on the strip <input type="number" id="ctl-leds" min="1" max="300"></label>
+              <label>LEDs on it <input type="number" id="ctl-leds" min="0" max="800"></label>
               <label>Power limit <input type="number" id="ctl-ma" min="100" max="60000" step="100">mA</label>
               <p class="prop-hint">LEDs dim to stay under this. Keep it at 500 while the strip runs off USB. With its own supply, set it to about 80% of what the supply is rated for.</p>
             </div>
@@ -336,8 +338,8 @@
 
 <script src="../effects.js?v=5d7e1040"></script>
 <script src="../looks.js?v=4eb38445"></script>
-<script src="../controller.js?v=1a3c0eef"></script>
+<script src="../controller.js?v=c2c32501"></script>
 <script src="video.js?v=faae647a"></script>
-<script src="editor.js?v=b2e8eda2"></script>
+<script src="editor.js?v=7b12d7b4"></script>
 </body>
 </html>

@@ -266,6 +266,14 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bo
 #friend-code-input { flex: 1.4; height: 50px; border: 0; border-radius: 25px; background: var(--surface); font-size: 1.3rem; font-weight: 600; letter-spacing: .12em; text-align: center; }
 #friend-code-input::placeholder { color: #6d6f76; }
 
+/* ── Outputs ── */
+.targets .chip { min-height: 44px; }
+.chip.own::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 9px 4px; border-radius: 50%; background: currentColor; }
+#output-list .row:first-child { border-top: 0; }
+#out-name { width: 190px; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--surface); text-align: right; font-weight: 600; }
+#out-name::placeholder { color: #6d6f76; font-weight: 400; }
+#formation { margin: 0; gap: 16px; }
+
 /* ── Credits ── */
 .back { display: flex; align-items: center; gap: 4px; min-height: 44px; margin-left: -6px; color: var(--muted); }
 .credit { padding: 12px 0 4px; border-top: 1px solid var(--line); font-size: .95rem; line-height: 1.4; }
