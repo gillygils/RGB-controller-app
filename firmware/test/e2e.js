@@ -150,7 +150,8 @@ function fakePorts(ids) {
       await ph.click('[data-scene="Solid Color"]'); await until("solid", async () => (await seen(3)) === "00d4ff");
       await ph.evaluate(() => { const i = document.querySelector("#now-colors input"); i.value = "#123456"; i.dispatchEvent(new Event("input", { bubbles: true })); });
       await until("scene recolored", async () => (await seen(3)) === "123456");
-      await ph.evaluate(() => scrollTo(0, 0)); await ph.click("[aria-label='Original colors']");      // the colors are at the top await until("original color", async () => (await seen(3)) === "00d4ff");
+      await ph.evaluate(() => scrollTo(0, 0)); await ph.click("[aria-label='Original colors']");      // the colors are at the top
+      await until("original color", async () => (await seen(3)) === "00d4ff");
       await ph.click('[data-scene="Solid Color"] .scene-star'); await ph.fill("#scene-search", ""); await ph.click("[data-cat=Favorites]");
       assert.strictEqual(await ph.locator("#scene-grid .scene-card:not(.hidden)").count(), 1);
       await ph.click("[data-cat='Car Show']"); await ph.click('[data-scene="Neon Green Eyes"]');
