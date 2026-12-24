@@ -1023,7 +1023,7 @@
       car.draw(mine, level);
       return;
     }
-    car.show(tab === "scenes" || tab === "car" ? myCar().id : tab === "driving" ? "rear" : "row" + Math.min(4, 1 + group.mates.length));
+    car.show(tab === "scenes" || tab === "car" ? myCar().id : tab === "driving" ? myCar().back || "rear" : "row" + Math.min(4, 1 + group.mates.length));
     car.draw(lights(now), tab === "driving" ? 1 : level);
   }
   (function frame() { requestAnimationFrame(frame); if (performance.now() - clockAt > 30) drawCar(); })();

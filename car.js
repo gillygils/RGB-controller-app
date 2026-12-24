@@ -5,7 +5,7 @@
 var CAR = (function () {
   "use strict";
 
-  // Views: rear, row2, row3, row4 (all the Golf) and the front of every car in garage.js.
+  // Views: row2, row3, row4 (the Golf), and the front (id) and back of every car in garage.js.
   var VERT = "attribute vec2 a;varying vec2 v;uniform vec2 crop;void main(){v=vec2(a.x*.5+.5,mix(crop.x,crop.y,.5-a.y*.5));gl_Position=vec4(a,0.,1.);}";
   var FRAG = "precision highp float;varying vec2 v;uniform vec2 crop;uniform sampler2D base,lamps;uniform vec3 light[9];" +
     "void main(){vec3 c=pow(texture2D(base,v).rgb,vec3(2.2))*.62;vec2 w=clamp(v,vec2(.0014),vec2(.9986));" +

@@ -8,6 +8,8 @@
 #   python studio.py night 28 760 646 12     the picture and its nine lights (bikes: studio.py bike b1 40 760 646)
 #   python roof.py 12                        where the car sits in the picture, for roof.txt
 #   python apppack.py                        makes car/<id>.jpg, -lights.jpg, small/ and garage.js (set its folders first)
+#   python rear.py full 28 760 646 12       the back, with blinkers, brake light and glow (lamps.json says where they are)
+# built/ makes the cars Claude modelled: python build.py <key> preview, then register.py <key>
 # credits.json has the makers, who must be credited wherever a picture is used.
 import bpy,sys,os,json,math,collections
 from mathutils import Vector,Matrix
@@ -193,11 +195,13 @@ if mode=="probe":
                 b=bsdf(bpy.data.materials.get(mt));out.append(f"{on[:34]}|{mt[:26]}|{k}|isl {s}|at {[round(q,2) for q in p]}|{'TEX' if b and b.inputs['Base Color'].links else ''}");bm.free()
             print(n,t," || ".join(out))
 
+OUT=os.environ.get("OUT","out");SL=int(os.environ.get("SL","0"))
+def spp_(j): return (SL if j and SL else int(sys.argv[2]))
 if mode=="night":
     import time
     spp,W,H=int(sys.argv[2]),int(sys.argv[3]),int(sys.argv[4])
     for n in sys.argv[5:]:
-        if os.path.exists(f"out/{n}_n3.png" if W<600 else f"out/{n}_a9.png"): continue
+        if os.path.exists(f"{OUT}/{n}_n3.png" if W<600 else f"{OUT}/{n}_a9.png"): continue
         t0=time.time();c,fx,ms,dim,info=load(n);S,bg,cam=scene(dim,1,spp,W,H);bg.inputs[1].default_value=0;D=bpy.data
         def area(nm,loc,rot,sx,sy,p,col=(1,1,1),spread=None):
             l=D.lights.new(nm,"AREA");l.shape="RECTANGLE";l.size=sx;l.size_y=sy;l.energy=p;l.color=col
@@ -222,7 +226,9 @@ if mode=="night":
         tag="a" if W>600 else "n"
         for j,on in enumerate([base]+P):
             for o in sum(P,base): o.hide_render=o not in on
-            S.render.filepath=f"{here}/out/{n}_{tag}{j}.png";bpy.ops.render.render(write_still=True)
+            S.cycles.samples=spp_(j)
+            if os.path.exists(f"{here}/{OUT}/{n}_{tag}{j}.png"): continue
+            S.render.filepath=f"{here}/{OUT}/{n}_{tag}{j}.png";bpy.ops.render.render(write_still=True)
         print("DONE",n,round(time.time()-t0,1),flush=True)
 if mode=="bike":
     # bikes: a light in the engine bay, under the bars and under the tail, plus light strips by the wheels
@@ -250,7 +256,9 @@ if mode=="bike":
     tag="a" if W>600 else "n"
     for j,on in enumerate([base]+P):
         for o in sum(P,base): o.hide_render=o not in on
-        S.render.filepath=f"{here}/out/{n}_{tag}{j}.png";bpy.ops.render.render(write_still=True)
+        S.cycles.samples=spp_(j)
+        if os.path.exists(f"{here}/{OUT}/{n}_{tag}{j}.png"): continue
+        S.render.filepath=f"{here}/{OUT}/{n}_{tag}{j}.png";bpy.ops.render.render(write_still=True)
     print("DONE",n)
 if mode=="photo":
     n=sys.argv[2];FIX.setdefault(n,{})["color"]=(.55,.56,.58);c,fx,ms,dim,info=load(n);S,bg,cam=scene(dim,4,24,900,540);bg.inputs[0].default_value=(.75,.82,.95,1);bg.inputs[1].default_value=.75

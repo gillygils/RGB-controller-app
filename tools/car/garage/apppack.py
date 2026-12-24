@@ -1,11 +1,11 @@
-# The app's pictures: car/<id>.jpg, car/<id>-lights.jpg (nine lights), car/small/<id>.jpg, and the list in garage.js.
+# The app's pictures: car/<id>.jpg (and <id>-rear), car/<id>-lights.jpg (nine lights), car/small/<id>.jpg, and the list in garage.js.
 import json,os,re,subprocess,sys,numpy as np
 from PIL import Image,ImageFilter
 from concurrent.futures import ProcessPoolExecutor
 A="/home/user/RGB-controller-app/";F="/tmp/claude-0/s/462911085653/scratchpad/fleet/";S="/tmp/claude-0/s/462911085653/scratchpad/garage/"
 lin=lambda a:np.where(a<=.04045,a/12.92,((a+.055)/1.055)**2.4)
 bl=lambda a,r:np.asarray(Image.fromarray((np.clip(a,0,1)*255).astype("uint8")).filter(ImageFilter.GaussianBlur(r)))/255.
-D=json.load(open(S+"data.json"));roof={l.split()[1]:l.split()[2:4] for l in open(F+"roof.txt")}
+D=[d for d in json.load(open(S+"data.json")) if d["k"]=="golf" or os.path.exists(F+f"out/{d['k']}_n3.png") or os.path.exists(F+f"out/{d['k']}_a9.png")];roof={l.split()[1]:l.split()[2:4] for l in open(F+"roof.txt")}
 slug=lambda d:re.sub(r"[^a-z0-9]+","-",((d["make"]+" " if d["make"]!="Bikes" else "")+d["name"]).lower()).strip("-")
 def rd(p): return np.asarray(Image.open(p).convert("RGB").resize((760,646),3))/255.
 def one(d):
@@ -23,9 +23,14 @@ def one(d):
     for g,q in zip(P,col): c=c+g[...,None]*np.array(q)*.9
     c=np.clip(1-np.exp(-c*1.4),0,1)**(1/2.2);ro,fl=map(float,roof.get(n,(.29,.72)));mid=(ro+fl)/2;h=.62;y0=min(max(0,mid-h/2),1-h)
     os.makedirs(A+"car/small",exist_ok=True);Image.fromarray((c*255).astype("uint8")).crop((20,int(y0*646),760,int((y0+h)*646))).resize((222,120),3).save(f"{A}car/small/{id}.jpg",quality=80)
-    return dict(id=id,make=d["make"],name=d["name"],years=d["years"],roof=round(ro,3),floor=round(fl,3),by=d["by"],model=d["model"],uid=d["uid"]),full
+    back="rear" if n=="golf" else None
+    if n!="golf" and os.path.exists(f"{F}out/{n}_b8.png"):                       # the back: six blinker steps, brake light, underglow
+        back=id+"-rear";Image.fromarray((rd(f"{F}out/{n}_b0.png")*255).astype("uint8")).save(f"{A}car/{back}.jpg",quality=88);at=np.zeros((646*3,760*3))
+        for k in range(8): g=lin(rd(f"{F}out/{n}_b{k+1}.png")).max(2);g=g+.35*bl(g,9)+.22*bl(g,30);r,c_=divmod(k,3);at[r*646:r*646+646,c_*760:c_*760+760]=np.sqrt(np.clip(g/1.6,0,1))
+        Image.fromarray((at*255).astype("uint8")).save(f"{A}car/{back}-lights.jpg",quality=80)
+    return dict(id=id,make=d["make"],name=d["name"],years=d["years"],roof=round(ro,3),floor=round(fl,3),by=d["by"],model=d["model"],uid=d["uid"],**({"back":back} if back else {})),full
 if __name__=="__main__":
     with ProcessPoolExecutor(int(sys.argv[1]) if len(sys.argv)>1 else 2) as ex: R=list(ex.map(one,D))
     L=[r for r,_ in R]
-    open(A+"garage.js","w").write('/* Cars people can choose in Settings. Made by tools/car/garage/apppack.py.\n * id: the picture in car/. roof, floor: where the car sits in it, 0-1 down.\n * by, model, uid: who made the 3D model, for the Credits page (all CC BY 4.0). */\nvar GARAGE = [\n'+",\n".join("  "+json.dumps(r,ensure_ascii=False) for r in L)+"\n];\n")
+    open(A+"garage.js","w").write('/* Cars people can choose in Settings. Made by tools/car/garage/apppack.py.\n * id: the picture in car/. roof, floor: where the car sits in it, 0-1 down.\n * back: the picture of its back, for the Driving page.\n * by, model, uid: who made the 3D model, for the Credits page (all CC BY 4.0). */\nvar GARAGE = [\n'+",\n".join("  "+json.dumps(r,ensure_ascii=False) for r in L)+"\n];\n")
     print(len(L),"cars, sharp:",sum(f for _,f in R))
