@@ -358,8 +358,12 @@ function fakePorts(ids) {
       await st.setInputFiles("#file-input", file(project));
       await st.click("#btn-send"); await until("saved", async () => /^Saved/.test(await st.textContent("#send-status")));
       const ph = await open(ctx, "phone3", "/");
+      // Before connecting, scenes play on the car in the app, and nothing else.
+      await ph.click("[data-scene=Fire]"); assert.strictEqual(await ph.textContent("#now-name"), "Fire"); assert(await ph.isVisible("#welcome") && await ph.isVisible("#speed"));
+      await ph.click("#power-btn"); assert(await ph.isVisible("#off-note")); await ph.click("#off-note"); await ph.click("#stop-btn"); assert(/Nothing/.test(await ph.textContent("#now-name")));
+      await ph.click("[data-scene=Police]");
       await ph.click("[data-tab=settings]"); await ph.click("[data-connect=Demo]"); await ph.click("[data-tab=scenes]");
-      await until("listed", async () => /Night Drive/.test(await ph.textContent("#anim-list")));
+      await until("listed", async () => /Night Drive/.test(await ph.textContent("#anim-list"))); assert(!(await ph.isVisible("#welcome"))); assert.strictEqual(await ph.textContent("#now-name"), "Night Drive", "connecting shows what the controller plays, and doesn't change it");
       await ph.click("[data-scene=Fire]"); await until("scene active", () => ph.locator("[data-scene=Fire].active").count());
       await ph.click("[data-cat=Mine]"); await ph.click(".anim-main"); await until("playing", async () => /Playing/.test(await ph.textContent("#anim-list")));
     },

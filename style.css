@@ -93,7 +93,8 @@ small { display: block; font-size: .9rem; font-weight: 400; color: var(--muted);
 .deck-body { position: relative; margin-top: -26px; padding: 0 var(--gutter); background: linear-gradient(transparent, #000 26px); }
 .deck::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: 12px; background: linear-gradient(#000, transparent); pointer-events: none; }
 .off-note { display: block; width: 100%; margin-bottom: 10px; padding: 13px 16px; border-radius: 14px; background: #fff; color: #000; font-weight: 600; text-align: center; }
-.welcome { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 14px; }
+.welcome { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 10px; }
+.welcome p { font-size: .95rem; font-weight: 400; color: var(--muted); }
 .now-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
 .now-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-bottom: 2px; }
 .now-colors { display: flex; align-items: center; gap: 8px; }

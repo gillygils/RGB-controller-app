@@ -60,7 +60,7 @@
       c.on("problem", function (e) { toast(e.message); });
       c.on("close", function () {
         if (conn !== c) return;
-        conn = null; group = null; onController = [];
+        conn = null; group = null; onController = []; playingAnim = "";
         updateConnectionUI(); renderAnims();
       });
       applyState(c.state);
@@ -139,12 +139,11 @@
 
   // ── Power ──
   function setPower(on) {
-    if (!conn) { toast("Connect to a controller first (Settings)."); return; }
     state.power = on; save(); renderPower();
     send("set", { power: on });
   }
   function renderPower() {
-    var on = state.power || !conn;
+    var on = state.power;
     document.getElementById("power-btn").classList.toggle("off", !on);
     document.getElementById("power-btn").setAttribute("aria-pressed", String(on));
     document.getElementById("off-note").classList.toggle("hidden", on);
@@ -162,8 +161,8 @@
   function colorsOf(s) { return state.colors[s.name] || s.colors; }
 
   function playScene(s) {
-    if (!conn) { toast("Connect to a controller first (Settings)."); return; }
-    if (conn.info.looks === undefined || s.fx > conn.info.looks) { toast("Update the controller's firmware to play this scene."); return; }
+    // Without a controller the scene plays on the car in the app only.
+    if (conn && (conn.info.looks === undefined || s.fx > conn.info.looks)) { toast("Update the controller's firmware to play this scene."); return; }
     state.scene = s.name; state.power = true;
     save();
     playingAnim = "";
@@ -268,7 +267,6 @@
     document.getElementById("stop-btn").classList.toggle("hidden", !state.scene && !playingAnim);
     // An animation from the Studio has its own timing.
     document.getElementById("speed-row").classList.toggle("hidden", !state.scene);
-    document.getElementById("now-bar").classList.toggle("hidden", !conn);
     document.getElementById("welcome").classList.toggle("hidden", !!conn);
     renderTitle();
     if (nowFor !== s) {
@@ -791,9 +789,9 @@
   // LED i of n on my own car, whatever the reason it is lit.
   function myLight(now) {
     var look = playingLook(), level = musicLevel(now);
-    if (!conn || !state.power) return function () { return OFF; };
+    if (!state.power) return function () { return OFF; };
     if (look) return function (i, n) { return look.draw(i, n, Math.floor(clock), level); };
-    if (playingAnim || conn.state.live) return function () { return [120, 120, 125]; };     // a Studio animation: its colors are not known here
+    if (playingAnim || conn && conn.state.live) return function () { return [120, 120, 125]; };     // a Studio animation: its colors are not known here
     if (state.drlStyle === "off") return function () { return OFF; };
     var drl = times(rgb(state.drlColor), state.drlStyle === "breathing" ? .62 + .38 * Math.sin(now / 1000 * Math.PI) : 1);
     return function () { return drl; };
@@ -848,6 +846,10 @@
 
   function send(cmd, args) { if (conn) conn.latest(cmd, args); }
 
+  // Until a controller connects and says what it is playing, the car shows the
+  // last scene, or one to start with.
+  state.power = true;
+  if (!LOOKS.find(state.scene)) state.scene = "Rainbow Wave";
   renderControls();
   renderAnims();
   updateConnectionUI();
