@@ -1068,7 +1068,9 @@
     document.getElementById("car-empty").classList.toggle("hidden", any);
   }
   carSearch.addEventListener("input", renderCar);
+  var ours = [];
   GARAGE.forEach(function (c) {
+    if (c.by === "Claude" && !c.uid) { ours.push(carTitle(c)); return; }     // these share one entry, below
     var box = make("div", "credit");
     function link(text, url) { var a = make("a", "", text); a.href = url; a.target = "_blank"; a.rel = "noopener"; box.appendChild(a); }
     box.appendChild(make("b", "", carTitle(c)));
@@ -1078,6 +1080,12 @@
     } else box.appendChild(make("span", "", "Modeled for this app by " + c.by));
     document.getElementById("car-credits").appendChild(box);
   });
+  if (ours.length) {
+    var oursBox = make("div", "credit");
+    oursBox.appendChild(make("b", "", ours.length + " cars by Claude"));
+    oursBox.appendChild(make("span", "", "Modeled from scratch for this app, from published measurements and reference photos: " + ours.join(", ") + "."));
+    document.getElementById("car-credits").insertBefore(oursBox, document.getElementById("car-credits").firstChild);
+  }
   renderCar();
 
   // ── Scenes: the car stays in view ──
