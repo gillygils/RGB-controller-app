@@ -127,7 +127,9 @@
       if (b.dataset.tab === nav) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
     panels.forEach(function (p) { p.classList.toggle("active", p.id === "tab-" + target); });
+    if (target === "scenes") measure();
     window.scrollTo(0, target === "credits" ? 0 : scrolls[target] || 0);
+    scrolled();
     drawCar();
   }
   tabs.forEach(function (btn) { btn.addEventListener("click", function () { showTab(btn.dataset.tab); }); });
@@ -135,7 +137,11 @@
     document.getElementById(id).addEventListener("click", function () { if (tab !== "settings") showTab("settings"); });
   });
   document.getElementById("credits-btn").addEventListener("click", function () { showTab("credits"); });
-  window.addEventListener("scroll", function () { document.body.classList.toggle("scrolled", window.scrollY > 24); }, { passive: true });
+  function scrolled() {
+    document.body.classList.toggle("scrolled", window.scrollY > 24 && tab !== "scenes");
+    if (tab === "scenes") fold();
+  }
+  window.addEventListener("scroll", scrolled, { passive: true });
 
   // ── Power ──
   function setPower(on) {
@@ -231,9 +237,8 @@
     var b = document.createElement("button");
     b.className = "chip"; b.textContent = cat; b.dataset.cat = cat;
     b.addEventListener("click", function () { sceneCat = cat; searchEl.value = ""; renderScenes();
-      // Start the new list at its top, without bringing the car back.
-      var folded = carFront.offsetHeight - document.querySelector(".app-header").offsetHeight - 26;
-      if (window.scrollY > folded) window.scrollTo(0, folded);
+      // Start the new list at its top, with the car as small as it was.
+      if (window.scrollY > size.all) window.scrollTo(0, size.all);
     });
     chipsEl.appendChild(b);
   });
@@ -828,7 +833,7 @@
   function drawCar() {
     var car = cars[tab], now = performance.now();
     clock += Math.min(200, now - clockAt) * RATE[state.speed - 1]; clockAt = now;
-    if (!car || document.hidden || window.scrollY > 420) return;
+    if (!car || document.hidden || tab !== "scenes" && window.scrollY > 420) return;
     var together = tab === "friends" && !!conn && state.friendSync && state.syncCode > 0 && group && group.mates && group.mates.length > 0;
     var level = state.brightness ? .25 + state.brightness / 100 * .95 : 0;
     if (tab === "friends" && !together) {
@@ -844,6 +849,50 @@
   }
   (function frame() { requestAnimationFrame(frame); if (performance.now() - clockAt > 30) drawCar(); })();
 
+  // ── Scenes: the car stays in view ──
+  // The top of the page is fixed. The first bit of scrolling makes it shorter
+  // by exactly as much as was scrolled: first the empty space around the car
+  // goes, then the preview note and the colors (and on small phones the sliders).
+  var deck = document.getElementById("deck"), stage = document.getElementById("stage"), deckBody = document.getElementById("deck-body");
+  var folding = ["welcome", "now-colors"].map(function (id) { return document.getElementById(id); }), sliders = document.querySelector(".now-sliders");
+  var size = { full: 0, car: 0, rest: 0, all: 0, parts: [] };
+
+  function measure() {
+    if (tab !== "scenes") return;
+    var was = size.all;
+    var safe = document.querySelector(".app-header").offsetHeight - 56, w = carFront.offsetWidth, small = window.innerHeight < 620;
+    size.full = carFront.offsetHeight;
+    size.safe = safe;
+    size.car = Math.max(0, size.full - Math.round(w * .367 + 53 + safe));
+    size.parts = folding.concat(small ? sliders : []).map(function (el) {
+      return { el: el, h: el.offsetHeight ? el.offsetHeight + parseFloat(getComputedStyle(el).marginTop) : 0 };
+    });
+    if (!small) { sliders.style.marginBottom = sliders.style.opacity = sliders.style.visibility = ""; }
+    size.rest = size.parts.reduce(function (n, p) { return n + p.h; }, 0);
+    size.all = size.car + size.rest;
+    fold();
+    var tall = deck.offsetHeight + size.folded, grew = size.tall && was && window.scrollY >= was ? tall - size.tall : 0;
+    size.tall = tall;
+    document.getElementById("deck-space").style.height = tall + "px";
+    // Even a short list leaves enough to scroll for the top to stay small.
+    document.getElementById("scene-page").style.minHeight = window.innerHeight - tall + size.all + "px";
+    if (grew) window.scrollBy(0, grew);        // the list stays put under the finger
+  }
+  function fold() {
+    var y = Math.max(0, window.scrollY), car = Math.min(y, size.car), rest = Math.min(y - car, size.rest), p = size.rest ? rest / size.rest : 0;
+    size.folded = car + rest;
+    stage.style.height = size.full - car + "px";
+    carFront.style.transform = car ? "translateY(" + -Math.max(0, cars.scenes.roof() * size.full - 16 - size.safe) * car / size.car + "px)" : "";
+    size.parts.forEach(function (q) {
+      q.el.style.marginBottom = p ? -q.h * p + "px" : "";
+      q.el.style.opacity = p ? Math.max(0, 1 - p * 1.6) : "";
+      q.el.style.visibility = p > .6 ? "hidden" : "";
+    });
+  }
+  window.addEventListener("resize", measure);
+  // The controls change height with the scene, the connection and the power note.
+  new ResizeObserver(measure).observe(deckBody);
+
   function send(cmd, args) { if (conn) conn.latest(cmd, args); }
 
   // Until a controller connects and says what it is playing, the car shows the
@@ -853,4 +902,5 @@
   renderControls();
   renderAnims();
   updateConnectionUI();
+  measure();
 })();

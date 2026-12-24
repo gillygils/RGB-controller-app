@@ -85,12 +85,14 @@ var CAR = (function () {
       if (!w || !h) return;
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
       // A flatter box shows less of the top and bottom, never a squashed car.
-      var part = Math.min(1, ratio * box.height / box.width), mid = Math.max(part / 2, Math.min(1 - part / 2, .51));
+      var part = ratio * box.height / box.width, mid = part < 1 ? Math.max(part / 2, Math.min(1 - part / 2, .51)) : .5;
       crop[0] = mid - part / 2; crop[1] = mid + part / 2;
       gl.uniform2fv(at.crop, crop); gl.uniform3fv(at.light, smooth);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
-    return { show: show, draw: draw };
+    // How far down the canvas the roof of the front view is, 0-1.
+    function roof() { return (.29 - crop[0]) / (crop[1] - crop[0]); }
+    return { show: show, draw: draw, roof: roof };
   }
   return { Car: Car, VIEWS: VIEWS };
 })();

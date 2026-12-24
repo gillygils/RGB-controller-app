@@ -150,7 +150,7 @@ function fakePorts(ids) {
       await ph.click('[data-scene="Solid Color"]'); await until("solid", async () => (await seen(3)) === "00d4ff");
       await ph.evaluate(() => { const i = document.querySelector("#now-colors input"); i.value = "#123456"; i.dispatchEvent(new Event("input", { bubbles: true })); });
       await until("scene recolored", async () => (await seen(3)) === "123456");
-      await ph.click("[aria-label='Original colors']"); await until("original color", async () => (await seen(3)) === "00d4ff");
+      await ph.evaluate(() => scrollTo(0, 0)); await ph.click("[aria-label='Original colors']");      // the colors are at the top await until("original color", async () => (await seen(3)) === "00d4ff");
       await ph.click('[data-scene="Solid Color"] .scene-star'); await ph.fill("#scene-search", ""); await ph.click("[data-cat=Favorites]");
       assert.strictEqual(await ph.locator("#scene-grid .scene-card:not(.hidden)").count(), 1);
       await ph.click("[data-cat='Car Show']"); await ph.click('[data-scene="Neon Green Eyes"]');
@@ -359,9 +359,16 @@ function fakePorts(ids) {
       await st.click("#btn-send"); await until("saved", async () => /^Saved/.test(await st.textContent("#send-status")));
       const ph = await open(ctx, "phone3", "/");
       // Before connecting, scenes play on the car in the app, and nothing else.
-      await ph.click("[data-scene=Fire]"); assert.strictEqual(await ph.textContent("#now-name"), "Fire"); assert(await ph.isVisible("#welcome") && await ph.isVisible("#speed"));
+      await ph.click("[data-scene=Fire]"); assert.strictEqual(await ph.textContent("#now-name"), "Fire"); await ph.evaluate(() => scrollTo(0, 0)); await sleep(200); assert(await ph.isVisible("#welcome") && await ph.isVisible("#speed"));
       await ph.click("#power-btn"); assert(await ph.isVisible("#off-note")); await ph.click("#off-note"); await ph.click("#stop-btn"); assert(/Nothing/.test(await ph.textContent("#now-name")));
-      await ph.click("[data-scene=Police]");
+      // Scrolling keeps the car in view, and starting a scene doesn't move the list.
+      await ph.setViewportSize({ width: 390, height: 700 }); await ph.click("[data-cat=All]");
+      await ph.evaluate(() => scrollTo(0, 900)); await sleep(200);
+      const at = () => ph.evaluate(() => { const car = document.getElementById("stage").getBoundingClientRect(), list = document.getElementById("scene-grid").getBoundingClientRect(); return { top: car.top, tall: car.height, list: Math.round(list.top) }; });
+      const before = await at(); assert(before.top === 0 && before.tall > 150, JSON.stringify(before));
+      const free = await ph.evaluate(() => { const y = document.getElementById("deck").getBoundingClientRect().bottom; return [...document.querySelectorAll("#scene-grid .scene-card")].find(c => c.getBoundingClientRect().top > y + 60).dataset.scene; });
+      await ph.click(`[data-scene="${free}"]`); await until("it plays", async () => (await ph.textContent("#now-name")) === free); await sleep(200);
+      assert.strictEqual((await at()).list, before.list, "list stays put");
       await ph.click("[data-tab=settings]"); await ph.click("[data-connect=Demo]"); await ph.click("[data-tab=scenes]");
       await until("listed", async () => /Night Drive/.test(await ph.textContent("#anim-list"))); assert(!(await ph.isVisible("#welcome"))); assert.strictEqual(await ph.textContent("#now-name"), "Night Drive", "connecting shows what the controller plays, and doesn't change it");
       await ph.click("[data-scene=Fire]"); await until("scene active", () => ph.locator("[data-scene=Fire].active").count());

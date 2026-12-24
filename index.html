@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>RGB Controller</title>
-<link rel="stylesheet" href="style.css?v=60ead9e6">
+<link rel="stylesheet" href="style.css?v=bb595dcd">
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,10 +26,10 @@
     <!-- ===== SCENES TAB ===== -->
     <section class="tab-content active" id="tab-scenes">
       <h1 class="sr">Scenes</h1>
-      <!-- Scrolls up until the car is gone; what is playing and the categories stay. -->
-      <div class="deck">
-        <canvas class="car" id="car-front" role="img" aria-label="Your car, lit by what is playing"></canvas>
-        <div class="deck-body">
+      <!-- Stays at the top. Scrolling trims the car to a strip and tucks the colors away, see fold(). -->
+      <div class="deck" id="deck">
+        <div class="stage" id="stage"><canvas class="car" id="car-front" role="img" aria-label="Your car, lit by what is playing"></canvas></div>
+        <div class="deck-body" id="deck-body">
           <button class="off-note hidden" id="off-note">The lights are off. Tap to turn them on.</button>
           <div class="welcome" id="welcome">
             <p>Preview only. Connect to light up your vehicle.</p>
@@ -55,7 +55,8 @@
           </div>
         </div>
       </div>
-      <div class="page">
+      <div class="deck-space" id="deck-space"></div>
+      <div class="page" id="scene-page">
         <div id="mine" class="hidden">
           <div id="anim-list" class="anim-list"></div>
           <label class="btn btn-full anim-open">Open animation file<input type="file" id="anim-file" accept=".json,application/json" hidden></label>
@@ -194,7 +195,7 @@
         </div>
 
         <h2>About</h2>
-        <div class="row">App version<span class="value" id="app-build">38a567</span></div>
+        <div class="row">App version<span class="value" id="app-build">89c00b</span></div>
         <div class="row">Firmware<span class="value" id="firmware-ver">--</span></div>
         <div class="row">Controller<span class="value" id="hw-name">--</span></div>
         <button class="row" id="credits-btn">Credits<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -243,7 +244,7 @@
 <script src="effects.js?v=5d7e1040"></script>
 <script src="looks.js?v=4eb38445"></script>
 <script src="controller.js?v=1a3c0eef"></script>
-<script src="car.js?v=881b4f50"></script>
-<script src="app.js?v=6ea07f90"></script>
+<script src="car.js?v=848df4c2"></script>
+<script src="app.js?v=016b8679"></script>
 </body>
 </html>
