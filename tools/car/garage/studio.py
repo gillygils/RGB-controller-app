@@ -157,7 +157,7 @@ def scene(dim,threads,spp,W,H):
 if mode=="close":
     for n in sys.argv[2:]:
         try:
-            c,fx,ms,dim,info=load(n);S,bg,cam=scene(dim,1,8,300,190);bg.inputs[0].default_value=(1,1,1,1);bg.inputs[1].default_value=.9
+            c,fx,ms,dim,info=load(n);S,bg,cam=scene(dim,3 if len(sys.argv)<5 else 1,8 if len(sys.argv)>4 else 24,*((300,190) if len(sys.argv)>4 else (700,443)));bg.inputs[0].default_value=(1,1,1,1);bg.inputs[1].default_value=.9
             json.dump(info,open(f"out/{n}.json","w"));l=dim[1]/2;h=dim[2]
             for k,(e,a,le) in dict(f=((-.5,-l-3.2,.95),(0,-l,.1+h*.42),58),r=((.5,l+3.2,1.05),(0,l,.1+h*.45),58),w=((-3.6,-l*.62-.5,.55),(-.8,-l*.62,.4),85),q=((-4.4,-5.2,1.3),(0,0,.6),52)).items():
                 look(cam,e,a,le);S.render.filepath=f"{here}/out/{n}_{k}.png";bpy.ops.render.render(write_still=True)
@@ -222,3 +222,34 @@ if mode=="night":
             for o in sum(P,base): o.hide_render=o not in on
             S.render.filepath=f"{here}/out/{n}_n{j}.png";bpy.ops.render.render(write_still=True)
         print("DONE",n,round(time.time()-t0,1),flush=True)
+if mode=="bike":
+    # bikes: a light in the engine bay, under the bars and under the tail, plus light strips by the wheels
+    n,spp,W,H=sys.argv[2],int(sys.argv[3]),int(sys.argv[4]),int(sys.argv[5])
+    c,fx,ms,dim,info=load(n);print(info);S,bg,cam=scene(dim,2,spp,W,H);bg.inputs[1].default_value=0;D=bpy.data
+    def area(nm,loc,rot,sx,sy,p,col=(1,1,1),spread=None):
+        l=D.lights.new(nm,"AREA");l.shape="RECTANGLE";l.size=sx;l.size_y=sy;l.energy=p;l.color=col
+        if spread: l.spread=spread
+        o=D.objects.new(nm,l);o.location=loc;o.rotation_euler=rot;S.collection.objects.link(o);o.visible_camera=False;return o
+    def pt(loc,p,r=.03):
+        l=D.lights.new("p","POINT");l.energy=p;l.shadow_soft_size=r;o=D.objects.new("p",l);o.location=loc;S.collection.objects.link(o);o.visible_camera=False;return o
+    def tq(v): return Vector(v).to_track_quat("Z","Y").to_euler()
+    bpy.ops.mesh.primitive_plane_add(size=60,location=(0,0,.099));g=bpy.context.object;m=D.materials.new("g");m.use_nodes=True;t=m.node_tree;b=bsdf(m);b.inputs["Base Color"].default_value=(.17,.17,.175,1)
+    N=t.nodes.new;a1=N("ShaderNodeTexNoise");a1.inputs["Scale"].default_value=900;a2=N("ShaderNodeTexNoise");a2.inputs["Scale"].default_value=45
+    r=N("ShaderNodeMapRange");r.inputs["From Min"].default_value=.35;r.inputs["From Max"].default_value=.65;r.inputs["To Min"].default_value=.3;r.inputs["To Max"].default_value=.55;bu=N("ShaderNodeBump");bu.inputs["Strength"].default_value=.22;bu.inputs["Distance"].default_value=.004
+    K=t.links.new;K(a2.outputs[0],r.inputs["Value"]);K(r.outputs[0],b.inputs["Roughness"]);K(a1.outputs[0],bu.inputs["Height"]);K(bu.outputs[0],b.inputs["Normal"]);g.data.materials.append(m)
+    bpy.ops.mesh.primitive_plane_add(size=40,location=(1.6,0,0),rotation=(0,-math.pi/2,0));m=D.materials.new("wall");m.use_nodes=True;b=bsdf(m);b.inputs["Base Color"].default_value=(.2,.2,.2,1);b.inputs["Roughness"].default_value=.85;bpy.context.object.data.materials.append(m)
+    L=dim[1];P=[[],[],[]]
+    P[0]+=[area("f",(0,-L*.27,.30),(0,0,0),.1,.3,1.5),pt((-.13,-L*.30,.62),.7),pt((.13,-L*.30,.62),.7),area("fw",(.25,-L*.3,.25),(0,-1.9,0),.1,.4,5)]
+    P[1]+=[area("m",(-.03,-L*.02,.24),(0,0,0),.12,.55,2.0),pt((-.17,-L*.06,.50),1.0),pt((.17,-L*.06,.50),1.0),pt((-.14,L*.04,.72),.6),area("mw",(.25,0,.25),(0,-1.9,0),.1,.6,7)]
+    P[2]+=[area("r",(0,L*.16,.33),(0,0,0),.1,.3,1.5),pt((-.15,L*.17,.62),.8),pt((.15,L*.17,.62),.8),area("rt",(0,L*.36,.82),(0,0,0),.12,.2,1.6),area("rw",(.25,L*.3,.25),(0,-1.9,0),.1,.4,5)]
+    base=[area("top",(0,.1,2.6),(0,0,0),1.2,2.4,7,(.8,.88,1)),area("rim",(1.1,-.2,2.1),(0,.45,0),.2,2.4,12,(.8,.88,1),1.5),area("side",(-2.4,.5,1.4),tq((-1,.1,.3)),.3,2.6,9,(.85,.9,1)),area("fr",(-1.4,-3.0,1.7),tq((-.5,-1,.32)),1.4,.25,5,(.85,.9,1))]
+    aim=Vector((0,-.03,.62));look(cam,aim+(Vector((-3.0,-2.35,.92))-aim)*1.0,aim,60)
+    for j,on in enumerate([base]+P):
+        for o in sum(P,base): o.hide_render=o not in on
+        S.render.filepath=f"{here}/out/{n}_n{j}.png";bpy.ops.render.render(write_still=True)
+    print("DONE",n)
+if mode=="photo":
+    n=sys.argv[2];FIX.setdefault(n,{})["color"]=(.55,.56,.58);c,fx,ms,dim,info=load(n);S,bg,cam=scene(dim,4,24,900,540);bg.inputs[0].default_value=(.75,.82,.95,1);bg.inputs[1].default_value=.75
+    l=bpy.data.lights.new("sun","SUN");l.energy=2.2;l.angle=.3;o=bpy.data.objects.new("sun",l);o.rotation_euler=(.6,.35,0);S.collection.objects.link(o)
+    bpy.ops.mesh.primitive_plane_add(size=80,location=(0,0,.099));m=bpy.data.materials.new("g");m.use_nodes=True;bsdf(m).inputs["Base Color"].default_value=(.09,.09,.095,1);bpy.context.object.data.materials.append(m)
+    for i,(e,a,le) in enumerate((((3.55,-5.0,1.75),(.10,-.45,.66),42),((-3.6,5.0,1.72),(-.05,.35,.72),42))): look(cam,e,a,le);S.render.filepath=f"{here}/out/{n}_p{i}.png";bpy.ops.render.render(write_still=True)
