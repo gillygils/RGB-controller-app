@@ -54,7 +54,7 @@ for n in _a[4:]:
     outer=boxes[-1];two=len(boxes)>1;x0=min(b[0] for b in boxes);x1=max(b[1] for b in boxes);z0=min(b[2] for b in boxes);z1=max(b[3] for b in boxes)
     if two: turn=[(outer[0]+(outer[1]-outer[0])*i/3,outer[0]+(outer[1]-outer[0])*(i+1)/3,outer[2],outer[3]) for i in range(3)];brake=[tuple(b) for b in boxes[:-1]]
     else:
-        zm=z0+(z1-z0)*.54;turn=[(x0+(x1-x0)*i/3,x0+(x1-x0)*(i+1)/3,zm,z1) for i in range(3)];brake=[(x0,x1,z0,zm-.006)]
+        zm=LAMP.get(n,{}).get("zm",z0+(z1-z0)*.54);turn=[(x0+(x1-x0)*i/3,x0+(x1-x0)*(i+1)/3,zm,z1) for i in range(3)];brake=[(x0,x1,z0,zm-.006)]
     turn[2]=(turn[2][0],turn[2][1]+.12,*turn[2][2:]);brake=[(a,b+(.12 if b>=x1-.001 else 0),c_,d) for a,b,c_,d in brake]
     V=[]                                    # one dial per pass, turned up when its picture is made
     for m in D.materials:
