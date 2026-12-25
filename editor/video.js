@@ -212,6 +212,7 @@ var Video = (function () {
   // ── Panel ──
   function showPanel() {
     $("prop-animate").classList.toggle("placing", !!src);
+    $("library").classList.toggle("waiting", !!src);
     $("video-panel").classList.toggle("hidden", !src);
     if (!src) return;
     $("vid-title").textContent = src.name;
@@ -222,7 +223,7 @@ var Video = (function () {
     $("vid-length").value = (opt.length / 1000).toFixed(1);
     if (!busy) $("vid-status").textContent = ids.length + " LEDs, " + frameCount() + " frames, about " + Math.ceil(kb / 1024) + " KB" +
       (ok ? "." : ". That is more than the controller can hold (48 KB). Shorten it or use fewer frames per second.");
-    $("vid-status").style.color = ok ? "" : "#d4453a";
+    $("vid-status").style.color = ok ? "" : "#ff6b6b";
     $("vid-add").disabled = busy || !ok;
   }
   function readPanel() {
@@ -315,7 +316,7 @@ var Video = (function () {
     // Draws the picture faintly under the nodes. c is already in world coordinates.
     drawUnder: function (c) {
       c.save(); transform(c); c.globalAlpha = 0.35; src.draw(c);
-      c.globalAlpha = 1; c.strokeStyle = "#e8912d"; c.lineWidth = 2 / (place.scale * api.zoom()); c.strokeRect(0, 0, src.w, src.h);
+      c.globalAlpha = 1; c.strokeStyle = "#fff"; c.lineWidth = 2 / (place.scale * api.zoom()); c.strokeRect(0, 0, src.w, src.h);
       c.restore();
     }
   };

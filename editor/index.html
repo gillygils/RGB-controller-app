@@ -4,14 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LED Animation Studio</title>
-<link rel="stylesheet" href="style.css?v=6da33666">
+<link rel="stylesheet" href="style.css?v=0d6542de">
+<link rel="preload" href="../fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 </head>
 <body>
   <div id="editor">
 
     <header class="toolbar">
       <div class="toolbar-left">
-        <h1>LED Animation Studio</h1>
+        <h1>Studio</h1>
         <div class="mode-switch" id="mode-switch">
           <button class="mode-btn active" data-mode="layout">Layout</button>
           <button class="mode-btn" data-mode="map">Map</button>
@@ -20,7 +21,7 @@
       </div>
       <div class="toolbar-right">
         <div class="ctl">
-          <button class="tool-btn" id="ctl-btn"><span class="ctl-dot"></span><span id="ctl-label">Connect controller</span></button>
+          <button class="text-btn" id="ctl-btn"><span class="ctl-dot"></span><span id="ctl-label">Connect controller</span></button>
           <div class="ctl-menu hidden" id="ctl-menu">
             <div id="ctl-offline">
               <button class="ctl-item" data-connect="USB">USB cable</button>
@@ -33,305 +34,283 @@
             </div>
           </div>
         </div>
-        <button class="tool-btn" id="btn-new">New</button>
-        <label class="tool-btn">Load<input type="file" id="file-input" accept=".json" hidden></label>
-        <button class="tool-btn accent" id="btn-export">Export .json</button>
+        <button class="text-btn" id="btn-new">New</button>
+        <label class="text-btn">Open<input type="file" id="file-input" accept=".json" hidden></label>
+        <button class="tool-btn" id="btn-export" title="Save this project as a file. The phone app can open it too.">Export file</button>
       </div>
     </header>
 
     <div class="notice hidden" id="notice" role="alert"><span id="notice-text"></span><button class="cp-close" id="notice-close" title="Close">&times;</button></div>
 
-    <div class="main-area">
-      <div class="canvas-wrap">
-        <div class="canvas-toolbar" id="layout-tools">
-          <div class="tool-group">
-            <button class="tool-btn small active" id="tool-select" data-tool="select" title="Select / Move (V)">Select</button>
-            <button class="tool-btn small" id="tool-add" data-tool="add" title="Add Node (A)">+ Add</button>
-            <button class="tool-btn small" id="tool-line" data-tool="line" title="Line Tool (L)">Line</button>
-            <button class="tool-btn small" id="tool-arc" data-tool="arc" title="Arc Tool (C)">Arc</button>
+    <div class="workspace">
+      <div class="stage">
+        <div class="main-area">
+
+          <aside class="library hidden" id="library">
+            <h2>Effects</h2>
+            <p class="prop-hint">Drag one onto the timeline. It uses the LEDs you selected, or all of them. Drop it on a block to make that block move.</p>
+            <div class="fx-grid" id="fx-grid"></div>
+            <h2>Video</h2>
+            <p class="prop-hint">Plays a picture across your LEDs. Use videos you made or have permission to use.</p>
+            <div class="btn-row">
+              <label class="tool-btn small">Video file<input type="file" id="video-file" accept="video/*" hidden></label>
+              <button class="tool-btn small" id="btn-eye">Blinking eye</button>
+            </div>
+          </aside>
+
+          <div class="canvas-wrap">
+            <div class="canvas-toolbar" id="layout-tools">
+              <div class="tool-group">
+                <button class="chip active" id="tool-select" data-tool="select" title="Select / Move (V)">Select</button>
+                <button class="chip" id="tool-add" data-tool="add" title="Add Node (A)">Add</button>
+                <button class="chip" id="tool-line" data-tool="line" title="Line Tool (L)">Line</button>
+                <button class="chip" id="tool-arc" data-tool="arc" title="Arc Tool (C)">Arc</button>
+              </div>
+              <span class="tl-spacer"></span>
+              <label>LEDs per line or arc <input type="number" id="multi-count" value="10" min="2" max="200" step="1"></label>
+              <label>Dot size <input type="number" id="node-radius" value="12" min="4" max="40" step="1"></label>
+              <button class="text-btn danger" id="btn-delete-sel" title="Delete Selected (Del)">Delete</button>
+            </div>
+            <div class="canvas-container" id="canvas-container">
+              <canvas id="main-canvas"></canvas>
+              <canvas id="overlay-canvas"></canvas>
+              <div id="color-pop" class="color-pop hidden">
+                <div class="cp-head">
+                  <span id="cp-title"></span>
+                  <button class="cp-close" id="cp-close" title="Close (Esc)">&times;</button>
+                </div>
+                <canvas id="cp-wheel" width="180" height="180"></canvas>
+                <div class="cp-row">
+                  <span>Brightness</span>
+                  <input type="range" id="cp-val" min="0" max="100" value="100">
+                </div>
+                <div class="cp-row">
+                  <span class="cp-preview" id="cp-preview"></span>
+                  <input type="text" id="cp-hex" maxlength="7" spellcheck="false">
+                </div>
+                <div class="cp-swatches" id="cp-swatches"></div>
+                <div class="cp-btns">
+                  <button class="tool-btn small" id="cp-off" title="Force these LEDs black in this block">LED off</button>
+                  <button class="tool-btn small" id="cp-clear" title="Remove these LEDs from this block so lower blocks show through">Clear</button>
+                </div>
+              </div>
+            </div>
+            <div class="canvas-status">
+              <span id="led-count">0 LEDs</span>
+              <span id="selection-count"></span>
+              <span id="zoom-level">100%</span>
+            </div>
           </div>
-          <span class="tool-sep"></span>
-          <label>Size <input type="number" id="node-radius" value="12" min="4" max="40" step="1">px</label>
-          <label>Line/Arc Count <input type="number" id="multi-count" value="10" min="2" max="200" step="1"></label>
-          <button class="tool-btn small danger" id="btn-delete-sel" title="Delete Selected (Del)">Delete</button>
         </div>
-        <div class="canvas-container" id="canvas-container">
-          <canvas id="main-canvas"></canvas>
-          <canvas id="overlay-canvas"></canvas>
-          <div id="color-pop" class="color-pop hidden">
-            <div class="cp-head">
-              <span id="cp-title"></span>
-              <button class="cp-close" id="cp-close" title="Close (Esc)">&times;</button>
+
+        <div class="timeline-area" id="timeline-area">
+          <div class="tl-splitter" id="tl-splitter" title="Drag to resize the timeline"></div>
+          <div class="timeline-controls">
+            <button class="tl-btn tl-play" id="btn-play" title="Play/Pause (Space)">
+              <svg id="play-icon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><polygon points="7,4 20,12 7,20"/></svg>
+              <svg id="pause-icon" viewBox="0 0 24 24" width="18" height="18" fill="currentColor" class="hidden"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+            </button>
+            <button class="tl-btn" id="btn-stop" title="Back to the start">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+            </button>
+            <span class="time-display" id="time-display">0.00s / 2.00s</span>
+            <span class="tl-spacer"></span>
+            <div class="tl-zoom" title="Timeline zoom (Ctrl+scroll on the timeline, or - and =)">
+              <button class="tl-btn tl-zoom-btn" id="tl-zoom-out" title="Zoom out (-)">&minus;</button>
+              <input type="range" id="tl-zoom" min="0" max="100" value="0" aria-label="Timeline zoom">
+              <button class="tl-btn tl-zoom-btn" id="tl-zoom-in" title="Zoom in (=)">+</button>
+              <button class="text-btn" id="tl-zoom-fit" title="Show the whole timeline (\)">Fit</button>
             </div>
-            <canvas id="cp-wheel" width="180" height="180"></canvas>
-            <div class="cp-row">
-              <span>Brightness</span>
-              <input type="range" id="cp-val" min="0" max="100" value="100">
-            </div>
-            <div class="cp-row">
-              <span class="cp-preview" id="cp-preview"></span>
-              <input type="text" id="cp-hex" maxlength="7" spellcheck="false">
-            </div>
-            <div class="cp-swatches" id="cp-swatches"></div>
-            <div class="cp-btns">
-              <button class="tool-btn small cp-off" id="cp-off" title="Force these LEDs black in this block">LED Off</button>
-              <button class="tool-btn small" id="cp-clear" title="Remove these LEDs from this block so lower blocks show through">Clear</button>
-            </div>
+            <button class="tool-btn small" id="btn-add-block">Add block</button>
+            <button class="text-btn danger" id="btn-del-block">Delete block</button>
           </div>
-        </div>
-        <div class="canvas-status">
-          <span id="led-count">0 LEDs</span>
-          <span id="zoom-level">100%</span>
-          <span id="selection-count"></span>
+          <div class="timeline-scroll" id="timeline-scroll">
+            <canvas id="timeline-canvas"></canvas>
+          </div>
+          <div class="timeline-hscroll" id="timeline-hscroll"><div id="timeline-hscroll-inner"></div></div>
         </div>
       </div>
 
       <div class="properties" id="properties">
-        <div id="prop-layout">
-          <h3>Layout Mode</h3>
-          <p class="prop-hint">Place LEDs freely on the canvas to match your physical setup.</p>
-          <p class="prop-hint"><strong>Select</strong> — click to pick, drag to move, box-select on empty space. <strong>Add</strong> — click to place a node. <strong>Line / Arc</strong> — click start, click end.</p>
-          <div class="prop-section">
-            <label class="checkbox-row"><input type="checkbox" id="show-chain" checked> Show chain order</label>
-            <label class="checkbox-row"><input type="checkbox" id="snap-grid"> Snap to grid</label>
-            <label>Grid spacing <input type="number" id="snap-size" value="20" min="5" max="100" step="5">px</label>
-          </div>
-          <div class="prop-section">
-            <h4>Boards</h4>
+        <div id="prop-layout" class="panel">
+          <div class="panel-scroll">
+            <h2>Layout</h2>
+            <p class="prop-hint">Place dots where your LEDs are.</p>
+            <p class="prop-hint"><strong>Select</strong> Click to pick, drag to move, drag on empty space to pick several.<br><strong>Add</strong> Click to place one.<br><strong>Line</strong> Click the start, then the end.<br><strong>Arc</strong> Click the center, then the edge.</p>
+            <label class="row">Show wiring order <input type="checkbox" id="show-chain" checked></label>
+            <label class="row">Snap to grid <input type="checkbox" id="snap-grid"></label>
+            <label class="row">Grid spacing <input type="number" id="snap-size" value="20" min="5" max="100" step="5"></label>
+
+            <h2>Boards</h2>
             <p class="prop-hint">Start from a board that is already drawn.</p>
-            <button class="tool-btn small full" data-board="gils-fang-84">Gils Fang (84 LEDs)</button>
+            <button class="tool-btn full" data-board="gils-fang-84">Gils Fang (84 LEDs)</button>
           </div>
         </div>
 
-        <div id="prop-map" class="hidden">
-          <h3>Map Mode</h3>
-          <p class="prop-hint">Tell the Studio which node is which LED on your strip.</p>
-
-          <div class="prop-section">
-            <h4>Controller</h4>
+        <div id="prop-map" class="panel hidden">
+          <div class="panel-scroll">
+            <h2>Controller</h2>
             <div id="serial-status" class="serial-status">Not connected</div>
             <div id="ctl-config" class="hidden">
-              <label id="ctl-out-row">Output <select id="ctl-out"></select></label>
-              <p class="prop-hint" id="ctl-out-info"></p>
-              <label id="ctl-type-row">LED type
+              <label class="row" id="ctl-out-row">Output <select id="ctl-out"></select></label>
+              <label class="row" id="ctl-type-row">LED type
                 <select id="ctl-type">
                   <option value="rgb">5V RGB (WS2812B)</option>
                   <option value="rgbw">5V RGBW (SK6812 RGBW)</option>
                   <option value="rgb12">12V RGB (SK6813HV, WS2815)</option>
                 </select>
               </label>
-              <label id="ctl-order-row">Color order
+              <label class="row" id="ctl-order-row">Color order
                 <select id="ctl-order">
                   <option value="GRB">GRB</option><option value="RGB">RGB</option><option value="BRG">BRG</option><option value="RBG">RBG</option><option value="GBR">GBR</option><option value="BGR">BGR</option>
                 </select>
               </label>
               <p class="prop-hint hidden" id="ctl-old">Update the controller firmware to use RGBW and 12V LEDs.</p>
-              <label>LEDs on it <input type="number" id="ctl-leds" min="0" max="800"></label>
-              <label>Power limit <input type="number" id="ctl-ma" min="100" max="60000" step="100">mA</label>
+              <label class="row">Number of LEDs <input type="number" id="ctl-leds" min="0" max="800"></label>
+              <p class="prop-hint" id="ctl-out-info"></p>
+              <label class="row">Power limit in milliamps <input type="number" id="ctl-ma" min="100" max="60000" step="100"></label>
               <p class="prop-hint">LEDs dim to stay under this. Keep it at 500 while the strip runs off USB. With its own supply, set it to about 80% of what the supply is rated for.</p>
             </div>
-          </div>
 
-          <div class="prop-section">
-            <h4>Quick Number</h4>
-            <p class="prop-hint">Select nodes, set a start address. Numbers left-to-right, top-to-bottom.</p>
-            <label>Start address <input type="number" id="quick-start" value="0" min="0" max="9999"></label>
-            <label class="checkbox-row"><input type="checkbox" id="quick-zigzag"> Zigzag: every other row runs right to left</label>
-            <button class="tool-btn small full" id="btn-quick-number">Number Selected</button>
-          </div>
-
-          <div class="prop-section">
-            <h4>Identify</h4>
-            <p class="prop-hint">Light up a physical LED to find it.</p>
-            <div class="identify-row">
-              <label>Address <input type="number" id="identify-addr" value="0" min="0" max="9999"></label>
-              <button class="tool-btn small" id="btn-identify">Light Up</button>
-            </div>
-            <button class="tool-btn small full" id="btn-all-off">All Off</button>
-          </div>
-
-          <div class="prop-section">
-            <h4>Scan &amp; Place</h4>
-            <p class="prop-hint">Lights one LED at a time, starting with the first. Click the node for the LED that is lit now, and the next one lights.</p>
-            <button class="tool-btn small full" id="btn-start-scan">Start Scan</button>
+            <h2>Scan</h2>
+            <p class="prop-hint">Lights one LED at a time, starting with the first. Click the dot for the LED that is lit now, and the next one lights.</p>
+            <button class="tool-btn full accent" id="btn-start-scan">Start scan</button>
             <p class="prop-hint hidden" id="scan-result"></p>
             <div id="scan-status" class="scan-status hidden">
               <span id="scan-text"></span>
-              <div class="scan-actions">
-                <button class="tool-btn small" id="btn-scan-skip">Skip</button>
-                <button class="tool-btn small danger" id="btn-scan-stop">Stop</button>
+              <div class="btn-row">
+                <button class="tool-btn" id="btn-scan-skip">Skip</button>
+                <button class="tool-btn" id="btn-scan-stop">Stop</button>
               </div>
             </div>
-          </div>
 
-          <div class="prop-section">
-            <h4>Zones</h4>
-            <p class="prop-hint">Group LEDs into named zones.</p>
-            <div class="zone-add-row">
+            <h2>Number by hand</h2>
+            <p class="prop-hint">Select dots first. They are numbered left to right, top to bottom.</p>
+            <label class="row">First address <input type="number" id="quick-start" value="0" min="0" max="9999"></label>
+            <label class="row"><span>Zigzag<small>Every other row runs right to left</small></span><input type="checkbox" id="quick-zigzag"></label>
+            <button class="tool-btn full" id="btn-quick-number">Number Selected</button>
+
+            <h2>Check</h2>
+            <p class="prop-hint">Click a dot and its real LED lights up. If every one is off by the same amount, shift them all.</p>
+            <label class="row">Show addresses <input type="checkbox" id="show-addresses" checked></label>
+            <div class="row">Shift all
+              <div class="value">
+                <button class="tl-btn step" id="btn-shift-down" title="Shift all by one down" aria-label="Shift all down by one">&minus;</button>
+                <button class="tl-btn step" id="btn-shift-up" title="Shift all by one up" aria-label="Shift all up by one">+</button>
+              </div>
+            </div>
+            <div class="row"><label for="identify-addr">Light one address</label>
+              <div class="value">
+                <input type="number" id="identify-addr" value="0" min="0" max="9999">
+                <button class="tool-btn small" id="btn-identify">Light</button>
+              </div>
+            </div>
+            <div class="btn-row">
+              <button class="tool-btn" id="btn-all-off">All off</button>
+              <button class="text-btn danger" id="btn-clear-addr">Reset addresses</button>
+            </div>
+
+            <h2>Zones</h2>
+            <p class="prop-hint">Group LEDs under a name, each with its own color on the canvas.</p>
+            <div class="btn-row">
               <input type="text" id="zone-name" placeholder="Zone name">
               <button class="tool-btn small" id="btn-add-zone">Add</button>
             </div>
             <div id="zone-list" class="zone-list"></div>
-            <button class="tool-btn small full" id="btn-assign-zone">Assign Selected to Zone</button>
-          </div>
-
-          <div class="prop-section">
-            <label class="checkbox-row"><input type="checkbox" id="show-addresses" checked> Show addresses</label>
-            <p class="prop-hint">To check your mapping, click a node: its real LED lights up. If every one is off by the same amount, shift them all.</p>
-            <div class="btn-row">
-              <button class="tool-btn small" id="btn-shift-down">Shift All &minus;1</button>
-              <button class="tool-btn small" id="btn-shift-up">Shift All +1</button>
-            </div>
-            <button class="tool-btn small full danger" id="btn-clear-addr" style="margin-top:8px">Reset All Addresses</button>
+            <button class="tool-btn full" id="btn-assign-zone">Put selected LEDs in zone</button>
           </div>
         </div>
 
-        <div id="prop-animate" class="hidden">
-          <h3>Animate Mode</h3>
-          <div id="video-panel" class="hidden">
-            <div class="prop-section">
-              <h4 id="vid-title">Video</h4>
-              <p class="prop-hint">Drag the picture on the canvas to line it up with your LEDs. The LEDs show what they will get, on the real board too if live preview is on.</p>
-              <div id="vid-eye">
-                <label>Shape <select id="vid-eye-style">
-                  <option value="angry">Angry</option>
-                  <option value="cat">Cat</option>
-                  <option value="round">Round</option>
-                  <option value="fill">Fill the whole board</option>
-                </select></label>
-                <label>Color <input type="color" id="vid-eye-color" value="#39ff14"></label>
-                <label class="checkbox-row"><input type="checkbox" id="vid-eye-pair"> Two eyes</label>
-              </div>
-              <label>Size <input type="range" id="vid-size" min="-70" max="70" value="0"></label>
-              <label>Turn <input type="range" id="vid-turn" min="-180" max="180" value="0"></label>
-              <label class="checkbox-row"><input type="checkbox" id="vid-flip"> Mirror left to right</label>
-            </div>
-            <div class="prop-section">
-              <div class="field-row" id="vid-cut">
-                <label>Start <input type="number" id="vid-start" min="0" step="0.1" value="0">s</label>
-                <label>Length <input type="number" id="vid-length" min="0.1" step="0.1" value="1">s</label>
-              </div>
-              <label>Frames per second <select id="vid-fps">
-                <option value="100">10</option><option value="66">15</option><option value="50" selected>20</option><option value="33">30</option>
+        <div id="prop-animate" class="panel hidden">
+          <div id="video-panel" class="panel-scroll hidden">
+            <h2 id="vid-title">Video</h2>
+            <p class="prop-hint">Drag the picture on the canvas to line it up with your LEDs. The LEDs show what they will get, on the real board too if live preview is on.</p>
+            <div id="vid-eye">
+              <label class="row">Shape <select id="vid-eye-style">
+                <option value="angry">Angry</option>
+                <option value="cat">Cat</option>
+                <option value="round">Round</option>
+                <option value="fill">Fill the whole board</option>
               </select></label>
-              <label>Brightness <input type="range" id="vid-bright" min="30" max="300" value="110"></label>
-              <label>Contrast <input type="range" id="vid-contrast" min="60" max="300" value="160"></label>
+              <label class="row">Color <input type="color" id="vid-eye-color" value="#39ff14"></label>
+              <label class="row">Two eyes <input type="checkbox" id="vid-eye-pair"></label>
             </div>
-            <div class="prop-section">
-              <button class="tool-btn small full accent" id="vid-add">Put on the timeline</button>
-              <p class="prop-hint" id="vid-status"></p>
-              <button class="tool-btn small full" id="vid-cancel">Cancel</button>
+            <label class="row">Size <input type="range" id="vid-size" min="-70" max="70" value="0"></label>
+            <label class="row">Turn <input type="range" id="vid-turn" min="-180" max="180" value="0"></label>
+            <label class="row">Mirror left to right <input type="checkbox" id="vid-flip"></label>
+            <div id="vid-cut">
+              <label class="row">Start in seconds <input type="number" id="vid-start" min="0" step="0.1" value="0"></label>
+              <label class="row">Length in seconds <input type="number" id="vid-length" min="0.1" step="0.1" value="1"></label>
             </div>
-          </div>
-          <p class="prop-hint">Blocks are like After Effects layers. Drag a block to move it, drag its edges to change its length. Click a node (or drag-select several) to set colors in the selected block. Higher rows cover lower ones.</p>
-
-          <div class="prop-section">
-            <button class="tool-btn small full" id="btn-new-block">+ New Block</button>
-          </div>
-
-          <div class="prop-section">
-            <h4>Effects</h4>
-            <p class="prop-hint">Select LEDs (or none for all), then drag an effect onto the timeline. Drop it on a block to make that block move.</p>
-            <div class="fx-grid" id="fx-grid"></div>
-          </div>
-
-          <div class="prop-section">
-            <h4>Video</h4>
-            <p class="prop-hint">Plays a picture across your layout. Use videos you made or have permission to use.</p>
-            <div class="btn-row" style="margin-top:0">
-              <label class="tool-btn small" style="justify-content:center">Video file<input type="file" id="video-file" accept="video/*" hidden></label>
-              <button class="tool-btn small" id="btn-eye">Blinking eye</button>
-            </div>
+            <label class="row">Frames per second <select id="vid-fps">
+              <option value="100">10</option><option value="66">15</option><option value="50" selected>20</option><option value="33">30</option>
+            </select></label>
+            <label class="row">Brightness <input type="range" id="vid-bright" min="30" max="300" value="110"></label>
+            <label class="row">Contrast <input type="range" id="vid-contrast" min="60" max="300" value="160"></label>
+            <p class="prop-hint" id="vid-status"></p>
+            <button class="tool-btn full accent" id="vid-add">Put on the timeline</button>
+            <button class="tool-btn full" id="vid-cancel">Cancel</button>
           </div>
 
-          <div class="prop-section" id="block-props">
-            <h4>Block</h4>
-            <label>Name <input type="text" id="block-name"></label>
-            <div class="field-row">
-              <label>Start <input type="number" id="block-start" min="0" step="50"></label>
-              <label>Length <input type="number" id="block-length" min="50" step="50"></label>
+          <div class="panel-scroll" id="anim-scroll">
+            <div id="block-none">
+              <h2>Block</h2>
+              <p class="prop-hint">Click a dot, or drag over several, to give them a color. That makes a block on the timeline. Select a block to change it here. Higher rows cover lower ones.</p>
             </div>
-            <p class="prop-hint hidden" id="vid-info"></p>
-            <h4 class="sub" id="fx-head">Effect</h4>
-            <select id="fx-type"></select>
-            <div id="fx-opts">
-              <label>Direction <select id="fx-order"></select></label>
-              <label id="fx-size-row"><span id="fx-size-label">Length</span> <input type="range" id="fx-size" min="1" max="100"><span id="fx-size-val"></span></label>
-              <label id="fx-cycle-row">One pass <input type="number" id="fx-cycle" min="20" max="600000" step="50">ms</label>
-              <label class="checkbox-row"><input type="checkbox" id="fx-fit"> One pass over the whole block</label>
+            <div id="block-props">
+              <h2>Block</h2>
+              <label class="row">Name <input type="text" id="block-name"></label>
+              <label class="row">Start in ms <input type="number" id="block-start" min="0" step="50"></label>
+              <label class="row">Length in ms <input type="number" id="block-length" min="50" step="50"></label>
+              <p class="prop-hint hidden" id="vid-info"></p>
+              <label class="row" id="fx-head">Effect <select id="fx-type"></select></label>
+              <div id="fx-opts">
+                <label class="row">Direction <select id="fx-order"></select></label>
+                <label class="row" id="fx-size-row"><span id="fx-size-label">Length</span> <span class="value"><input type="range" id="fx-size" min="1" max="100"><span id="fx-size-val"></span></span></label>
+                <label class="row" id="fx-cycle-row">One pass in ms <input type="number" id="fx-cycle" min="20" max="600000" step="50"></label>
+                <label class="row">One pass over the whole block <input type="checkbox" id="fx-fit"></label>
+              </div>
+              <div class="row"><label for="block-in-type">Fade in</label>
+                <span class="value"><select id="block-in-type">
+                  <option value="hold">Immediate</option>
+                  <option value="linear">Linear</option>
+                  <option value="easeInOut">Easy Ease</option>
+                  <option value="easeIn">Ease In</option>
+                  <option value="easeOut">Ease Out</option>
+                </select>
+                <input type="number" id="block-in-dur" min="0" step="50" aria-label="Fade in, ms" title="Milliseconds"></span>
+              </div>
+              <div class="row"><label for="block-out-type">Fade out</label>
+                <span class="value"><select id="block-out-type">
+                  <option value="hold">Immediate</option>
+                  <option value="linear">Linear</option>
+                  <option value="easeInOut">Easy Ease</option>
+                  <option value="easeIn">Ease In</option>
+                  <option value="easeOut">Ease Out</option>
+                </select>
+                <input type="number" id="block-out-dur" min="0" step="50" aria-label="Fade out, ms" title="Milliseconds"></span>
+              </div>
+              <div class="btn-row">
+                <button class="tool-btn small" id="btn-layer-up" title="Move this block up a row">Move up</button>
+                <button class="tool-btn small" id="btn-layer-down" title="Move this block down a row">Move down</button>
+                <button class="text-btn danger" id="btn-block-delete">Delete</button>
+              </div>
             </div>
-            <h4 class="sub">Ramp in</h4>
-            <div class="ramp-row">
-              <select id="block-in-type">
-                <option value="hold">Immediate</option>
-                <option value="linear">Linear</option>
-                <option value="easeInOut">Easy Ease</option>
-                <option value="easeIn">Ease In</option>
-                <option value="easeOut">Ease Out</option>
-              </select>
-              <input type="number" id="block-in-dur" min="0" step="50"><span>ms</span>
-            </div>
-            <h4 class="sub">Ramp out</h4>
-            <div class="ramp-row">
-              <select id="block-out-type">
-                <option value="hold">Immediate</option>
-                <option value="linear">Linear</option>
-                <option value="easeInOut">Easy Ease</option>
-                <option value="easeIn">Ease In</option>
-                <option value="easeOut">Ease Out</option>
-              </select>
-              <input type="number" id="block-out-dur" min="0" step="50"><span>ms</span>
-            </div>
-            <div class="btn-row">
-              <button class="tool-btn small" id="btn-layer-up" title="Move this block up a row">&#9650; Up</button>
-              <button class="tool-btn small" id="btn-layer-down" title="Move this block down a row">&#9660; Down</button>
-              <button class="tool-btn small danger" id="btn-block-delete">Delete</button>
-            </div>
+
+            <h2>Animation</h2>
+            <label class="row">Name <input type="text" id="anim-name" value="My animation" maxlength="32"></label>
+            <label class="row">Duration in ms <input type="number" id="anim-duration" value="2000" min="100" max="600000" step="100"></label>
+            <label class="row">Loop <input type="checkbox" id="anim-loop" checked></label>
           </div>
 
-          <div class="prop-section">
-            <h4>Animation</h4>
-            <label>Name <input type="text" id="anim-name" value="My animation" maxlength="32"></label>
-            <label>Duration <input type="number" id="anim-duration" value="2000" min="100" max="600000" step="100">ms</label>
-            <label class="checkbox-row"><input type="checkbox" id="anim-loop" checked> Loop</label>
-          </div>
-
-          <div class="prop-section">
-            <h4>Controller</h4>
-            <label class="checkbox-row"><input type="checkbox" id="live-preview" checked> Live preview on the LEDs</label>
-            <button class="tool-btn small full accent" id="btn-send">Save to controller</button>
+          <div class="panel-foot" id="anim-foot">
+            <label class="row">Live preview on the LEDs <input type="checkbox" id="live-preview" checked></label>
             <p class="prop-hint hidden" id="power-note"></p>
+            <button class="tool-btn full accent" id="btn-send">Save to controller</button>
             <p class="prop-hint" id="send-status">Saved animations play from the phone app.</p>
           </div>
         </div>
       </div>
-    </div>
-
-    <div class="timeline-area" id="timeline-area">
-      <div class="tl-splitter" id="tl-splitter" title="Drag to resize the timeline"></div>
-      <div class="timeline-controls">
-        <button class="tl-btn" id="btn-play" title="Play/Pause">
-          <svg id="play-icon" viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><polygon points="5,3 19,12 5,21"/></svg>
-          <svg id="pause-icon" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" class="hidden"><rect x="5" y="3" width="4" height="18"/><rect x="15" y="3" width="4" height="18"/></svg>
-        </button>
-        <button class="tl-btn" id="btn-stop" title="Stop">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>
-        </button>
-        <span class="time-display" id="time-display">0.00s / 2.00s</span>
-        <span class="tl-spacer"></span>
-        <div class="tl-zoom" title="Timeline zoom (Ctrl+scroll on the timeline, or - and =)">
-          <button class="tl-btn tl-zoom-btn" id="tl-zoom-out" title="Zoom out (-)">&minus;</button>
-          <input type="range" id="tl-zoom" min="0" max="100" value="0">
-          <button class="tl-btn tl-zoom-btn" id="tl-zoom-in" title="Zoom in (=)">+</button>
-          <button class="tool-btn small" id="tl-zoom-fit" title="Show the whole timeline (\)">Fit</button>
-        </div>
-        <button class="tool-btn small" id="btn-add-block">+ Block</button>
-        <button class="tool-btn small danger" id="btn-del-block">Delete Block</button>
-      </div>
-      <div class="timeline-scroll" id="timeline-scroll">
-        <canvas id="timeline-canvas"></canvas>
-      </div>
-      <div class="timeline-hscroll" id="timeline-hscroll"><div id="timeline-hscroll-inner"></div></div>
     </div>
 
   </div>
@@ -339,7 +318,7 @@
 <script src="../effects.js?v=5d7e1040"></script>
 <script src="../looks.js?v=4eb38445"></script>
 <script src="../controller.js?v=4535fc09"></script>
-<script src="video.js?v=faae647a"></script>
-<script src="editor.js?v=7b12d7b4"></script>
+<script src="video.js?v=7fc7a203"></script>
+<script src="editor.js?v=305f7479"></script>
 </body>
 </html>

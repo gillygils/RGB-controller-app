@@ -121,11 +121,22 @@
   // ══════════════════════════════════════
   //  Canvas sizing
   // ══════════════════════════════════════
+  // Drawn at the screen's real resolution, so nothing is blurry on a sharp screen.
+  // All drawing code keeps working in ordinary page pixels.
+  var view = { w: 0, h: 0 }, FONT = '"Instrument Sans", system-ui';
+  function dpr() { return window.devicePixelRatio || 1; }
+  function sharp(canvas, ctx, w, h) {
+    canvas.width = Math.round(w * dpr()); canvas.height = Math.round(h * dpr());
+    ctx.setTransform(dpr(), 0, 0, dpr(), 0, 0);
+  }
   function resizeCanvases() {
     var w = container.clientWidth;
     var h = container.clientHeight;
-    mainCanvas.width = w; mainCanvas.height = h;
-    overCanvas.width = w; overCanvas.height = h;
+    // Panels come and go with the mode: what was in the middle stays in the middle.
+    if (view.w && view.h) { S.viewX -= (w - view.w) / 2 / S.zoom; S.viewY -= (h - view.h) / 2 / S.zoom; }
+    view.w = w; view.h = h;
+    sharp(mainCanvas, mainCtx, w, h);
+    sharp(overCanvas, overCtx, w, h);
     render();
   }
 
@@ -247,12 +258,12 @@
   }
 
   function renderMain() {
-    var w = mainCanvas.width, h = mainCanvas.height;
+    var w = view.w, h = view.h;
     mainCtx.clearRect(0, 0, w, h);
 
     // dot grid background
     if (S.mode === "layout" && S.snapGrid) {
-      mainCtx.fillStyle = "#2a2a2a";
+      mainCtx.fillStyle = "#34353a";
       var step = S.snapSize * S.zoom;
       if (step > 6) {
         var offX = (-S.viewX * S.zoom) % step;
@@ -269,7 +280,7 @@
     if (S.showChain && S.mode !== "animate") {
       var sorted = getSortedByAddress();
       if (sorted.length > 1) {
-        mainCtx.strokeStyle = "rgba(255,255,255,.06)";
+        mainCtx.strokeStyle = "rgba(255,255,255,.28)";
         mainCtx.lineWidth = 1;
         mainCtx.setLineDash([4, 4]);
         mainCtx.beginPath();
@@ -290,6 +301,12 @@
       mainCtx.restore();
     }
 
+    if (!Object.keys(S.leds).length) {
+      mainCtx.fillStyle = "#a9abb2"; mainCtx.font = "500 15px " + FONT; mainCtx.textAlign = "center";
+      mainCtx.fillText(S.mode === "layout" ? "Choose Add and click here to place LEDs, or start from a board on the right." : "No LEDs yet. Place them in Layout first.", w / 2, h / 2);
+      mainCtx.textAlign = "start";
+    }
+
     // LED nodes
     var r = S.nodeR * S.zoom;
     var ids = Object.keys(S.leds);
@@ -304,18 +321,18 @@
         if (S.scanning && led.address === S.scanAddr) {
           c = "#ffffff";
         } else if (led.address >= 0) {
-          c = led.zone ? getZoneColor(led.zone) : "#444455";
+          c = led.zone ? getZoneColor(led.zone) : "#34353a";
         } else {
-          c = "#333";
+          c = "#17181b";
         }
       } else {
-        c = led.zone ? getZoneColor(led.zone) : "#444455";
+        c = led.zone ? getZoneColor(led.zone) : "#34353a";
       }
 
       // glow
       if (S.mode === "animate" && c !== "#383838" && c !== "#000000") {
         mainCtx.shadowColor = c;
-        mainCtx.shadowBlur = 12 * S.zoom;
+        mainCtx.shadowBlur = 12 * S.zoom * dpr();
       }
 
       mainCtx.fillStyle = c;
@@ -325,15 +342,20 @@
       mainCtx.shadowBlur = 0;
 
       // border
-      mainCtx.strokeStyle = S.selected[led.id] ? "#2d9cdb" : (c === "#000000" ? "rgba(255,255,255,.22)" : "rgba(255,255,255,.1)");
-      mainCtx.lineWidth = S.selected[led.id] ? 2 : 1;
+      mainCtx.strokeStyle = c === "#000000" ? "rgba(255,255,255,.3)" : "rgba(255,255,255,.14)";
+      mainCtx.lineWidth = 1;
       mainCtx.stroke();
+      // Selected: a white ring with a gap, so it also shows around a white LED.
+      if (S.selected[led.id]) {
+        mainCtx.strokeStyle = "#fff"; mainCtx.lineWidth = 2;
+        mainCtx.beginPath(); mainCtx.arc(sp.x, sp.y, r + 3.5, 0, Math.PI * 2); mainCtx.stroke();
+      }
 
       // address label
       if (S.showAddresses && led.address >= 0 && S.mode !== "animate" && r >= 8) {
-        mainCtx.fillStyle = "#fff";
+        mainCtx.fillStyle = c === "#ffffff" ? "#000" : "#fff";
         var fs = Math.max(7, Math.min(11, r * 0.8));
-        mainCtx.font = "bold " + fs + "px system-ui";
+        mainCtx.font = "600 " + fs + "px " + FONT;
         mainCtx.textAlign = "center";
         mainCtx.textBaseline = "middle";
         mainCtx.fillText(String(led.address), sp.x, sp.y);
@@ -345,7 +367,7 @@
     // line/arc tool preview
     if (S.lineStart && (S.tool === "line" || S.tool === "arc")) {
       var sp = worldToScreen(S.lineStart.x, S.lineStart.y);
-      mainCtx.fillStyle = "rgba(45,156,219,.5)";
+      mainCtx.fillStyle = "#fff";
       mainCtx.beginPath();
       mainCtx.arc(sp.x, sp.y, 5, 0, Math.PI * 2);
       mainCtx.fill();
@@ -353,7 +375,7 @@
   }
 
   function renderOverlay() {
-    var w = overCanvas.width, h = overCanvas.height;
+    var w = view.w, h = view.h;
     overCtx.clearRect(0, 0, w, h);
 
     // box select rect
@@ -362,8 +384,8 @@
       var by = Math.min(S.boxStart.y, S.boxEnd.y);
       var bw = Math.abs(S.boxEnd.x - S.boxStart.x);
       var bh = Math.abs(S.boxEnd.y - S.boxStart.y);
-      overCtx.fillStyle = "rgba(45, 156, 219, .1)";
-      overCtx.strokeStyle = "rgba(45, 156, 219, .5)";
+      overCtx.fillStyle = "rgba(255, 255, 255, .08)";
+      overCtx.strokeStyle = "rgba(255, 255, 255, .7)";
       overCtx.lineWidth = 1;
       overCtx.fillRect(bx, by, bw, bh);
       overCtx.strokeRect(bx, by, bw, bh);
@@ -669,6 +691,8 @@
     document.getElementById("prop-animate").classList.toggle("hidden", mode !== "animate");
     document.getElementById("prop-map").classList.toggle("hidden", mode !== "map");
     document.getElementById("timeline-area").classList.toggle("hidden", mode !== "animate");
+    document.getElementById("library").classList.toggle("hidden", mode !== "animate");
+    strips.clear();
     S.selected = {};
     S.lineStart = null;
     closePop();
@@ -679,7 +703,7 @@
     // The timeline takes some of the height; keep the whole board in sight.
     if (mode === "animate" && Object.keys(S.leds).some(function (id) {
       var p = worldToScreen(S.leds[id].x, S.leds[id].y);
-      return p.x < 0 || p.y < 0 || p.x > mainCanvas.width || p.y > mainCanvas.height;
+      return p.x < 0 || p.y < 0 || p.x > view.w || p.y > view.h;
     })) fitView();
     render();
   }
@@ -720,7 +744,7 @@
 
   function ledLabel(id) {
     var l = S.leds[id];
-    return l && l.address >= 0 ? "LED " + l.address : "Node " + id;
+    return l && l.address >= 0 ? "LED " + l.address : "Dot " + id;
   }
 
   function blockEnd(b) { return b.start + b.length; }
@@ -741,6 +765,7 @@
   }
 
   function refreshAnim() {
+    strips.clear(); fxCache.clear();
     renderBlockProps();
     renderTimeline();
     render();
@@ -834,7 +859,6 @@
     info.classList.toggle("hidden", !b.video);
     if (b.video) info.textContent = "Video clip: " + b.video.leds.length + " LEDs, " + b.video.frames + " frames. It repeats if the block is longer than " + (b.video.frames * b.video.ms / 1000).toFixed(1) + "s.";
     document.getElementById("fx-head").classList.toggle("hidden", !!b.video);
-    fxType.classList.toggle("hidden", !!b.video);
     fxType.value = fx ? fx.type : "";
     document.getElementById("fx-opts").classList.toggle("hidden", !fx);
     if (!fx) return;
@@ -850,12 +874,12 @@
     fxFit.checked = fx.fit;
   }
 
-  // Palette: every tile plays its own effect on ten dots.
+  // Palette: every tile plays its own effect on a short strip.
   var fxTiles = FX.TYPES.map(function (t) {
     var el = document.createElement("div"), cv = document.createElement("canvas"), label = document.createElement("span");
     el.className = "fx-tile"; el.draggable = true; el.dataset.effect = t.id;
     el.title = "Drag onto the timeline, or click to add at the playhead";
-    cv.width = 60; cv.height = 8;
+    cv.width = 160; cv.height = 8;
     label.textContent = t.name;
     el.appendChild(cv); el.appendChild(label);
     document.getElementById("fx-grid").appendChild(el);
@@ -867,21 +891,19 @@
     });
     el.addEventListener("dragend", function () { S.fxDrag = S.fxDrop = null; renderTimeline(); });
     var demo = { effect: FX.create(t.id), length: 1600, colors: {} }, leds = [];
-    for (var i = 0; i < 10; i++) { leds.push({ id: i, x: i, y: 0, address: i }); demo.colors[i] = "#2d9cdb"; }
+    for (var i = 0; i < 16; i++) { leds.push({ id: i, x: i, y: 0, address: i }); demo.colors[i] = "#ffffff"; }
     return { ctx: cv.getContext("2d"), fx: FX.prepare(demo, leds) };
   });
   setInterval(function () {
     if (S.mode !== "animate") return;
     var now = performance.now();
     fxTiles.forEach(function (tile) {
-      tile.ctx.clearRect(0, 0, 60, 8);
-      for (var i = 0; i < 10; i++) {
+      tile.ctx.clearRect(0, 0, 160, 8);
+      for (var i = 0; i < 16; i++) {
         var r = FX.sample(tile.fx, i, now);
-        tile.ctx.fillStyle = "#3a3a3a";
-        tile.ctx.fillRect(i * 6, 2, 5, 5);
         tile.ctx.globalAlpha = r.a;
-        tile.ctx.fillStyle = r.rgb ? "rgb(" + r.rgb.join() + ")" : "#5cc0f5";
-        tile.ctx.fillRect(i * 6, 2, 5, 5);
+        tile.ctx.fillStyle = r.rgb ? "rgb(" + r.rgb.join() + ")" : "#fff";
+        tile.ctx.fillRect(i * 10, 0, 10, 8);
         tile.ctx.globalAlpha = 1;
       }
     });
@@ -933,6 +955,7 @@
   function renderBlockProps() {
     var b = S.blocks[S.activeBlock];
     blockPropsEl.classList.toggle("hidden", !b);
+    document.getElementById("block-none").classList.toggle("hidden", !!b);
     if (!b) return;
     if (document.activeElement !== blockName) blockName.value = b.name;
     blockStart.value = Math.round(b.start);
@@ -974,7 +997,6 @@
   fxCycle.addEventListener("change", onBlock(function (b) { b.effect.cycle = Math.max(20, parseInt(fxCycle.value) || 1000); }));
   fxFit.addEventListener("change", onBlock(function (b) { b.effect.fit = fxFit.checked; }));
 
-  document.getElementById("btn-new-block").addEventListener("click", function () { addBlock(false); });
   document.getElementById("btn-add-block").addEventListener("click", function () { addBlock(false); });
   document.getElementById("btn-del-block").addEventListener("click", function () { deleteBlock(S.activeBlock); });
   document.getElementById("btn-block-delete").addEventListener("click", function () { deleteBlock(S.activeBlock); });
@@ -1151,7 +1173,7 @@
   // ══════════════════════════════════════
   //  Timeline
   // ══════════════════════════════════════
-  var TL = { headerH: 24, rowH: 30, labelW: 120, pxPerMs: 0.15, edge: 6, zoom: 1, scrollPx: 0, maxScroll: 0, maxPx: 4 };
+  var TL = { headerH: 26, rowH: 38, labelW: 120, pxPerMs: 0.15, edge: 6, zoom: 1, scrollPx: 0, maxScroll: 0, maxPx: 4 };
   var tlScroll     = document.getElementById("timeline-scroll");
   var hScroll      = document.getElementById("timeline-hscroll");
   var hScrollInner = document.getElementById("timeline-hscroll-inner");
@@ -1200,43 +1222,87 @@
     c.beginPath(); curve();
     c.lineTo(rising ? x : x + w, y);
     c.closePath();
-    c.fillStyle = "rgba(0,0,0,.3)"; c.fill();
+    c.fillStyle = "rgba(0,0,0,.55)"; c.fill();
     c.beginPath(); curve();
-    c.strokeStyle = "rgba(255,255,255,.45)"; c.lineWidth = 1; c.stroke();
+    c.strokeStyle = "rgba(255,255,255,.8)"; c.lineWidth = 1; c.stroke();
+  }
+
+  // What a block looks like, as one color per LED in wiring order: the same
+  // idea as the strip under each scene in the phone app.
+  var strips = new Map();
+  function stripOf(b, chain) {
+    var out = strips.get(b);
+    if (out) return out;
+    out = [];
+    // The moment that shows the effect best. Pulse and strobe are all on or all off, so show them on.
+    var fx = b.effect && fxOf(b), whole = b.effect && (b.effect.type === "pulse" || b.effect.type === "strobe");
+    var t = b.video ? Math.min(b.length, b.video.frames * b.video.ms) / 3 : fx ? fx.cycle * 0.4 : 0;
+    chain.forEach(function (led) {
+      var col = b.colors[led.id];
+      if (!col) return;
+      if (b.video) col = clipColor(b, led.id, t) || "#000000";
+      else if (fx && !whole) {
+        var s = FX.sample(fx, led.id, t);
+        if (s.rgb) col = rgbToHex(s.rgb[0], s.rgb[1], s.rgb[2]);
+        col = lerpColor("#000000", col, s.a);
+      }
+      out.push(col);
+    });
+    strips.set(b, out);
+    return out;
+  }
+  function roundBox(c, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    c.beginPath();
+    c.moveTo(x + r, y);
+    c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r);
+    c.closePath();
+  }
+  function shorten(c, text, w) {
+    if (c.measureText(text).width <= w) return text;
+    while (text && c.measureText(text + "\u2026").width > w) text = text.slice(0, -1);
+    return text + "\u2026";
   }
 
   function renderTimeline() {
     var w = tlViewW();
     var h = Math.max(TL.headerH + Math.max(1, S.blocks.length) * TL.rowH + 8, tlScroll.clientHeight - 2);
     tlLayout();
-    tlCanvas.width = w; tlCanvas.height = h;
+    sharp(tlCanvas, tlCtx, w, h);
+    tlCanvas.style.width = w + "px"; tlCanvas.style.height = h + "px";
     var c = tlCtx;
     c.clearRect(0, 0, w, h);
-
 
     var chain = ledsInChainOrder();
     S.blocks.forEach(function (b, i) {
       var y = TL.headerH + i * TL.rowH, active = i === S.activeBlock;
-      c.fillStyle = active ? "#2b3540" : (i % 2 ? "#242424" : "#272727");
-      c.fillRect(0, y, w, TL.rowH);
 
-      // layer label
-      c.save();
-      c.beginPath(); c.rect(0, y, TL.labelW - 8, TL.rowH); c.clip();
-      c.fillStyle = active ? "#e0e0e0" : "#9a9a9a";
-      c.font = (active ? "600 " : "") + "11px system-ui";
-      c.fillText((i + 1) + "  " + b.name, 10, y + TL.rowH / 2 + 4);
-      c.restore();
+      // row name
+      c.fillStyle = active ? "#fff" : "#a9abb2";
+      c.font = (active ? "600 " : "500 ") + "13px " + FONT;
+      c.fillText(shorten(c, b.name, TL.labelW - 28), 20, y + TL.rowH / 2 + 5);
 
       // block bar, clipped so it never draws over the row names when panned
       c.save();
-      c.beginPath(); c.rect(TL.labelW, 0, w, h); c.clip();
-      var x0 = tlX(b.start), x1 = Math.max(x0 + 4, tlX(blockEnd(b)));
-      var by = y + 4, bh = TL.rowH - 8;
-      c.fillStyle = b.video ? (active ? "#2f7f78" : "#2b5753") : b.effect ? (active ? "#6a5590" : "#4c4266") : (active ? "#4a6a8a" : "#3d4a58");
-      c.fillRect(x0, by, x1 - x0, bh);
-      c.save();
-      c.beginPath(); c.rect(x0, by, x1 - x0, bh); c.clip();
+      c.beginPath(); c.rect(TL.labelW - 1, 0, w, h); c.clip();
+      var x0 = tlX(b.start), bw = Math.max(4, b.length * TL.pxPerMs), x1 = x0 + bw;
+      var by = y + 3, bh = TL.rowH - 6;
+      roundBox(c, x0, by, bw, bh, 8);
+      c.fillStyle = active ? "#34353a" : "#1d1e22"; c.fill();
+      c.save(); c.clip();
+      // its LEDs, as many as there are pixels for
+      var strip = stripOf(b, chain), sw = bw - 16, n = Math.min(strip.length, Math.max(1, Math.floor(sw / 2)));
+      if (sw > 4 && n) {
+        c.save();
+        roundBox(c, x0 + 8, by + bh - 14, sw, 7, 3.5); c.clip();
+        c.fillStyle = "#000"; c.fillRect(x0 + 8, by + bh - 14, sw, 7);
+        for (var k = 0; k < n; k++) {
+          c.fillStyle = strip[Math.floor(k * strip.length / n)];
+          c.fillRect(x0 + 8 + k * sw / n, by + bh - 14, sw / n + 0.5, 7);
+        }
+        c.restore();
+      }
       if (b.inType !== "hold" && b.inDur > 0) {
         drawRamp(c, x0, by, Math.min(b.inDur, b.length) * TL.pxPerMs, bh, b.inType, true);
       }
@@ -1244,31 +1310,10 @@
         var ow = Math.min(b.outDur, b.length) * TL.pxPerMs;
         drawRamp(c, x1 - ow, by, ow, bh, b.outType, false);
       }
-      c.fillStyle = "#eaeaea";
-      c.font = "600 10px system-ui";
-      var tag = b.name, fxName = b.effect ? FX.type(b.effect.type).name : "";
-      if (fxName && tag.indexOf(fxName) < 0) tag += " (" + fxName + ")";
-      c.fillText(tag, x0 + 6, by + 15);
-      var sx = x0 + 12 + c.measureText(tag).width;
-      if (!b.video) chain.forEach(function (led) {
-        var col = b.colors[led.id];
-        if (!col) return;
-        c.fillStyle = col;
-        c.fillRect(sx, by + 8, 6, 6);
-        if (col === "#000000") {
-          c.strokeStyle = "rgba(255,255,255,.25)"; c.lineWidth = 1;
-          c.strokeRect(sx + 0.5, by + 8.5, 5, 5);
-        }
-        sx += 7;
-      });
       c.restore();
-      c.strokeStyle = active ? "#2d9cdb" : "#56636f";
-      c.lineWidth = 1;
-      c.strokeRect(x0 + 0.5, by + 0.5, x1 - x0 - 1, bh - 1);
       if (active) {
-        c.fillStyle = "#2d9cdb";
-        c.fillRect(x0, by, 3, bh);
-        c.fillRect(x1 - 3, by, 3, bh);
+        roundBox(c, x0 + 0.75, by + 0.75, Math.max(2, bw - 1.5), bh - 1.5, 7.5);
+        c.strokeStyle = "#fff"; c.lineWidth = 1.5; c.stroke();
       }
       c.restore();
     });
@@ -1277,7 +1322,7 @@
     if (S.fxDrop) {
       c.save();
       c.beginPath(); c.rect(TL.labelW, 0, w, h); c.clip();
-      c.strokeStyle = "#e8912d"; c.lineWidth = 2;
+      c.strokeStyle = "#fff"; c.lineWidth = 2;
       if (S.fxDrop.i >= 0) {
         var db = S.blocks[S.fxDrop.i];
         c.strokeRect(tlX(db.start) + 1, TL.headerH + S.fxDrop.i * TL.rowH + 5, db.length * TL.pxPerMs - 2, TL.rowH - 10);
@@ -1288,26 +1333,23 @@
     }
 
     if (!S.blocks.length) {
-      c.fillStyle = "#555";
-      c.font = "11px system-ui";
-      c.fillText("No blocks yet — click a node to color it, drag in an effect, or press + Block", TL.labelW + 12, TL.headerH + TL.rowH / 2 + 4);
+      c.fillStyle = "#a9abb2";
+      c.font = "400 13px " + FONT;
+      c.fillText("Nothing here yet. Click a dot to color it, or drag in an effect.", TL.labelW + 8, TL.headerH + TL.rowH / 2 + 5);
     }
-
-    c.fillStyle = "#1a1a1a";
-    c.fillRect(TL.labelW - 1, TL.headerH, 1, h);
 
     // past-the-end shade over the rows
     c.save();
     c.beginPath(); c.rect(TL.labelW, 0, w, h); c.clip();
-    c.fillStyle = "rgba(0,0,0,.25)";
+    c.fillStyle = "rgba(0,0,0,.6)";
     c.fillRect(tlX(S.duration), TL.headerH, w, h);
     c.restore();
 
     // ruler, drawn last and pinned to the top of the visible area
     var oy = tlScroll.scrollTop;
-    c.fillStyle = "#2d2d2d";
+    c.fillStyle = "#000";
     c.fillRect(0, oy, w, TL.headerH);
-    c.fillStyle = "#1a1a1a";
+    c.fillStyle = "#26272b";
     c.fillRect(0, oy + TL.headerH - 1, w, 1);
     var steps = [10, 25, 50, 100, 250, 500, 1000, 2000, 5000, 10000, 30000, 60000];
     var step = steps[steps.length - 1];
@@ -1316,24 +1358,25 @@
     var t0 = tlTimeRaw(TL.labelW), t1 = Math.min(S.duration, tlTimeRaw(w));
     c.save();
     c.beginPath(); c.rect(TL.labelW, oy, w, TL.headerH); c.clip();
-    c.fillStyle = "#555";
+    c.fillStyle = "#46484f";
     if (minor * TL.pxPerMs >= 6) {
       for (var n = Math.floor(t0 / minor); n * minor <= t1; n++) c.fillRect(Math.round(tlX(n * minor)), oy + TL.headerH - 4, 1, 3);
     }
-    c.fillStyle = "#777";
-    c.font = "10px system-ui";
+    c.fillStyle = "#a9abb2";
+    c.font = "500 11px " + FONT;
     for (var m = Math.floor(t0 / step); m * step <= t1; m++) {
       var x = Math.round(tlX(m * step));
       c.fillRect(x, oy + TL.headerH - 8, 1, 7);
-      c.fillText(rulerLabel(m * step, step), x + 3, oy + TL.headerH - 10);
+      var label = rulerLabel(m * step, step), lw = c.measureText(label).width;
+      c.fillText(label, x + 4 + lw > w ? x - 4 - lw : x + 4, oy + TL.headerH - 10);
     }
     c.restore();
 
     var px = tlX(S.playhead);
     if (px >= TL.labelW - 1) {
-      c.strokeStyle = "#2d9cdb"; c.lineWidth = 1.5;
+      c.strokeStyle = "#fff"; c.lineWidth = 1.5;
       c.beginPath(); c.moveTo(px, oy); c.lineTo(px, h); c.stroke();
-      c.fillStyle = "#2d9cdb"; c.beginPath();
+      c.fillStyle = "#fff"; c.beginPath();
       c.moveTo(px - 5, oy); c.lineTo(px + 5, oy); c.lineTo(px, oy + 7); c.fill();
     }
     timeEl.textContent = formatTime(S.playhead) + " / " + formatTime(S.duration);
@@ -1380,7 +1423,7 @@
   });
   window.addEventListener("mousemove", function (e) {
     if (!splitDrag) return;
-    var nh = Math.max(110, Math.min(window.innerHeight - 160, splitDrag.h + splitDrag.y - e.clientY));
+    var nh = Math.max(130, Math.min(window.innerHeight - 220, splitDrag.h + splitDrag.y - e.clientY));
     tlArea.style.height = nh + "px";
   });
   window.addEventListener("mouseup", function () {
@@ -1674,7 +1717,7 @@
       if (l.y < minY) minY = l.y; if (l.y > maxY) maxY = l.y;
     });
     var pad = S.nodeR * 4;
-    var cw = mainCanvas.width, ch = mainCanvas.height;
+    var cw = view.w, ch = view.h;
     var rangeX = (maxX - minX) + pad * 2;
     var rangeY = (maxY - minY) + pad * 2;
     S.zoom = Math.min(cw / rangeX, ch / rangeY, 3);
@@ -1697,15 +1740,14 @@
       swatch.className = "zone-swatch";
       swatch.style.background = S.zoneColors[i % S.zoneColors.length];
       var name = document.createElement("span");
-      name.textContent = z.name; name.style.flex = "1";
+      name.className = "zone-name"; name.textContent = z.name;
       var count = document.createElement("span");
-      count.style.cssText = "opacity:.5;font-size:11px";
+      count.className = "zone-count";
       var n = 0;
       Object.keys(S.leds).forEach(function (k) { if (S.leds[k].zone === z.name) n++; });
       count.textContent = n + " LEDs";
       var del = document.createElement("button");
-      del.textContent = "x";
-      del.style.cssText = "background:none;border:none;color:#d4453a;cursor:pointer;padding:0 4px;font-size:11px";
+      del.className = "zone-del"; del.title = "Remove this zone"; del.textContent = "\u00d7";
       del.addEventListener("click", function (ev) {
         ev.stopPropagation();
         Object.keys(S.leds).forEach(function (k) { if (S.leds[k].zone === z.name) S.leds[k].zone = ""; });
@@ -1770,7 +1812,7 @@
     document.getElementById("ctl-detail").textContent = c ? "Connected by " + c.kind + ", firmware " + c.info.fw : "";
     var status = document.getElementById("serial-status");
     status.textContent = c ? c.info.name + " (" + c.kind + ")" : "Not connected. Use Connect controller at the top.";
-    status.style.color = c ? "#59b84c" : "";
+    status.style.color = c ? "#3fe08a" : "";
     document.getElementById("ctl-config").classList.toggle("hidden", !c);
     var note = document.getElementById("power-note");
     note.classList.toggle("hidden", !c || c.kind === "Demo");
@@ -1788,7 +1830,7 @@
       var from = firstLed(S.output);
       document.getElementById("ctl-out-info").textContent = !many ? "" : !o.leds ? "Nothing on this output yet."
         : "Its LEDs are addresses " + from + " to " + (from + o.leds - 1) + ". Blinker, brake and other jobs are set in the phone app.";
-      document.getElementById("ctl-old").classList.toggle("hidden", c.state.rgbw !== undefined);
+      document.getElementById("ctl-old").classList.toggle("hidden", c.state.rgbw !== undefined || c.kind === "Demo");
       typeInput.value = o.type;
       document.getElementById("ctl-order-row").classList.toggle("hidden", c.state.order === undefined);
       orderInput.value = o.order;
@@ -1917,7 +1959,7 @@
   // ── Save to controller ──
   document.getElementById("btn-send").addEventListener("click", async function () {
     var btn = this;
-    function say(text, bad) { sendStatus.textContent = text; sendStatus.style.color = bad ? "#d4453a" : ""; }
+    function say(text, bad) { sendStatus.textContent = text; sendStatus.style.color = bad ? "#ff6b6b" : ""; }
     if (!S.conn) { say("Connect a controller first.", true); return; }
     btn.disabled = saving = true;
     try {
@@ -1968,7 +2010,7 @@
   function shiftAll(by) {
     var mapped = Object.keys(S.leds).filter(function (k) { return S.leds[k].address >= 0; });
     if (by < 0 && mapped.some(function (k) { return S.leds[k].address === 0; })) {
-      alert("One node is already LED 0, so the numbers can't go any lower."); return;
+      alert("One dot is already LED 0, so the numbers can't go any lower."); return;
     }
     scanTo(-1);
     mapped.forEach(function (k) { S.leds[k].address += by; });
@@ -2019,7 +2061,7 @@
     if (S.scanning) return;
     var empty = Object.keys(S.leds).filter(function (k) { return S.leds[k].address < 0; }).length;
     scanResult.textContent = "Scan finished at LED " + last + ", the last one on output " + (S.output + 1) + ". " +
-      (empty ? empty + (empty > 1 ? " nodes have" : " node has") + " no address." : "Every node has an address.");
+      (empty ? empty + (empty > 1 ? " dots have" : " dot has") + " no address." : "Every dot has an address.");
     scanResult.classList.remove("hidden");
   }
   scanBtn.addEventListener("click", function () { if (needController()) return; wake(); scanTo(firstLed(S.output)); });
@@ -2027,8 +2069,8 @@
   document.getElementById("btn-scan-stop").addEventListener("click", function () { scanTo(-1); });
   function updateScanUI() {
     scanText.textContent = S.conn && S.scanAddr === firstLed(S.output)
-      ? "The first LED on output " + (S.output + 1) + " (LED " + S.scanAddr + ") is lit now. Click its node."
-      : "LED " + S.scanAddr + " is lit now. Click its node.";
+      ? "The first LED on output " + (S.output + 1) + " (LED " + S.scanAddr + ") is lit now. Click its dot."
+      : "LED " + S.scanAddr + " is lit now. Click its dot.";
     var sd = document.getElementById("scan-status");
     if (sd) sd.classList.toggle("hidden", !S.scanning);
     if (scanBtn) scanBtn.classList.toggle("hidden", S.scanning);
@@ -2067,6 +2109,16 @@
       if (e.key === "\\") tlFit();
     }
   });
+
+  // Sliders: the white part follows the handle, also when code moves it.
+  document.querySelectorAll("input[type=range]").forEach(function (el) {
+    var own = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    function paint() { el.style.setProperty("--at", (own.get.call(el) - el.min) / (el.max - el.min) * 100 + "%"); }
+    Object.defineProperty(el, "value", { get: function () { return own.get.call(el); }, set: function (v) { own.set.call(el, v); paint(); } });
+    el.addEventListener("input", paint);
+    paint();
+  });
+  document.fonts.load("600 13px " + FONT).then(function () { render(); if (S.mode === "animate") renderTimeline(); });
 
   // ══════════════════════════════════════
   //  Init

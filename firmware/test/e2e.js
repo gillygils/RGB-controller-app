@@ -104,7 +104,7 @@ function fakePorts(ids) {
       const box = await st.locator("#main-canvas").boundingBox();
       // Where fitView() puts node i of this 440 x 0 layout.
       const zoom = b => Math.min(b.width / 536, b.height / 96, 3);
-      const click = async i => { const b = await st.locator("#main-canvas").boundingBox(); await st.mouse.click(b.x + b.width / 2 + (i * 40 - 220) * zoom(box), b.y + box.height / 2); };
+      const click = async i => { const b = await st.locator("#main-canvas").boundingBox(); await st.mouse.click(b.x + b.width / 2 + (i * 40 - 220) * zoom(box), b.y + b.height / 2); };
       await click(11);     // = address 0
       await st.fill("#cp-hex", "#00ff00"); await st.press("#cp-hex", "Enter");
       const seen = async a => (await h.dump()).leds[a];
@@ -386,6 +386,27 @@ function fakePorts(ids) {
       const err = await st.evaluate(async p => { const c = await RGB.connectDemo(); c.info.anim = undefined; try { await c.upload(RGB.animToBlob(p)); } catch (e) { return e.message; } }, { ...project, blocks: b.map(x => ({ ...x, effect: { type: "chase", order: "strip", size: 20, cycle: 500, fit: false } })) });
       assert(/Update the firmware/.test(err), err);
       await h.end();
+    },
+
+    async "Studio panels: what shows when, sharp canvases, board stays centered"() {
+      const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 }), st = await open(ctx, "studio panels", "/editor/");
+      const sees = async o => { for (const [s, v] of Object.entries(o)) assert.strictEqual(await st.isVisible(s), v, s); };
+      await sees({ "#layout-tools": true, "#library": false, "#timeline-area": false, "#btn-send": false });
+      await st.setInputFiles("#file-input", file(project)); await until("animate", () => st.isVisible("#library"));
+      await sees({ "#layout-tools": false, "#timeline-area": true, "#btn-send": true, "#block-none": true, "#block-props": false });
+      // Saving is always in reach, and nothing sticks out of a small window.
+      assert(await st.evaluate(() => document.getElementById("btn-send").getBoundingClientRect().bottom <= innerHeight && [".toolbar", ".timeline-controls", ".library", "#anim-scroll"].every(s => { const e = document.querySelector(s); return e.scrollWidth <= e.clientWidth; })), "fits");
+      assert(await st.evaluate(() => ["main-canvas", "timeline-canvas"].every(id => { const c = document.getElementById(id); return Math.abs(c.width - c.getBoundingClientRect().width * 2) <= 2; })), "drawn at screen resolution");
+      // A block shows its own LEDs in wiring order: the top one has a dark LED, then two red ones.
+      const px = (x, y) => st.evaluate(([x, y]) => [...document.getElementById("timeline-canvas").getContext("2d").getImageData(x * 2, y * 2, 1, 1).data.slice(0, 3)].join(), [x, y]);
+      const tl = await st.locator("#timeline-canvas").boundingBox(), mid = 120 + (tl.width - 150) / 2;
+      assert.strictEqual(await px(140, 26 + 38 - 13), "0,0,0"); assert.strictEqual(await px(mid, 26 + 38 - 13), "255,0,0"); assert.strictEqual(await px(mid, 26 + 76 - 13), "0,0,255");
+      await st.mouse.click(tl.x + mid, tl.y + 45); await sees({ "#block-none": false, "#block-props": true }); assert.strictEqual(await st.inputValue("#block-name"), "top");
+      // Sliders fill up to their handle when code moves them too.
+      await st.click("#tl-zoom-in"); const fill = await st.evaluate(() => { const e = document.getElementById("tl-zoom"); return [parseFloat(e.style.getPropertyValue("--at")), +e.value]; }); assert(fill[1] > 0 && fill[0] === fill[1], fill.join());
+      // Same spot in the middle in every mode.
+      await st.click("[data-mode=map]"); const b = await st.locator("#main-canvas").boundingBox(), z = parseInt(await st.textContent("#zoom-level")) / 100;
+      await st.mouse.click(b.x + b.width / 2 + (5 * 40 - 220) * z, b.y + b.height / 2); assert.strictEqual(await st.textContent("#selection-count"), "1 selected");
     },
 
     async "exported file opened on the phone, sent by Bluetooth"() {
