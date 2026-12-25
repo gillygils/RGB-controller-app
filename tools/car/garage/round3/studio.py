@@ -27,7 +27,7 @@ def load(n):
     drop=[w.lower() for w in ["logo","badge","emblem"]+fx.get("drop",[])]
     for o in list(ms):
         nm=o.name.lower();mt=" ".join(m.name.lower() for m in o.data.materials if m)
-        if any((w[1:]==mt if w[0]=="=" else w in nm or w in mt) for w in drop): ms.remove(o);D.objects.remove(o)
+        if any((w[1:]==mt if w[0]=="=" else w[1:]==nm if w[0]=="@" else w in nm or w in mt) for w in drop): ms.remove(o);D.objects.remove(o)
     def box(os_):
         import numpy as np
         lo=np.full(3,1e18);hi=-lo
@@ -36,6 +36,26 @@ def load(n):
             if not k: continue
             a=np.empty(k*3,"f");o.data.vertices.foreach_get("co",a);a=a.reshape(-1,3);lo=np.minimum(lo,a.min(0));hi=np.maximum(hi,a.max(0))
         return lo,hi
+    if fx.get("wheel"):                                # nicer wheels from another car: [file, parts, name of the tyre to replace, new name, width factor]
+        g_,pt,old,tn=fx["wheel"];k0=set(D.objects);bpy.ops.import_scene.gltf(filepath=f"glb/{g_}.glb",loglevel=50);bpy.context.view_layer.update();new=[o for o in D.objects if o not in k0];W_=[]
+        for o in new:
+            if o.name.lower().split(".glb")[0] in pt and o.type=="MESH":
+                mw=o.matrix_world.copy();o.data=o.data.copy();o.parent=None;o.matrix_world=Matrix();o.data.transform(mw);W_.append(o)
+                if mw.determinant()<0: o.data.flip_normals()
+        for o in new:
+            if o not in W_: D.objects.remove(o)
+        import numpy as np
+        ex_=lambda o:(np.array([v.co[:] for v in o.data.vertices]).min(0),np.array([v.co[:] for v in o.data.vertices]).max(0))
+        t_=next(o for o in ms if o.name.lower()==old);a0,a1=ex_(t_);w0,w1=ex_(max(W_,key=lambda o:o.dimensions.z if 0 else ex_(o)[1][2]-ex_(o)[0][2]));q_=(a1[2]-a0[2])/(w1[2]-w0[2])
+        T_=Matrix.Translation((a1[0],(a0[1]+a1[1])/2,(a0[2]+a1[2])/2))@Matrix.Scale(float(q_),4)@Matrix.Translation((-w1[0],-(w0[1]+w1[1])/2,-(w0[2]+w1[2])/2))
+        for i,o in enumerate(W_):
+            o.data.transform(T_);o.name=f"{tn}.{i}";o.hide_render=False;ms.append(o)
+        ms.remove(t_);D.objects.remove(t_)
+    for nms,d_,keep_ in fx.get("move",[]):             # parts in the wrong place (keep_: leave the original there too), in the file's own units
+        for o in [o for o in ms if o.name.lower() in nms]:
+            if keep_: q=o.copy();q.data=o.data.copy();S.collection.objects.link(q);ms.append(q)
+            else: q=o
+            q.data.transform(Matrix.Translation(d_))
     if "crop" in fx:                                   # spare parts lying next to the car: keep a box of the file
         import bmesh
         (cx0,cx1),(cy0,cy1),(cz0,cz1)=fx["crop"]
@@ -246,6 +266,35 @@ def load(n):
             for i in range(40): Fc.append((a*41+i+1,a*41+i,a*41+41+i,a*41+42+i))
         me=D.meshes.new("panel");me.from_pydata(V,[],Fc);me.materials.append(D.materials[paint[0]]);o=D.objects.new("panel",me);S.collection.objects.link(o);ms.append(o)
         for p in me.polygons: p.use_smooth=True
+    for ax_,ay_,z0,z1,p0,p1,zl_,zh_ in fx.get("lens",[]):      # tail lamps the maker left out: measure the body around the hole, and close it with a red lens on the same curve
+        import numpy as np
+        bpy.context.view_layer.update();dg=bpy.context.evaluated_depsgraph_get();Z=np.linspace(z0,z1,90);A_=np.radians(np.linspace(p0,p1,80));pn=set(paint);lm=D.materials.new("lens_R");lm.use_nodes=True;b=bsdf(lm)
+        b.inputs["Base Color"].default_value=(.22,.006,.006,1);b.inputs["Metallic"].default_value=.1;b.inputs["Roughness"].default_value=.12;b.inputs["Coat Weight"].default_value=1
+        for sg in (1,-1):
+            R_=np.full((80,90),np.nan)
+            for i,a in enumerate(A_):
+                d_=Vector((sg*math.sin(a),math.cos(a),0))
+                for j,z in enumerate(Z):
+                    ok,p,nn,ix,ob,_=S.ray_cast(dg,Vector((sg*ax_,ay_,z))+d_*2,-d_,distance=2)
+                    if ok and ob.data.materials and ob.data.materials[ob.data.polygons[ix].material_index].name in pn: R_[i,j]=2-(p-(Vector((sg*ax_,ay_,z))+d_*2)).length
+            ex=np.nanmedian(np.where(np.isfinite(R_),R_,np.nan),axis=1,keepdims=True);bad=~(R_>ex-.07);Q=np.full_like(R_,np.nan)
+            for i in range(80):
+                g_=np.nonzero(~bad[i])[0];h_=np.nonzero(bad[i])[0]
+                if len(g_)>3 and len(h_): Q[i]=np.interp(Z,Z[g_],R_[i][g_])
+            ok_=np.isfinite(Q[:,0]);
+            if ok_.sum()<4: continue
+            for j in range(90): Q[ok_,j]=np.convolve(np.pad(Q[ok_,j],4,mode="edge"),np.ones(9)/9,"valid")
+            m_=bad&ok_[:,None]&(Z>zl_)&(Z<np.where(np.degrees(A_)<50,z1,zh_)[:,None]);w_=m_.copy()
+            for _ in range(2): w_[1:]|=w_[:-1].copy();w_[:-1]|=w_[1:].copy();w_[:,1:]|=w_[:,:-1].copy();w_[:,:-1]|=w_[:,1:].copy()
+            w_&=ok_[:,None];V=[];Fc=[];I_={}
+            for i in range(80):
+                for j in range(90):
+                    if w_[i,j]: I_[i,j]=len(V);r=Q[i,j]-.006;V.append((sg*(ax_+math.sin(A_[i])*r),ay_+math.cos(A_[i])*r,float(Z[j])))
+            for (i,j) in I_:
+                q=[(i,j),(i+1,j),(i+1,j+1),(i,j+1)]
+                if all(t in I_ for t in q): q=[I_[t] for t in q];Fc.append(q if sg<0 else q[::-1])
+            me=D.meshes.new("lens");me.from_pydata(V,[],Fc);me.materials.append(lm);o=D.objects.new("lens",me);S.collection.objects.link(o);ms.append(o);print("LENS",n,sg,len(Fc),int(m_.sum()))
+            for p in me.polygons: p.use_smooth=True
     for x,z,r in fx.get("round",[]):                   # round headlamps, set into the wing
         bpy.context.view_layer.update();ok,p,nn,*_=S.ray_cast(bpy.context.evaluated_depsgraph_get(),Vector((x,-5,z)),Vector((0,1,0)))
         for sg in (1,-1):

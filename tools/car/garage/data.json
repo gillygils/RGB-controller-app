@@ -41,6 +41,41 @@
 "lic": "CC Attribution"
 },
 {
+"k": "b_a5b8",
+"make": "Audi",
+"name": "A5 Coupe (B8)",
+"years": "2007-2016",
+"by": "tahseen",
+"model": "Audi A5",
+"uid": "2376",
+"lic": "bsa",
+"id": "audi-s5-coupe-b8",
+"note": "picture shared under the same license"
+},
+{
+"k": "b_a6c6",
+"make": "Audi",
+"name": "A6 (C6)",
+"years": "2004-2011",
+"by": "CVETKO",
+"model": "Audi A6",
+"uid": "17880",
+"lic": "bs",
+"id": "audi-a6-c6"
+},
+{
+"k": "b_a6c7",
+"make": "Audi",
+"name": "A6 (C7)",
+"years": "2011-2018",
+"by": "carlospanganiban",
+"model": "Audi A6",
+"uid": "13003",
+"lic": "bsa",
+"id": "audi-a6-c7",
+"note": "wheels by tahseen, tail lights by Claude, picture shared under the same license"
+},
+{
 "k": "s_r81",
 "make": "Audi",
 "name": "R8 (Type 42)",
@@ -412,6 +447,18 @@
 "lic": "CC Attribution"
 },
 {
+"k": "b_charger",
+"make": "Dodge",
+"name": "Charger (LD)",
+"years": "2011-2014",
+"by": "MAC2001",
+"model": "Dodge Charger 2011",
+"uid": "19941",
+"lic": "bsa",
+"id": "dodge-charger-r-t-ld",
+"note": "brakes by FuzzyPeachApple, picture shared under the same license"
+},
+{
 "k": "r_char69",
 "make": "Dodge",
 "name": "Charger R/T",
@@ -586,6 +633,18 @@
 "lic": "by",
 "id": "honda-civic-type-r-ek9",
 "note": "based on a Civic by Louweee"
+},
+{
+"k": "b_ep3",
+"make": "Honda",
+"name": "Civic Type R (EP3)",
+"years": "2001-2005",
+"by": "heraSK",
+"model": "Honda Civic Type-R EP3 2005",
+"uid": "13791",
+"lic": "bsa",
+"id": "honda-civic-type-r-ep3",
+"note": "picture shared under the same license"
 },
 {
 "k": "s_fk8",
@@ -1142,6 +1201,18 @@
 "by": "iammoney45",
 "uid": "d2a7a11fec074476a797fec81ac4b0e8",
 "lic": "CC Attribution"
+},
+{
+"k": "b_gr",
+"make": "Subaru",
+"name": "Impreza WRX STI (GR)",
+"years": "2007-2014",
+"by": "lubomircenovsky",
+"model": "Subaru Impreza WRX STI",
+"uid": "5738",
+"lic": "bsa",
+"id": "subaru-impreza-wrx-sti-gr",
+"note": "picture shared under the same license"
 },
 {
 "k": "s_va",
