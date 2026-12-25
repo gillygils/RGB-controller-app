@@ -1071,13 +1071,13 @@
   var ours = [];
   GARAGE.forEach(function (c) {
     if (c.by === "Claude" && !c.uid) { ours.push(carTitle(c)); return; }     // these share one entry, below
-    var box = make("div", "credit");
+    var box = make("div", "credit"), blendSwap = c.at === "bs" || c.at === "bsa";
     function link(text, url) { var a = make("a", "", text); a.href = url; a.target = "_blank"; a.rel = "noopener"; box.appendChild(a); }
     box.appendChild(make("b", "", carTitle(c)));
     if (c.uid) {
-      box.appendChild(make("span", "", "\u201c" + c.model + "\u201d by " + c.by + ", on " + (c.at === "bk" ? "BlenderKit" : "Sketchfab") + (c.note ? ", " + c.note : ""))); box.appendChild(make("br"));
-      if (!c.gone) link("View the original", (c.at === "bk" ? "https://www.blenderkit.com/asset-gallery-detail/" : "https://sketchfab.com/3d-models/") + c.uid);
-      if (c.at === "bk") link("BlenderKit license", "https://www.blenderkit.com/docs/licenses/"); else if (c.at === "std") link("Sketchfab license", "https://sketchfab.com/licenses"); else if (c.at === "sa") link("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"); else if (c.cc0) link("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"); else link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/");
+      box.appendChild(make("span", "", "\u201c" + c.model + "\u201d by " + c.by + ", on " + (c.at === "bk" ? "BlenderKit" : blendSwap ? "Blend Swap" : "Sketchfab") + (c.note ? ", " + c.note : ""))); box.appendChild(make("br"));
+      if (!c.gone) link("View the original", (c.at === "bk" ? "https://www.blenderkit.com/asset-gallery-detail/" : blendSwap ? "https://blendswap.com/blend/" : "https://sketchfab.com/3d-models/") + c.uid);
+      if (c.at === "bk") link("BlenderKit license", "https://www.blenderkit.com/docs/licenses/"); else if (c.at === "std") link("Sketchfab license", "https://sketchfab.com/licenses"); else if (c.at === "sa" || c.at === "bsa") link("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"); else if (c.cc0) link("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"); else link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/");
     } else box.appendChild(make("span", "", "Modeled for this app by " + c.by));
     document.getElementById("car-credits").appendChild(box);
   });
