@@ -425,7 +425,7 @@ function fakePorts(ids) {
       await ph.click("[data-tab=settings]"); assert(/Golf/.test(await ph.textContent("#car-name")));
       await ph.click("#car-btn"); assert.strictEqual(await ph.locator(".car-item.active").getAttribute("data-car"), "front");
       assert.deepStrictEqual(await ph.evaluate(async () => { const bad = []; for (const c of GARAGE) for (const f of [c.id, c.id + "-lights", "small/" + c.id].concat(c.back ? [c.back, c.back + "-lights"] : [])) if (!(await fetch("car/" + f + ".jpg", { method: "HEAD" })).ok) bad.push(f); return bad; }), [], "every car has its pictures");
-      await ph.fill("#car-search", "audi 2011"); assert(await ph.locator(".car-item:not(.hidden)").count() === 2); await ph.fill("#car-search", "zzz"); assert(await ph.isVisible("#car-empty")); await ph.fill("#car-search", "rx-7 fd");
+      await ph.fill("#car-search", "audi r8"); assert(await ph.locator(".car-item:not(.hidden)").count() === 2); await ph.fill("#car-search", "zzz"); assert(await ph.isVisible("#car-empty")); await ph.fill("#car-search", "rx-7 fd");
       await ph.click(".car-item:not(.hidden)"); await ph.click("#car-back"); assert(/RX-7 \(FD\)/.test(await ph.textContent("#car-name")));
       await ph.reload(); assert(/RX-7 \(FD\)/.test(await ph.textContent("#car-name")), "remembered");
       await ph.click("[data-tab=settings]"); await ph.click("#credits-btn"); assert(await ph.isVisible("text=nickbroad") && await ph.isVisible("text=Lexyc16 >> nth=0")); await ph.click("[data-tab=scenes]"); await ph.click("[data-scene=Police]");

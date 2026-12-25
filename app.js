@@ -1075,8 +1075,9 @@
     function link(text, url) { var a = make("a", "", text); a.href = url; a.target = "_blank"; a.rel = "noopener"; box.appendChild(a); }
     box.appendChild(make("b", "", carTitle(c)));
     if (c.uid) {
-      box.appendChild(make("span", "", "\u201c" + c.model + "\u201d by " + c.by + ", on Sketchfab" + (c.note ? ", " + c.note : ""))); box.appendChild(make("br"));
-      link("View the original", "https://sketchfab.com/3d-models/" + c.uid); if (c.cc0) link("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"); else link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/");
+      box.appendChild(make("span", "", "\u201c" + c.model + "\u201d by " + c.by + ", on " + (c.at === "bk" ? "BlenderKit" : "Sketchfab") + (c.note ? ", " + c.note : ""))); box.appendChild(make("br"));
+      link("View the original", (c.at === "bk" ? "https://www.blenderkit.com/asset-gallery-detail/" : "https://sketchfab.com/3d-models/") + c.uid);
+      if (c.at === "bk") link("BlenderKit license", "https://www.blenderkit.com/docs/licenses/"); else if (c.at === "std") link("Sketchfab license", "https://sketchfab.com/licenses"); else if (c.cc0) link("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"); else link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/");
     } else box.appendChild(make("span", "", "Modeled for this app by " + c.by));
     document.getElementById("car-credits").appendChild(box);
   });
