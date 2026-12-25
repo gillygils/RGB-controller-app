@@ -20,6 +20,17 @@
 "lic": "CC Attribution"
 },
 {
+"k": "n3_a3trim",
+"make": "Audi",
+"name": "A3 Sedan (8Y)",
+"years": "2020-2026",
+"by": "WillisChiejina",
+"model": "Audi A3 2021 trim",
+"uid": "bb52322182cb47848a6b6ffd7b03bf87",
+"lic": "by",
+"id": "audi-a3-sedan-8y"
+},
+{
 "k": "1",
 "make": "Audi",
 "name": "A4 Avant (B5)",
@@ -52,6 +63,17 @@
 "id": "audi-r8-v10-type-4s"
 },
 {
+"k": "n3_rs5",
+"make": "Audi",
+"name": "RS5 Coupe (B9)",
+"years": "2017-2024",
+"by": "WillisChiejina",
+"model": "Audi RS5",
+"uid": "75d636ab26b1423ca61ffd0fd758fd0a",
+"lic": "by",
+"id": "audi-a5-coupe-b9"
+},
+{
 "k": "r_tt1",
 "make": "Audi",
 "name": "TT Coupe (8N)",
@@ -61,6 +83,17 @@
 "uid": "00485115ec44468b82cec1b587160a5f",
 "lic": "std",
 "id": "audi-tt-coupe-8n"
+},
+{
+"k": "n3_ttrs",
+"make": "Audi",
+"name": "TT RS (8J)",
+"years": "2009-2014",
+"by": "TGRRRR",
+"model": "AUDI TT RS 2013 [low-poly]",
+"uid": "94a30eec8f2b4ec6bf8c570ee80123e0",
+"lic": "by",
+"id": "audi-tt-coupe-8j"
 },
 {
 "k": "13",
@@ -82,6 +115,17 @@
 "uid": "208e76f8-39a8-436c-8063-df204a3eeb93",
 "lic": "bk",
 "id": "bmw-3-series-g20"
+},
+{
+"k": "n3_bmw4",
+"make": "BMW",
+"name": "4 Series (F32)",
+"years": "2013-2020",
+"by": "Abang Asyraaf",
+"model": "BMW 4",
+"uid": "e2b5c8cdee764e1cadca5a7d6b1f4126",
+"lic": "by",
+"id": "bmw-4-series-f32"
 },
 {
 "k": "s_e34",
@@ -115,6 +159,28 @@
 "uid": "7dc5487d-fcee-4fe1-88da-90c39efe9732",
 "lic": "bk",
 "id": "bmw-5-series-e60"
+},
+{
+"k": "n3_f01",
+"make": "BMW",
+"name": "7 Series (F01)",
+"years": "2008-2015",
+"by": "bharathsrk13",
+"model": "BMW 750d",
+"uid": "75cf6cb2fb4540c4b5ee4e15a87b24d4",
+"lic": "by",
+"id": "bmw-7-series-f01"
+},
+{
+"k": "n3_e31",
+"make": "BMW",
+"name": "8 Series (E31)",
+"years": "1989-1999",
+"by": "Danik Semyvolos",
+"model": "BMW E31",
+"uid": "64351cab0b9248c1b317618c48517b00",
+"lic": "by",
+"id": "bmw-8-series-e31"
 },
 {
 "k": "22",
@@ -177,6 +243,17 @@
 "uid": "5a9007d569a846548dbf352877550c4e",
 "lic": "by",
 "id": "bmw-m4-g82"
+},
+{
+"k": "n3_m5f10",
+"make": "BMW",
+"name": "M5 (F10)",
+"years": "2011-2016",
+"by": "Blueky",
+"model": "BMW M5 2012",
+"uid": "b767bf3e6faf46d6b4919254996cb163",
+"lic": "by",
+"id": "bmw-5-series-f10"
 },
 {
 "k": "s_z4",
@@ -464,6 +541,19 @@
 "lic": "CC Attribution"
 },
 {
+"k": "n3_cl7",
+"make": "Honda",
+"name": "Accord Euro R (CL7)",
+"years": "2002-2008",
+"by": "Carz_s13",
+"model": "Honda Accord Euro R CL7",
+"uid": "776b467012554b22a2c5134a9a884645",
+"lic": "sa",
+"id": "honda-accord-euro-r-acura-tsx-cl",
+"note": "picture shared under the same license",
+"gone": 1
+},
+{
 "k": "s_eg",
 "make": "Honda",
 "name": "Civic (EG)",
@@ -473,6 +563,17 @@
 "uid": "f81da34570b145deb463fa091604d251",
 "lic": "by",
 "id": "honda-civic-eg"
+},
+{
+"k": "n3_civ22",
+"make": "Honda",
+"name": "Civic Sedan (11th gen)",
+"years": "2021-2026",
+"by": "Ricy",
+"model": "Honda Civic 2022 (Free Download)",
+"uid": "d5ca29a5d2f341b691118ffb5560b19b",
+"lic": "by",
+"id": "honda-civic-sedan-11th-gen"
 },
 {
 "k": "s_ek9",
@@ -563,6 +664,17 @@
 "id": "hyundai-veloster-n"
 },
 {
+"k": "n3_q50",
+"make": "Infiniti",
+"name": "Q50",
+"years": "2013-2024",
+"by": "Tony",
+"model": "Infiniti Q50 Low Poly",
+"uid": "8725ff2fa75d43b6875de818f3dddfb7",
+"lic": "by",
+"id": "infiniti-q50"
+},
+{
 "k": "176",
 "make": "Jeep",
 "name": "Wrangler (JK)",
@@ -582,6 +694,17 @@
 "uid": "dc5d8c922ada44cc87d4bd4f7d147929",
 "lic": "by",
 "id": "lamborghini-huracan-lp-610-4"
+},
+{
+"k": "n3_maz3",
+"make": "Mazda",
+"name": "3 Hatchback",
+"years": "2013-2018",
+"by": "Antonis_zks",
+"model": "Mazda 3 Hatchback vector",
+"uid": "4a169a5dec9f4407a47aa9b74f6bf5e4",
+"lic": "by",
+"id": "mazda-3-hatchback"
 },
 {
 "k": "76",
@@ -674,6 +797,40 @@
 "by": "mmcworks",
 "uid": "34651008e7074c03ab3aa7e1795dbd00",
 "lic": "CC Attribution"
+},
+{
+"k": "n3_mini",
+"make": "Mini",
+"name": "Cooper S (R53)",
+"years": "2001-2006",
+"by": "popup_0509",
+"model": "mini cooper",
+"uid": "1d4b375df33a4bd4b2ad226c69951219",
+"lic": "by",
+"id": "mini-cooper-s-r53",
+"gone": 1
+},
+{
+"k": "n3_gto",
+"make": "Mitsubishi",
+"name": "3000GT / GTO",
+"years": "1990-2000",
+"by": "Tony",
+"model": "1991 Mitsubishi GTO/3000GT lowpoly",
+"uid": "32e21554868f4f9eabed91087fa856b2",
+"lic": "std",
+"id": "mitsubishi-3000gt-vr-4"
+},
+{
+"k": "n3_ecl",
+"make": "Mitsubishi",
+"name": "Eclipse (2G)",
+"years": "1995-1999",
+"by": "Dasins",
+"model": "Mitsubishi Eclipse",
+"uid": "f55e11aec9de415190c92e41574a31b4",
+"lic": "by",
+"id": "mitsubishi-eclipse-gsx-2g"
 },
 {
 "k": "88",
@@ -769,6 +926,17 @@
 "by": "Davidson741",
 "uid": "4e261bd2d93a438ebdabf8cc6b41cf58",
 "lic": "CC Attribution"
+},
+{
+"k": "n3_s15",
+"make": "Nissan",
+"name": "Silvia (S15)",
+"years": "1999-2002",
+"by": "Dasins",
+"model": "Nissan Silvia S15 Remake",
+"uid": "041574f8d2d04894b1ebda57d8faf354",
+"lic": "by",
+"id": "nissan-silvia-s15"
 },
 {
 "k": "61",
@@ -1150,6 +1318,18 @@
 "lic": "CC Attribution"
 },
 {
+"k": "n3_bora",
+"make": "Volkswagen",
+"name": "Jetta / Bora (Mk4)",
+"years": "1998-2005",
+"by": "lazercar",
+"model": "Volkwagen Jetta",
+"uid": "171e82763aa34b9bb7b8c97ab8f85b61",
+"lic": "sa",
+"id": "volkswagen-jetta-bora-mk4",
+"note": "picture shared under the same license"
+},
+{
 "k": "s_passat",
 "make": "Volkswagen",
 "name": "Passat (B5)",
@@ -1159,6 +1339,17 @@
 "uid": "480c0793f02b43d78b0d0c4a0eb6acb6",
 "lic": "by",
 "id": "volkswagen-passat-b5"
+},
+{
+"k": "n3_polo",
+"make": "Volkswagen",
+"name": "Polo R WRC",
+"years": "2013-2017",
+"by": "NDesigns",
+"model": "Polo Volkswagen WRC Edition",
+"uid": "36e056ed543b425c9e3c08a7376dfce3",
+"lic": "by",
+"id": "volkswagen-polo-gti-6r"
 },
 {
 "k": "205",
