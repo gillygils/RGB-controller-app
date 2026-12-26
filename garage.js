@@ -4,7 +4,8 @@
  * by, model, uid: who made the 3D model, for the Credits page. On Sketchfab under CC BY 4.0,
  * or CC0 where it says cc0, its Free Standard license where at is "std",
  * or CC BY-SA 4.0 where at is "sa"; on BlenderKit where at is "bk".
- * On Blend Swap where at is "bs" (CC BY 4.0) or "bsa" (CC BY-SA 4.0). gone: no longer online. */
+ * On Blend Swap where at is "bs" (CC BY 4.0) or "bsa" (CC BY-SA 4.0). gone: no longer online.
+ * was: the id of a car this one took the place of, so a saved pick moves over. */
 var GARAGE = [
   {"id": "abarth-500", "make": "Abarth", "name": "500", "years": "2008-2023", "roof": 0.224, "floor": 0.716, "by": "attix84work", "model": "Fiat 500 Abarth", "uid": "c14dac5368f94dc886dbdd78e0cd9644", "back": "abarth-500-rear"},
   {"id": "alfa-romeo-giulia-gt-105", "make": "Alfa Romeo", "name": "Giulia GT (105)", "years": "1963-1977", "roof": 0.305, "floor": 0.707, "by": "mmcworks", "model": "Alfa Romeo Giulia - 1965", "uid": "ee5f8e442fc443b284d35c917671d144", "back": "alfa-romeo-giulia-gt-105-rear"},
@@ -12,10 +13,10 @@ var GARAGE = [
   {"id": "audi-a4-avant-b5", "make": "Audi", "name": "A4 Avant (B5)", "years": "1994-2001", "roof": 0.269, "floor": 0.685, "by": "Tomasoo", "model": "Audi A4 B5.5 Avant", "uid": "2f6aea1435bd4ad093146c019c8e0fb6", "back": "audi-a4-avant-b5-rear"},
   {"id": "audi-s5-coupe-b8", "make": "Audi", "name": "A5 Coupe (B8)", "years": "2007-2016", "roof": 0.303, "floor": 0.681, "by": "tahseen", "model": "Audi A5", "uid": "2376", "back": "audi-s5-coupe-b8-rear", "at": "bsa", "note": "picture shared under the same license"},
   {"id": "audi-a6-c6", "make": "Audi", "name": "A6 (C6)", "years": "2004-2011", "roof": 0.294, "floor": 0.67, "by": "CVETKO", "model": "Audi A6", "uid": "17880", "back": "audi-a6-c6-rear", "at": "bs"},
+  {"id": "audi-rs7-c7", "make": "Audi", "name": "A6 / RS6 / RS7 (C7)", "years": "2011-2018", "roof": 0.312, "floor": 0.67, "by": "drbanana", "model": "Audi RS7 2014", "uid": "384931e3cff9451db310bc74e45b99b6", "back": "audi-rs7-c7-rear", "was": "audi-a6-c7"},
   {"id": "audi-r8-type-42", "make": "Audi", "name": "R8 (Type 42)", "years": "2006-2015", "roof": 0.331, "floor": 0.685, "by": "IPfuentes", "model": "Audi R8 3D model", "uid": "d999506c52cf4313aad5220f4af2da6c", "back": "audi-r8-type-42-rear"},
   {"id": "audi-r8-v10-type-4s", "make": "Audi", "name": "R8 V10 (Type 4S)", "years": "2015-2024", "roof": 0.336, "floor": 0.683, "by": "Rodrigo Marini", "model": "Audi R8 V10", "uid": "398117e9-c3b1-4140-967c-aa35a006ae65", "back": "audi-r8-v10-type-4s-rear", "at": "bk"},
   {"id": "audi-a5-coupe-b9", "make": "Audi", "name": "RS5 Coupe (B9)", "years": "2017-2024", "roof": 0.3, "floor": 0.678, "by": "WillisChiejina", "model": "Audi RS5", "uid": "75d636ab26b1423ca61ffd0fd758fd0a", "back": "audi-a5-coupe-b9-rear"},
-  {"id": "audi-rs7-c7", "make": "Audi", "name": "RS7 (C7)", "years": "2013-2018", "roof": 0.312, "floor": 0.67, "by": "drbanana", "model": "Audi RS7 2014", "uid": "384931e3cff9451db310bc74e45b99b6", "back": "audi-rs7-c7-rear"},
   {"id": "audi-tt-coupe-8n", "make": "Audi", "name": "TT Coupe (8N)", "years": "1998-2006", "roof": 0.292, "floor": 0.705, "by": "KrStolorz (Krzysztof Stolorz)", "model": "1998 Audi TT (8N, LP/MP)", "uid": "00485115ec44468b82cec1b587160a5f", "back": "audi-tt-coupe-8n-rear", "at": "std"},
   {"id": "audi-tt-coupe-8j", "make": "Audi", "name": "TT RS (8J)", "years": "2009-2014", "roof": 0.294, "floor": 0.698, "by": "TGRRRR", "model": "AUDI TT RS 2013 [low-poly]", "uid": "94a30eec8f2b4ec6bf8c570ee80123e0", "back": "audi-tt-coupe-8j-rear"},
   {"id": "bmw-3-series-e90", "make": "BMW", "name": "3 Series (E90)", "years": "2005-2011", "roof": 0.283, "floor": 0.692, "by": "rifdanzz", "model": "BMW 320i E90 Low Polly", "uid": "28f0bc2f0083417a8e521150529034d6", "back": "bmw-3-series-e90-rear"},

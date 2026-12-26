@@ -421,7 +421,7 @@ function fakePorts(ids) {
       await st.click("#btn-send"); await until("saved", async () => /^Saved/.test(await st.textContent("#send-status")));
       const ph = await open(ctx, "phone3", "/");
       // Before connecting, scenes play on the car in the app, and nothing else.
-      await ph.click("[data-scene=Fire]"); assert.strictEqual(await ph.textContent("#now-name"), "Fire"); await ph.evaluate(() => scrollTo(0, 0)); await sleep(200); assert(await ph.isVisible("#welcome") && await ph.isVisible("#speed"));
+      await ph.click("[data-scene=Fire]"); assert.strictEqual(await ph.textContent("#now-name"), "Fire"); await ph.evaluate(() => scrollTo(0, 0)); await until("welcome and speed on show at the top", async () => await ph.isVisible("#welcome") && await ph.isVisible("#speed"));
       await ph.click("#power-btn"); assert(await ph.isVisible("#off-note")); await ph.click("#off-note"); await ph.click("#stop-btn"); assert(/Nothing/.test(await ph.textContent("#now-name")));
       // Your car: the Golf until another one is chosen, and the choice is remembered.
       await ph.click("[data-tab=settings]"); assert(/Golf/.test(await ph.textContent("#car-name")));
