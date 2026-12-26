@@ -31,6 +31,17 @@
 "id": "audi-a3-sedan-8y"
 },
 {
+"k": "b2_a4s",
+"make": "Audi",
+"name": "A4 (B8)",
+"years": "2008-2016",
+"by": "amogh",
+"model": "Audi A4",
+"uid": "8638",
+"lic": "bs",
+"id": "audi-a4-b8"
+},
+{
 "k": "1",
 "make": "Audi",
 "name": "A4 Avant (B5)",
@@ -39,6 +50,18 @@
 "by": "Tomasoo",
 "uid": "2f6aea1435bd4ad093146c019c8e0fb6",
 "lic": "CC Attribution"
+},
+{
+"k": "b2_a4av",
+"make": "Audi",
+"name": "A4 Avant (B8)",
+"years": "2008-2016",
+"by": "Neubi",
+"model": "Audi A4 2010",
+"uid": "3696",
+"lic": "bsa",
+"id": "audi-a4-avant-b8",
+"note": "wheels by tahseen, picture shared under the same license"
 },
 {
 "k": "b_a5b8",
@@ -109,6 +132,18 @@
 "id": "audi-a5-coupe-b9"
 },
 {
+"k": "b2_s5sb",
+"make": "Audi",
+"name": "S5 Sportback (B8)",
+"years": "2009-2016",
+"by": "BlenderCentral",
+"model": "Audi S5 Rigged",
+"uid": "3286",
+"lic": "bsa",
+"id": "audi-s5-sportback-b8",
+"note": "picture shared under the same license"
+},
+{
 "k": "r_tt1",
 "make": "Audi",
 "name": "TT Coupe (8N)",
@@ -131,6 +166,18 @@
 "id": "audi-tt-coupe-8j"
 },
 {
+"k": "b2_b1m",
+"make": "BMW",
+"name": "1M Coupe (E82)",
+"years": "2011-2012",
+"by": "mikepan",
+"model": "BMW 1 Series M In Cycles",
+"uid": "4066",
+"lic": "bsa",
+"id": "bmw-1m-coupe-e82",
+"note": "picture shared under the same license"
+},
+{
 "k": "13",
 "make": "BMW",
 "name": "3 Series (E90)",
@@ -150,6 +197,18 @@
 "uid": "208e76f8-39a8-436c-8063-df204a3eeb93",
 "lic": "bk",
 "id": "bmw-3-series-g20"
+},
+{
+"k": "b2_e92",
+"make": "BMW",
+"name": "3 Series Coupe (E92)",
+"years": "2006-2013",
+"by": "ctdabomb",
+"model": "2011+ BMW 3 Series Coupe",
+"uid": "10383",
+"lic": "bsa",
+"id": "bmw-3-series-coupe-e92",
+"note": "wheels by mikepan, picture shared under the same license"
 },
 {
 "k": "n3_bmw4",
@@ -502,6 +561,17 @@
 "id": "ford-f-150-13th-gen"
 },
 {
+"k": "b2_focus",
+"make": "Ford",
+"name": "Focus (Mk3)",
+"years": "2011-2018",
+"by": "Ruff",
+"model": "Ford Focus",
+"uid": "13780",
+"lic": "bs",
+"id": "ford-focus-mk3"
+},
+{
 "k": "s_fgt",
 "make": "Ford",
 "name": "GT (2nd gen)",
@@ -699,6 +769,18 @@
 "uid": "f2d1ef9e746746fcb78cc63e2fcb1b0e",
 "lic": "by",
 "id": "honda-prelude-bb6"
+},
+{
+"k": "b2_prel",
+"make": "Honda",
+"name": "Prelude (5th gen)",
+"years": "1996-2001",
+"by": "GGCU",
+"model": "Honda Prelude V 3D model",
+"uid": "22047",
+"lic": "bsa",
+"id": "honda-prelude-5th-gen",
+"note": "picture shared under the same license"
 },
 {
 "k": "s_s2k",

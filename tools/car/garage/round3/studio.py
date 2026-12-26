@@ -24,10 +24,27 @@ def load(n):
             for e_ in b_.edges: e_.smooth=not(len(e_.link_faces)!=2 or e_.calc_face_angle(0)>fx.get("ang",.7))
             b_.to_mesh(o.data);b_.free();o.data.update()
         o.hide_render=False;ms.append(o)
-    drop=[w.lower() for w in ["logo","badge","emblem"]+fx.get("drop",[])]
+    drop=[w.lower() for w in ([] if fx.get("keeplogo") else ["logo","badge","emblem"])+fx.get("drop",[])]
     for o in list(ms):
         nm=o.name.lower();mt=" ".join(m.name.lower() for m in o.data.materials if m)
         if any((w[1:]==mt if w[0]=="=" else w[1:]==nm if w[0]=="@" else w in nm or w in mt) for w in drop): ms.remove(o);D.objects.remove(o)
+    for nms,yc_,*fit_ in fx.get("flipy",[]):                 # half a tyre: add the other half, mirrored front to back (in the file's own units)
+        for o in [o for o in ms if o.name.lower() in nms]:
+            q=o.copy();q.data=o.data.copy();S.collection.objects.link(q);q.data.transform(Matrix.Translation((0,2*yc_,0))@Matrix.Scale(-1,4,(0,1,0)));q.data.flip_normals();ms.append(q)
+            if fit_:                                   # and centre it on the rim: own centre height, rim centre (y, z), size
+                zc_,yr_,zr_,k_=fit_
+                for t_ in (o,q): t_.data.transform(Matrix.Translation((0,yr_,zr_))@Matrix.Diagonal((1,k_,k_,1))@Matrix.Translation((0,-yc_,-zc_)))
+    for nm_,new_ in fx.get("objmat",{}).items():       # a part that shares its material with something else gets its own
+        for o in [o for o in ms if o.name.lower()==nm_]:
+            m_=D.materials.get(new_) or D.materials.new(new_);m_.use_nodes=True
+            for i_ in range(len(o.data.materials)): o.data.materials[i_]=m_
+    if fx.get("nomat"):                                # parts the maker left without a material: {part or "*": material}
+        for o in ms:
+            nm_=fx["nomat"].get(o.name.lower(),fx["nomat"].get("*"));m_=D.materials.get(nm_) or D.materials.new(nm_)
+            if not m_.use_nodes: m_.use_nodes=True
+            if not len(o.data.materials): o.data.materials.append(m_)
+            for i_,q_ in enumerate(o.data.materials):
+                if q_ is None: o.data.materials[i_]=m_
     def box(os_):
         import numpy as np
         lo=np.full(3,1e18);hi=-lo
@@ -37,7 +54,7 @@ def load(n):
             a=np.empty(k*3,"f");o.data.vertices.foreach_get("co",a);a=a.reshape(-1,3);lo=np.minimum(lo,a.min(0));hi=np.maximum(hi,a.max(0))
         return lo,hi
     if fx.get("wheel"):                                # nicer wheels from another car: [file, parts, name of the tyre to replace, new name, width factor]
-        g_,pt,old,tn=fx["wheel"];k0=set(D.objects);bpy.ops.import_scene.gltf(filepath=f"glb/{g_}.glb",loglevel=50);bpy.context.view_layer.update();new=[o for o in D.objects if o not in k0];W_=[]
+        g_,pt,old,tn,*at_=fx["wheel"];k0=set(D.objects);bpy.ops.import_scene.gltf(filepath=f"glb/{g_}.glb",loglevel=50);bpy.context.view_layer.update();new=[o for o in D.objects if o not in k0];W_=[]
         for o in new:
             if o.name.lower().split(".glb")[0] in pt and o.type=="MESH":
                 mw=o.matrix_world.copy();o.data=o.data.copy();o.parent=None;o.matrix_world=Matrix();o.data.transform(mw);W_.append(o)
@@ -46,7 +63,9 @@ def load(n):
             if o not in W_: D.objects.remove(o)
         import numpy as np
         ex_=lambda o:(np.array([v.co[:] for v in o.data.vertices]).min(0),np.array([v.co[:] for v in o.data.vertices]).max(0))
-        t_=next(o for o in ms if o.name.lower()==old);a0,a1=ex_(t_);w0,w1=ex_(max(W_,key=lambda o:o.dimensions.z if 0 else ex_(o)[1][2]-ex_(o)[0][2]));q_=(a1[2]-a0[2])/(w1[2]-w0[2])
+        t_=next(o for o in ms if o.name.lower()==old);a0,a1=ex_(t_)
+        if at_: ox_,cy_,cz_,di_=at_[0];a0,a1=np.array([0,cy_-di_/2,cz_-di_/2]),np.array([ox_,cy_+di_/2,cz_+di_/2])   # outer side, centre and size given
+        w0,w1=ex_(max(W_,key=lambda o:o.dimensions.z if 0 else ex_(o)[1][2]-ex_(o)[0][2]));q_=(a1[2]-a0[2])/(w1[2]-w0[2])
         T_=Matrix.Translation((a1[0],(a0[1]+a1[1])/2,(a0[2]+a1[2])/2))@Matrix.Scale(float(q_),4)@Matrix.Translation((-w1[0],-(w0[1]+w1[1])/2,-(w0[2]+w1[2])/2))
         for i,o in enumerate(W_):
             o.data.transform(T_);o.name=f"{tn}.{i}";o.hide_render=False;ms.append(o)
