@@ -64,18 +64,6 @@
 "id": "audi-a6-c6"
 },
 {
-"k": "b_a6c7",
-"make": "Audi",
-"name": "A6 (C7)",
-"years": "2011-2018",
-"by": "carlospanganiban",
-"model": "Audi A6",
-"uid": "13003",
-"lic": "bsa",
-"id": "audi-a6-c7",
-"note": "wheels by tahseen, tail lights by Claude, picture shared under the same license"
-},
-{
 "k": "s_r81",
 "make": "Audi",
 "name": "R8 (Type 42)",
@@ -107,6 +95,17 @@
 "uid": "75d636ab26b1423ca61ffd0fd758fd0a",
 "lic": "by",
 "id": "audi-a5-coupe-b9"
+},
+{
+"k": "n5_rs7",
+"make": "Audi",
+"name": "RS7 (C7)",
+"years": "2013-2018",
+"by": "drbanana",
+"model": "Audi RS7 2014",
+"uid": "384931e3cff9451db310bc74e45b99b6",
+"lic": "by",
+"id": "audi-rs7-c7"
 },
 {
 "k": "r_tt1",
