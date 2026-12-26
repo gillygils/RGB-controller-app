@@ -159,6 +159,8 @@ function fakePorts(ids) {
       await ph.click("[data-cat='Car Show']"); await ph.click('[data-scene="Neon Green Eyes"]');
       if (shots) { await sleep(300); await ph.screenshot({ path: shots + "/phone-scenes.png" }); await ph.locator("#scene-grid").scrollIntoViewIfNeeded(); await ph.evaluate(() => document.getElementById("scene-search").scrollIntoView()); await sleep(200); await ph.screenshot({ path: shots + "/phone-scenes2.png" }); }
       // The Studio's live preview gives way to a scene picked on the phone.
+      // Once the scene has arrived: with less than 0.1 s between them the Studio can't tell which came first.
+      await until("scene arrived", async () => h.last.look && h.last.look.name === "Neon Green Eyes" && !h.last.live);
       await st.check("#live-preview"); await until("studio took over", async () => h.last.live && (await seen(0)) === "00ff00");
       await until("phone says so", async () => /Studio/.test(await ph.textContent("#now-name")));
       await ph.click('[data-scene="Red Hunter"]'); await until("studio stepped aside", async () => !(await st.isChecked("#live-preview")));
