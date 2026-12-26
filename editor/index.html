@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="style.css?v=490130af">
+<link rel="stylesheet" href="style.css?v=ce398ead">
 <link rel="stylesheet" href="phone.css?v=d0e12351">
 <link rel="preload" href="../fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 </head>
@@ -306,14 +306,14 @@
             <div id="block-props">
               <h2>Block</h2>
               <label class="row">Name <input type="text" id="block-name"></label>
-              <label class="row">Start<span class="wide"> in ms</span> <input type="number" id="block-start" min="0" step="50"></label>
-              <label class="row">Length<span class="wide"> in ms</span> <input type="number" id="block-length" min="50" step="50"></label>
+              <label class="row"><span>Start<span class="wide"> in ms</span></span> <input type="number" id="block-start" min="0" step="50"></label>
+              <label class="row"><span>Length<span class="wide"> in ms</span></span> <input type="number" id="block-length" min="50" step="50"></label>
               <p class="prop-hint hidden" id="vid-info"></p>
               <label class="row" id="fx-head">Effect <select id="fx-type"></select></label>
               <div id="fx-opts">
                 <label class="row">Direction <select id="fx-order"></select></label>
                 <label class="row" id="fx-size-row"><span id="fx-size-label">Length</span> <span class="value"><input type="range" id="fx-size" min="1" max="100"><span id="fx-size-val"></span></span></label>
-                <label class="row" id="fx-cycle-row">One pass<span class="wide"> in ms</span> <input type="number" id="fx-cycle" min="20" max="600000" step="50"></label>
+                <label class="row" id="fx-cycle-row"><span>One pass<span class="wide"> in ms</span></span> <input type="number" id="fx-cycle" min="20" max="600000" step="50"></label>
                 <label class="row">One pass over the whole block <input type="checkbox" id="fx-fit"></label>
               </div>
               <div class="row"><label for="block-in-type">Fade in</label>
@@ -346,7 +346,7 @@
             <h2>Animation</h2>
             <div id="anim-props">
             <label class="row">Name <input type="text" id="anim-name" value="My animation" maxlength="32"></label>
-            <label class="row">Duration<span class="wide"> in ms</span> <input type="number" id="anim-duration" value="2000" min="100" max="600000" step="100"></label>
+            <label class="row"><span>Duration<span class="wide"> in ms</span></span> <input type="number" id="anim-duration" value="2000" min="100" max="600000" step="100"></label>
             <label class="row">Loop <input type="checkbox" id="anim-loop" checked></label>
             </div>
           </div>
@@ -354,7 +354,7 @@
           <div class="panel-foot" id="anim-foot">
             <label class="row">Live preview on the LEDs <input type="checkbox" id="live-preview" checked></label>
             <p class="prop-hint hidden" id="power-note"></p>
-            <button class="tool-btn full accent" id="btn-send">Save<span class="wide"> to controller</span></button>
+            <button class="tool-btn full accent" id="btn-send"><span>Save<span class="wide"> to controller</span></span></button>
             <p class="prop-hint" id="send-status">Saved animations play from the phone app.</p>
           </div>
         </div>

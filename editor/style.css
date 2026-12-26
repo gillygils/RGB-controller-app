@@ -160,7 +160,7 @@ input[type="checkbox"]:focus-visible { border-radius: 12px; }
   padding: 4px 0;
   border-top: 1px solid var(--line);
 }
-h2 + .row, .prop-hint:not(.hidden) + .row, .prop-hint + #vid-eye > .row:first-child, .panel-foot > .row:first-child { border-top: 0; }
+h2 + .row, h2 + #anim-props > .row:first-child, #p-sheet section > #anim-props > .row:first-child, .prop-hint:not(.hidden) + .row, .prop-hint + #vid-eye > .row:first-child, .panel-foot > .row:first-child { border-top: 0; }
 label.row { cursor: pointer; }
 .row > input[type="text"] { flex: 0 1 180px; text-align: right; }
 .row > input[type="range"], .row > .value > input[type="range"] { width: 150px; }

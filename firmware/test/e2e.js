@@ -540,7 +540,10 @@ function fakePorts(ids) {
       await st.setViewportSize({ width: 860, height: 380 }); assert(await st.isVisible("#p-nav")); const nb = await st.locator("#p-nav").boundingBox(); assert(nb.y + nb.height <= 380 && nb.x > 300);
       await st.setViewportSize({ width: 1280, height: 800 }); await until("desktop", () => st.isVisible("#properties")); for (const x of ["#library", "#block-length", "#btn-send", "#fx-grid", "#vid-pick"]) assert(await st.isVisible(x), x); assert(!(await st.isVisible("#p-nav")));
       assert.strictEqual(await s(() => JSON.stringify(Studio.S.blocks)), all); assert(await s(() => document.getElementById("prop-animate").contains(document.getElementById("btn-send")) && !document.querySelector("[data-slot] + #btn-send")));
-      assert.deepStrictEqual(st.alerts, [], "no pop-ups of the phone's own"); await h.end();
+      assert.deepStrictEqual(st.alerts, [], "no pop-ups of the phone's own");
+      // Words that are shortened on the phone still read right here.
+      assert.deepStrictEqual(await s(() => ["btn-send", "block-length", "anim-duration"].map(id => { const e = document.getElementById(id); return (e.closest(".row") || e).firstElementChild.innerText; })), ["Save to controller", "Length in ms", "Duration in ms"]);
+      await st.close(); await h.end();
     },
 
     async "exported file opened on the phone, sent by Bluetooth"() {
