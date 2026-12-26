@@ -184,6 +184,8 @@ label.row { cursor: pointer; }
 #save-state.bad { color: var(--red); }
 
 /* ── Color popover ── */
+.phone-only { display: none; }
+#main-canvas, #timeline-canvas, #cp-wheel, .cp-head, .tl-splitter { touch-action: none; }
 .color-pop { position: fixed; z-index: 40; width: 212px; padding: 12px 16px 14px; background: #131417; border: 1px solid var(--line); border-radius: 16px; }
 .cp-head { cursor: grab; display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 13px; font-weight: 600; }
 .cp-close { flex: none; width: 28px; height: 28px; margin-right: -8px; color: var(--muted); font-size: 20px; line-height: 1; }

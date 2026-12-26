@@ -2,9 +2,13 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>LED Animation Studio</title>
-<link rel="stylesheet" href="style.css?v=bc115bf2">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="style.css?v=490130af">
+<link rel="stylesheet" href="phone.css?v=d0e12351">
 <link rel="preload" href="../fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 </head>
 <body>
@@ -18,7 +22,7 @@
           <button class="mode-btn" data-mode="map">Map</button>
           <button class="mode-btn" data-mode="animate">Animate</button>
         </div>
-        <div class="history">
+        <div class="history" id="history">
           <button class="tl-btn" id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo" disabled><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4L3.500 8.500L8 13M4 8.500h10a5.500 5.500 0 0 1 0 11h-4"/></svg></button>
           <button class="tl-btn" id="btn-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4l4.500 4.500L16 13M20 8.500H10a5.500 5.500 0 0 0 0 11h4"/></svg></button>
         </div>
@@ -44,6 +48,17 @@
       </div>
     </header>
 
+    <header class="p-head phone-only">
+      <a class="p-back" id="p-home" href="../" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></a>
+      <button class="p-name" data-open="project"><span id="p-name"></span><svg viewBox="0 0 24 24"><path d="M6 9.500l6 6 6-6"/></svg></button>
+      <i data-slot="history"></i><i data-slot="btn-send"></i>
+    </header>
+    <div class="p-status phone-only">
+      <button data-open="connect" id="p-link"><span class="ctl-dot"></span><span id="p-link-name"></span></button>
+      <span id="p-count"></span>
+      <label id="p-live">Live on the lights <i data-slot="live-preview"></i></label>
+    </div>
+
     <div class="notice hidden" id="notice" role="alert"><span id="notice-text"></span><button class="cp-close" id="notice-close" title="Close">&times;</button></div>
 
     <div class="workspace">
@@ -56,7 +71,7 @@
             <div class="fx-grid" id="fx-grid"></div>
             <h2>Video</h2>
             <p class="prop-hint">Plays a picture across your LEDs. Use videos you made or have permission to use.</p>
-            <div class="btn-row">
+            <div class="btn-row" id="vid-pick">
               <label class="tool-btn small">Video file<input type="file" id="video-file" accept="video/*" hidden></label>
               <button class="tool-btn small" id="btn-eye">Blinking eye</button>
             </div>
@@ -78,6 +93,9 @@
             <div class="canvas-container" id="canvas-container">
               <canvas id="main-canvas"></canvas>
               <canvas id="overlay-canvas"></canvas>
+              <button class="p-play phone-only" id="p-play" aria-label="Play or pause"><svg class="i-play" viewBox="0 0 24 24"><polygon points="7,4 20,12 7,20"/></svg><svg class="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg></button>
+              <button class="tool-btn small p-fit phone-only hidden" id="p-fit">Fit</button>
+              <div class="p-empty phone-only hidden" id="p-empty"><h2>No LEDs yet</h2><p class="prop-hint">Draw your layout in the Studio on a computer and open its file here, or start from a board.</p><button class="tool-btn full accent" data-press-board="gils-fang-84">Gils Fang (84 LEDs)</button><label class="tool-btn full" for="file-input">Open a file</label></div>
             </div>
             <div class="canvas-status">
               <span id="led-count">0 LEDs</span>
@@ -113,6 +131,47 @@
             <canvas id="timeline-canvas"></canvas>
           </div>
           <div class="timeline-hscroll" id="timeline-hscroll"><div id="timeline-hscroll-inner"></div></div>
+        </div>
+
+        <!-- ===== PHONE: phone.js moves the controls named in data-slot in here ===== -->
+        <nav class="p-nav phone-only" id="p-nav">
+          <button data-open="effects">Effects</button><button data-open="color">Color</button><button data-open="block">Block</button><button data-open="video">Video</button>
+        </nav>
+
+        <div class="p-card phone-only" id="p-scan">
+          <h2 id="p-scan-title">Scan</h2>
+          <p class="prop-hint" id="p-scan-text"></p>
+          <div id="p-scan-idle"><i data-slot="ctl-out-row"></i><i data-slot="scan-result"></i><i data-slot="btn-start-scan"></i></div>
+          <div id="p-scan-on" class="btn-row"><i data-slot="btn-scan-skip"></i><i data-slot="btn-scan-stop"></i></div>
+        </div>
+
+        <div class="p-sheet phone-only hidden" id="p-sheet" role="dialog" aria-labelledby="p-title">
+          <div class="p-sheet-head" id="p-sheet-head">
+            <button class="p-back hidden" id="p-back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+            <h2 id="p-title"></h2><span id="p-note"></span><button class="text-btn danger hidden" id="p-delete">Delete</button><button class="text-btn" id="p-close">Done</button>
+          </div>
+          <div class="p-sheet-body" id="p-sheet-body">
+            <section data-sheet="effects"><i data-slot="fx-grid"></i></section>
+            <section data-sheet="color"><i data-slot="color-pop"></i></section>
+            <section data-sheet="block"><i data-slot="block-props"></i></section>
+            <section data-sheet="video"><p class="prop-hint">Plays a picture across your LEDs. Use videos you made or have permission to use.</p><i data-slot="vid-pick"></i></section>
+            <section data-sheet="placing"><i data-slot="video-panel"></i></section>
+            <section data-sheet="project">
+              <i data-slot="anim-props"></i>
+              <button class="row p-go" data-open="connect">Controller<span class="value" id="p-conn"></span></button>
+              <button class="row p-go" id="p-to-scan">Scan your LEDs</button>
+              <button class="row p-go" data-open="boards">Start from a board</button>
+              <label class="row p-go" for="file-input">Open a file</label>
+              <button class="row p-go" data-press="btn-export">Export file</button>
+              <button class="row p-go" data-press="btn-new">New project</button>
+              <p class="prop-hint" id="p-saved"></p>
+              <p class="prop-hint">To draw a layout or number LEDs by hand, open the Studio on a computer.</p>
+            </section>
+            <section data-sheet="boards"><p class="prop-hint">These are already drawn.</p><button class="row p-go" data-press-board="gils-fang-84">Gils Fang (84 LEDs)</button></section>
+            <section data-sheet="connect"><i data-slot="ctl-offline"></i><i data-slot="ctl-online"></i><i data-slot="power-note"></i></section>
+            <section data-sheet="choose"><div id="p-choices"></div></section>
+          </div>
+          <div class="p-foot"><i data-slot="vid-actions"></i></div>
         </div>
       </div>
 
@@ -233,8 +292,10 @@
             <label class="row">Brightness <input type="range" id="vid-bright" min="30" max="300" value="110"></label>
             <label class="row">Contrast <input type="range" id="vid-contrast" min="60" max="300" value="160"></label>
             <p class="prop-hint" id="vid-status"></p>
-            <button class="tool-btn full accent" id="vid-add">Put on the timeline</button>
-            <button class="tool-btn full" id="vid-cancel">Cancel</button>
+            <div id="vid-actions">
+              <button class="tool-btn full accent" id="vid-add">Put on the timeline</button>
+              <button class="tool-btn full" id="vid-cancel">Cancel</button>
+            </div>
           </div>
 
           <div class="panel-scroll" id="anim-scroll">
@@ -245,14 +306,14 @@
             <div id="block-props">
               <h2>Block</h2>
               <label class="row">Name <input type="text" id="block-name"></label>
-              <label class="row">Start in ms <input type="number" id="block-start" min="0" step="50"></label>
-              <label class="row">Length in ms <input type="number" id="block-length" min="50" step="50"></label>
+              <label class="row">Start<span class="wide"> in ms</span> <input type="number" id="block-start" min="0" step="50"></label>
+              <label class="row">Length<span class="wide"> in ms</span> <input type="number" id="block-length" min="50" step="50"></label>
               <p class="prop-hint hidden" id="vid-info"></p>
               <label class="row" id="fx-head">Effect <select id="fx-type"></select></label>
               <div id="fx-opts">
                 <label class="row">Direction <select id="fx-order"></select></label>
                 <label class="row" id="fx-size-row"><span id="fx-size-label">Length</span> <span class="value"><input type="range" id="fx-size" min="1" max="100"><span id="fx-size-val"></span></span></label>
-                <label class="row" id="fx-cycle-row">One pass in ms <input type="number" id="fx-cycle" min="20" max="600000" step="50"></label>
+                <label class="row" id="fx-cycle-row">One pass<span class="wide"> in ms</span> <input type="number" id="fx-cycle" min="20" max="600000" step="50"></label>
                 <label class="row">One pass over the whole block <input type="checkbox" id="fx-fit"></label>
               </div>
               <div class="row"><label for="block-in-type">Fade in</label>
@@ -283,15 +344,17 @@
             </div>
 
             <h2>Animation</h2>
+            <div id="anim-props">
             <label class="row">Name <input type="text" id="anim-name" value="My animation" maxlength="32"></label>
-            <label class="row">Duration in ms <input type="number" id="anim-duration" value="2000" min="100" max="600000" step="100"></label>
+            <label class="row">Duration<span class="wide"> in ms</span> <input type="number" id="anim-duration" value="2000" min="100" max="600000" step="100"></label>
             <label class="row">Loop <input type="checkbox" id="anim-loop" checked></label>
+            </div>
           </div>
 
           <div class="panel-foot" id="anim-foot">
             <label class="row">Live preview on the LEDs <input type="checkbox" id="live-preview" checked></label>
             <p class="prop-hint hidden" id="power-note"></p>
-            <button class="tool-btn full accent" id="btn-send">Save to controller</button>
+            <button class="tool-btn full accent" id="btn-send">Save<span class="wide"> to controller</span></button>
             <p class="prop-hint" id="send-status">Saved animations play from the phone app.</p>
           </div>
         </div>
@@ -304,7 +367,7 @@
         <span id="cp-title"></span>
         <button class="cp-close" id="cp-close" title="Close (Esc)">&times;</button>
       </div>
-      <canvas id="cp-wheel" width="180" height="180"></canvas>
+      <canvas id="cp-wheel" width="360" height="360"></canvas>
       <div class="cp-row">
         <span>Brightness</span>
         <input type="range" id="cp-val" min="0" max="100" value="100">
@@ -320,12 +383,16 @@
       </div>
     </div>
 
+    <div class="p-toast phone-only hidden" id="p-toast" role="status"></div>
+    <div class="p-ask phone-only hidden" id="p-ask" role="alertdialog"><div><p id="p-ask-text"></p><button class="tool-btn full accent" id="p-ask-yes"></button><button class="tool-btn full" id="p-ask-no">Cancel</button></div></div>
+
   </div>
 
 <script src="../effects.js?v=5d7e1040"></script>
 <script src="../looks.js?v=4eb38445"></script>
 <script src="../controller.js?v=4535fc09"></script>
-<script src="video.js?v=7fc7a203"></script>
-<script src="editor.js?v=b975578b"></script>
+<script src="video.js?v=2709d518"></script>
+<script src="editor.js?v=03ca7374"></script>
+<script src="phone.js?v=a550dd32"></script>
 </body>
 </html>

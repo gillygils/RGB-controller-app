@@ -475,6 +475,72 @@ function fakePorts(ids) {
       await drag(c2.x + 3, c2.y + 3, c2.x + c2.width - 3, c2.y + c2.height - 3); const f = await free(); assert(f.y >= 0 && f.b <= f.h, JSON.stringify(f));
     },
 
+    async "Studio on a phone, by touch: color, effects, blocks, video, scan, save"() {
+      const h = await board(), ctx = await browser.newContext(devices["Pixel 7"]), st = await open(ctx, "phone studio", "/editor/", h, [2]);
+      const cdp = await ctx.newCDPSession(st), touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+      const swipe = async (a, b) => { await touch("touchStart", [a]); for (let i = 1; i <= 8; i++) await touch("touchMove", [[a[0] + (b[0] - a[0]) * i / 8, a[1] + (b[1] - a[1]) * i / 8]]); await touch("touchEnd", []); };
+      const s = f => st.evaluate(f), shut = () => until("panel closed", async () => !(await st.isVisible("#p-sheet")));
+      const dot = i => st.evaluate(i => { const l = Studio.S.leds[i], r = document.getElementById("main-canvas").getBoundingClientRect(), q = Studio.worldToScreen(l.x, l.y); return [q.x + r.x, q.y + r.y]; }, i);
+      const tapDot = async i => { await sleep(80); await st.touchscreen.tap(...await dot(i)); }, sweep = async (a, b) => { await sleep(80); await swipe(await dot(a), await dot(b)); await sleep(80); };
+      const picked = () => s(() => Object.keys(Studio.S.selected).length), title = () => st.textContent("#p-title");
+      for (const x of [".toolbar", "#properties", "#library", "#layout-tools"]) assert(!(await st.isVisible(x)), x);
+      assert(await st.isVisible("#p-empty")); await st.tap("#p-empty [data-press-board]"); await until("board", () => s(() => Object.keys(Studio.S.leds).length === 84)); assert(!(await st.isVisible("#p-empty")));
+
+      // Sweeps add up until a color is given, and a tap right after a quick sweep counts.
+      await sweep(0, 10); assert.strictEqual(await title(), "11 LEDs"); await sweep(11, 21); await st.tap(".cp-swatch >> nth=1");
+      await until("colored", () => s(() => Studio.S.blocks.length === 1 && Object.values(Studio.S.blocks[0].colors).filter(c => c === "#ff0000").length === 22));
+      await tapDot(40); assert.strictEqual(await picked(), 1, "a new choice after coloring"); await tapDot(41); assert.strictEqual(await picked(), 2); await tapDot(41); assert.strictEqual(await picked(), 1, "tap again to let go");
+      await st.tap(".cp-swatch >> nth=4"); await until("green", () => s(() => Studio.S.blocks[0].colors[40] === "#00ff00" && Studio.S.blocks[0].colors[0] === "#ff0000"));
+      // Two fingers zoom and choose nothing; Fit goes back.
+      const z = await s(() => Studio.S.zoom), [cx, cy] = await dot(40);
+      await touch("touchStart", [[cx - 20, cy]]); await touch("touchStart", [[cx - 20, cy], [cx + 20, cy]]); for (let i = 1; i <= 6; i++) await touch("touchMove", [[cx - 20 - i * 8, cy], [cx + 20 + i * 8, cy]]); await touch("touchEnd", []);
+      assert(await s(() => Studio.S.zoom) > z * 2); assert.strictEqual(await picked(), 1); await st.tap("#p-fit"); assert(Math.abs(await s(() => Studio.S.zoom) - z) < 0.01);
+      // Pull the panel down to put it away.
+      const hb = await st.locator("#p-title").boundingBox(); await swipe([hb.x + 5, hb.y + 10], [hb.x + 5, hb.y + 220]); await shut();
+      const small = await s(() => { const l = Object.values(Studio.S.leds).map(l => Studio.worldToScreen(l.x, l.y)), c = document.getElementById("main-canvas").getBoundingClientRect(); return l.every(p => p.x > 0 && p.y > 0 && p.x < c.width && p.y < c.height); }); assert(small, "all LEDs in sight");
+
+      // Effects go on the chosen LEDs, or all, and play at once.
+      await st.tap("[data-open=effects]"); assert.strictEqual(await st.textContent("#p-note"), "On 1 LED"); await st.tap("#p-close"); await st.touchscreen.tap(30, cy + 60); assert.strictEqual(await picked(), 0);
+      await st.tap("[data-open=effects]"); assert.strictEqual(await st.textContent("#p-note"), "On all 84 LEDs"); await st.tap("[data-effect=comet]"); await shut();
+      assert(await s(() => Studio.S.playing && Studio.S.blocks[0].effect.type === "comet" && Studio.S.blocks[0].start === 0)); await st.tap("#btn-play");
+      // Timeline: drag the end handle, drag the block, tap the other one, tap again for its settings.
+      const t = await st.locator("#timeline-canvas").boundingBox(), X = ms => st.evaluate(ms => Studio.TL.labelW + ms * Studio.TL.pxPerMs - Studio.TL.scrollPx, ms), at = async (ms, row, off = 0) => [t.x + await X(ms) + off, t.y + 28 + 54 * row + 27];
+      await swipe(await at(3000, 0, -6), await at(2000, 0, -6)); let b0 = await s(() => Studio.S.blocks[0]); assert(Math.abs(b0.length - 2000) < 60 && b0.start === 0, JSON.stringify([b0.start, b0.length]));
+      await swipe(await at(900, 0), await at(1400, 0)); b0 = await s(() => Studio.S.blocks[0]); assert(Math.abs(b0.start - 500) < 60 && Math.abs(b0.length - 2000) < 60, JSON.stringify([b0.start, b0.length]));
+      await st.touchscreen.tap(...await at(300, 1)); assert.strictEqual(await s(() => Studio.S.activeBlock), 1); assert(!(await st.isVisible("#p-sheet"))); await st.touchscreen.tap(...await at(300, 1)); assert.strictEqual(await title(), "Block 1"); await st.tap("#p-close");
+      const was = await s(() => JSON.stringify(Studio.S.blocks)); await swipe(await at(1500, 0), await at(600, 0)); assert.strictEqual(await s(() => JSON.stringify(Studio.S.blocks)), was, "a block that isn't selected stays put");
+
+      // Block settings: our own lists and steppers, never the phone's.
+      await st.touchscreen.tap(...await at(1500, 0)); await st.tap("[data-open=block]"); assert.strictEqual(await title(), "Comet");
+      await st.locator(".row:has(#fx-order)").tap(); assert.strictEqual(await title(), "Direction"); await st.tap(".p-choice >> text='Top to bottom'"); await until("picked", () => s(() => Studio.S.blocks[0].effect.order === "down")); assert.strictEqual(await title(), "Comet");
+      const len = await s(() => Studio.S.blocks[0].length); await st.locator(".row:has(#block-length) button >> nth=1").tap(); assert((await s(() => Studio.S.blocks[0].length)) > len);
+      await st.locator(".row:has(#block-in-type)").tap(); await st.tap(".p-choice >> text='Easy Ease'"); await st.locator("#p-choices .p-step button >> nth=1").tap(); await st.tap("#p-back");
+      assert.deepStrictEqual(await s(() => [Studio.S.blocks[0].inType, Studio.S.blocks[0].inDur]), ["easeInOut", 300]); assert(/0\.3s/.test(await st.textContent(".row:has(#block-in-type)")));
+      const same = await s(() => JSON.stringify(Studio.S.blocks)); await st.tap("#p-delete"); await shut(); assert.strictEqual(await s(() => Studio.S.blocks.length), 1); await st.tap("#btn-undo"); assert.strictEqual(await s(() => JSON.stringify(Studio.S.blocks)), same, "undo");
+
+      // Saving asks for a controller first, then explains the missing addresses.
+      await st.tap("#btn-send"); assert.strictEqual(await title(), "Controller"); await st.tap("[data-connect=BLE]"); await until("connected", async () => (await st.textContent("#p-link-name")) === "OCC-RGB-TEST"); await shut();
+      await st.tap("#btn-send"); await until("explained", async () => /Scan your LEDs/.test(await st.textContent("#p-toast"))); await st.tap("#p-toast");
+      await st.tap(".p-name"); await st.tap("#p-to-scan"); await st.tap("#btn-start-scan"); await until("LED 0 lit", async () => (await h.dump()).leds[0] === "ffffff");
+      for (let i = 0; i < 22; i++) await tapDot(i);
+      assert.strictEqual(await st.textContent("#p-scan-title"), "LED 22 is lit now"); await tapDot(60); await st.tap("#btn-undo"); assert.strictEqual(await st.textContent("#p-scan-title"), "LED 22 is lit now"); assert.strictEqual(await s(() => Studio.S.leds[60].address), -1);
+      await st.tap("#btn-scan-stop"); await st.tap("#p-home"); assert(await st.isVisible("#p-nav"));
+      await st.tap("[data-open=block]"); await st.tap("#p-delete"); await until("live on the lights", async () => { const l = (await h.dump()).leds; return l.slice(0, 22).every(x => x === "ff0000"); });
+      await st.tap("#btn-send"); await until("saved", async () => /^Saved/.test(await st.textContent("#p-toast"))); assert(!(await st.isChecked("#live-preview"))); await st.tap("#p-toast");
+      // The blinking eye, sized with two fingers.
+      await st.tap("[data-open=video]"); await st.tap("#btn-eye"); assert.strictEqual(await title(), "Blinking eye"); await st.locator(".row:has(#vid-eye-style)").tap(); await st.tap(".p-choice >> text=Cat"); await st.tap(".row:has(#vid-eye-color)"); await st.tap(".p-colors button >> nth=2");
+      assert.deepStrictEqual(await s(() => [document.getElementById("vid-eye-style").value, document.getElementById("vid-eye-color").value]), ["cat", "#ff0000"]);
+      const m = await dot(40); await sleep(80); await touch("touchStart", [[m[0] - 20, m[1]]]); await touch("touchStart", [[m[0] - 20, m[1]], [m[0] + 20, m[1]]]); await touch("touchMove", [[m[0] - 35, m[1]], [m[0] + 35, m[1]]]); await touch("touchEnd", []); assert(await s(() => +document.getElementById("vid-size").value) > 10);
+      await st.tap("#vid-add"); await until("clip added", () => s(() => !!Studio.S.blocks[0].video), 20000); await shut();
+      if (shots) await st.screenshot({ path: shots + "/studio-phone.png" });
+      // New asks in our own box. Turned sideways or on a computer, it is the same project.
+      await st.tap(".p-name"); await st.tap("[data-press=btn-new]"); assert(await st.isVisible("#p-ask")); await st.tap("#p-ask-no"); const all = await s(() => JSON.stringify(Studio.S.blocks));
+      await st.setViewportSize({ width: 860, height: 380 }); assert(await st.isVisible("#p-nav")); const nb = await st.locator("#p-nav").boundingBox(); assert(nb.y + nb.height <= 380 && nb.x > 300);
+      await st.setViewportSize({ width: 1280, height: 800 }); await until("desktop", () => st.isVisible("#properties")); for (const x of ["#library", "#block-length", "#btn-send", "#fx-grid", "#vid-pick"]) assert(await st.isVisible(x), x); assert(!(await st.isVisible("#p-nav")));
+      assert.strictEqual(await s(() => JSON.stringify(Studio.S.blocks)), all); assert(await s(() => document.getElementById("prop-animate").contains(document.getElementById("btn-send")) && !document.querySelector("[data-slot] + #btn-send")));
+      assert.deepStrictEqual(st.alerts, [], "no pop-ups of the phone's own"); await h.end();
+    },
+
     async "exported file opened on the phone, sent by Bluetooth"() {
       const h = await board(), ctx = await browser.newContext(devices["Pixel 7"]), ph = await open(ctx, "phone2", "/", h, [2]);
       const desk = await browser.newContext(), st = await open(desk, "studio2", "/editor/");

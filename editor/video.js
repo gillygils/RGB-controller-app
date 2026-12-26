@@ -214,7 +214,7 @@ var Video = (function () {
     $("prop-animate").classList.toggle("placing", !!src);
     $("library").classList.toggle("waiting", !!src);
     $("video-panel").classList.toggle("hidden", !src);
-    if (!src) return;
+    if (!src) { api.changed(); return; }
     $("vid-title").textContent = src.name;
     $("vid-eye").classList.toggle("hidden", !src.eye);
     $("vid-cut").classList.toggle("hidden", !!src.eye);
@@ -225,6 +225,7 @@ var Video = (function () {
       (ok ? "." : ". That is more than the controller can hold (48 KB). Shorten it or use fewer frames per second.");
     $("vid-status").style.color = ok ? "" : "#ff6b6b";
     $("vid-add").disabled = busy || !ok;
+    api.changed();
   }
   function readPanel() {
     if (!src) return;
@@ -279,7 +280,7 @@ var Video = (function () {
   }
   function choose() {
     ids = api.chosen();
-    if (!ids.length) { alert("Add some LEDs in Layout mode first."); return false; }
+    if (!ids.length) { api.tell("Add some LEDs in Layout mode first."); return false; }
     return true;
   }
 
@@ -295,22 +296,31 @@ var Video = (function () {
         var file = this.files[0];
         this.value = "";
         if (!file || !choose()) return;
-        try { begin(await fileSource(file)); } catch (e) { alert(e.message); }
+        try { begin(await fileSource(file)); } catch (e) { api.tell(e.message); }
       });
       // While placing, dragging on the canvas moves the picture instead of selecting LEDs.
-      api.canvas.addEventListener("mousedown", function (e) {
+      api.canvas.addEventListener("pointerdown", function (e) {
         if (!src || e.button !== 0) return;
         e.stopImmediatePropagation(); e.preventDefault();
         grab = { x: e.clientX, y: e.clientY };
       }, true);
-      window.addEventListener("mousemove", function (e) {
+      window.addEventListener("pointermove", function (e) {
         if (!grab || !src) return;
         place.x += (e.clientX - grab.x) / api.zoom(); place.y += (e.clientY - grab.y) / api.zoom();
         grab = { x: e.clientX, y: e.clientY };
       });
-      window.addEventListener("mouseup", function () { grab = null; });
+      ["pointerup", "pointercancel"].forEach(function (t) { window.addEventListener(t, function () { grab = null; }); });
     },
     active: function () { return !!src; },
+    title: function () { return src ? src.name : ""; },
+    // Two fingers: move and resize the picture.
+    release: function () { grab = null; },
+    pinch: function (k, dx, dy) {
+      if (!src || busy) return;
+      place.x += dx / api.zoom(); place.y += dy / api.zoom();
+      place.scale = clamp(place.scale * k, base * 0.2, base * 5);
+      $("vid-size").value = Math.log10(place.scale / base) * 100;
+    },
     close: close,
     color: function (id) { var c = preview[id]; return c ? "#" + ((1 << 24) + (c[0] << 16) + (c[1] << 8) + c[2]).toString(16).slice(1) : "#000000"; },
     // Draws the picture faintly under the nodes. c is already in world coordinates.

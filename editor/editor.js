@@ -71,6 +71,44 @@
   var loopInput  = document.getElementById("anim-loop");
 
   // ══════════════════════════════════════
+  //  Phone or computer
+  // ══════════════════════════════════════
+  // One page, two layouts. phone.js holds the phone's own screens and fills in
+  // these hooks; everything about the animation itself is the same code.
+  var phoneQuery = window.matchMedia("(max-width: 700px), (max-height: 500px) and (pointer: coarse)");
+  S.phone = phoneQuery.matches;
+  function none() {}
+  var hooks = { layout: none, pop: none, refresh: none, mode: none, conn: none, say: none, playing: none, view: none, connect: none, video: none, scan: none, tapBlock: none, added: none, ask: null };
+  function tell(text) { if (S.phone) hooks.say(text); else alert(text); }
+  function ask(text, yes, then) { if (S.phone) hooks.ask(text, yes, then); else if (confirm(text)) then(); }
+
+  // Two fingers on el: begin() once, then change(scale, x, y, dx, dy) as they move.
+  function pinch(el, begin, change) {
+    var f = new Map(), on = false, last = null;
+    function measure() {
+      var p = Array.from(f.values()), r = el.getBoundingClientRect();
+      return { d: Math.max(20, dist(p[0].x, p[0].y, p[1].x, p[1].y)), x: (p[0].x + p[1].x) / 2 - r.left, y: (p[0].y + p[1].y) / 2 - r.top };
+    }
+    el.addEventListener("pointerdown", function (e) {
+      if (e.pointerType !== "touch") return;
+      if (e.isPrimary) { f.clear(); on = false; }
+      f.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (f.size < 2) return;
+      e.stopPropagation(); e.preventDefault();
+      if (f.size === 2) { S.dragging = false; S.dragMode = null; S.boxStart = S.boxEnd = null; begin(); on = true; last = measure(); }
+    }, true);
+    window.addEventListener("pointermove", function (e) {
+      if (!f.has(e.pointerId)) return;
+      f.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (!on || f.size !== 2) return;
+      var m = measure();
+      change(m.d / last.d, m.x, m.y, m.x - last.x, m.y - last.y);
+      last = m;
+    });
+    ["pointerup", "pointercancel"].forEach(function (t) { window.addEventListener(t, function (e) { f.delete(e.pointerId); if (f.size < 2) on = false; }); });
+  }
+
+  // ══════════════════════════════════════
   //  Easing functions
   // ══════════════════════════════════════
   var EASE = {
@@ -137,6 +175,7 @@
     view.w = w; view.h = h;
     sharp(mainCanvas, mainCtx, w, h);
     sharp(overCanvas, overCtx, w, h);
+    if (S.phone && !S.zoomed && w && h) fitView();
     render();
     if (popOpen()) placePop(true);
   }
@@ -146,7 +185,7 @@
   // ══════════════════════════════════════
   function ledAtScreen(sx, sy) {
     var w = screenToWorld(sx, sy);
-    var hitR = S.nodeR + 6 / S.zoom;
+    var hitR = S.nodeR + (S.phone ? 12 : 6) / S.zoom;
     var best = null, bestDist = Infinity;
     var ids = Object.keys(S.leds);
     for (var i = 0; i < ids.length; i++) {
@@ -302,7 +341,7 @@
       mainCtx.restore();
     }
 
-    if (!Object.keys(S.leds).length) {
+    if (!Object.keys(S.leds).length && !S.phone) {
       mainCtx.fillStyle = "#a9abb2"; mainCtx.font = "500 15px " + FONT; mainCtx.textAlign = "center";
       mainCtx.fillText(S.mode === "layout" ? "Choose Add and click here to place LEDs, or start from a board on the right." : "No LEDs yet. Place them in Layout first.", w / 2, h / 2);
       mainCtx.textAlign = "start";
@@ -343,13 +382,13 @@
       mainCtx.shadowBlur = 0;
 
       // border
-      mainCtx.strokeStyle = c === "#000000" ? "rgba(255,255,255,.3)" : "rgba(255,255,255,.14)";
+      mainCtx.strokeStyle = c === "#000000" || c === "#17181b" ? "rgba(255,255,255,.34)" : "rgba(255,255,255,.14)";
       mainCtx.lineWidth = 1;
       mainCtx.stroke();
       // Selected: a white ring with a gap, so it also shows around a white LED.
-      if (S.selected[led.id]) {
+      if (S.selected[led.id] && !(S.phone && S.playing)) {
         mainCtx.strokeStyle = "#fff"; mainCtx.lineWidth = 2;
-        mainCtx.beginPath(); mainCtx.arc(sp.x, sp.y, r + 3.5, 0, Math.PI * 2); mainCtx.stroke();
+        mainCtx.beginPath(); mainCtx.arc(sp.x, sp.y, r + (S.phone ? Math.min(3, 1 + r * 0.15) : 3.5), 0, Math.PI * 2); mainCtx.stroke();
       }
 
       // address label
@@ -406,7 +445,86 @@
   // ══════════════════════════════════════
   //  Canvas mouse events
   // ══════════════════════════════════════
-  mainCanvas.addEventListener("mousedown", function (e) {
+  // What a click or tap on a dot does in Map mode.
+  function mapPick(hit, add) {
+    if (S.scanning) {
+      Object.keys(S.leds).forEach(function (k) { if (S.leds[k].address === S.scanAddr) S.leds[k].address = -1; });
+      hit.address = S.scanAddr;
+      scanNext();
+      return;
+    }
+    if (add) {
+      if (S.selected[hit.id]) delete S.selected[hit.id];
+      else S.selected[hit.id] = true;
+    } else {
+      S.selected = {};
+      S.selected[hit.id] = true;
+    }
+    // Light the real LED, so the mapping can be checked by clicking around.
+    S.probe = hit.address; S.mapHold = true;
+    updateSelCount();
+    render();
+  }
+
+  // ── Fingers on the LEDs ──
+  // Tap a dot to choose it, or sweep across several. Taps and sweeps add up until
+  // a color is given; the next one after that starts over. Two fingers zoom.
+  var touch = null;
+  function touchDown(e) {
+    var sc = canvasXY(e);
+    touch = { from: sc, last: sc, moved: false, before: Object.assign({}, S.selected), fresh: S.fresh };
+    S.dragging = true; S.dragMode = "touch";
+  }
+  function sweep(a, b) {
+    var steps = Math.max(1, Math.ceil(dist(a.x, a.y, b.x, b.y) / 5));
+    for (var i = 0; i <= steps; i++) {
+      var hit = ledAtScreen(lerp(a.x, b.x, i / steps), lerp(a.y, b.y, i / steps));
+      if (hit) S.selected[hit.id] = true;
+    }
+  }
+  function touchMove(sc) {
+    if (!touch.moved && dist(sc.x, sc.y, touch.from.x, touch.from.y) < 9) return;
+    if (S.mode === "map") {
+      S.viewX -= (sc.x - touch.last.x) / S.zoom; S.viewY -= (sc.y - touch.last.y) / S.zoom;
+      S.zoomed = true; hooks.view();
+    } else {
+      if (!touch.moved && S.fresh) { S.selected = {}; S.fresh = false; }
+      sweep(touch.last, sc);
+      updateSelCount();
+    }
+    touch.moved = true; touch.last = sc;
+    render();
+  }
+  function touchUp() {
+    var hit = touch.moved ? null : ledAtScreen(touch.from.x, touch.from.y), tap = !touch.moved;
+    touch = null;
+    if (S.mode === "map") { if (hit) mapPick(hit, false); return; }
+    if (tap) {
+      if (!hit) S.selected = {};
+      else if (S.fresh) { S.selected = {}; S.selected[hit.id] = true; }
+      else if (S.selected[hit.id]) delete S.selected[hit.id];
+      else S.selected[hit.id] = true;
+      S.fresh = false;
+      updateSelCount();
+    }
+    if (selectedIds().length) openPop(0, 0); else closePop();
+  }
+  // Or the browser takes a quick sweep for a scroll, and ignores the tap that follows it.
+  [mainCanvas, tlCanvas].forEach(function (c) { c.addEventListener("touchstart", function (e) { e.preventDefault(); }, { passive: false }); });
+  pinch(container, function () {
+    if (touch) { S.selected = touch.before; S.fresh = touch.fresh; touch = null; updateSelCount(); render(); }
+    Video.release();
+  }, function (k, x, y, dx, dy) {
+    if (Video.active()) { Video.pinch(k, dx, dy); return; }
+    var w = screenToWorld(x - dx, y - dy);
+    S.zoom = Math.max(0.1, Math.min(10, S.zoom * k));
+    S.viewX = w.x - x / S.zoom; S.viewY = w.y - y / S.zoom;
+    S.zoomed = true; hooks.view();
+    updateZoom(); render();
+  });
+
+  mainCanvas.addEventListener("pointerdown", function (e) {
+    if (S.phone) { if (e.button === 0) touchDown(e); return; }
     if (e.button === 1 || (e.button === 0 && e.altKey)) {
       // middle-click or alt+click: pan
       S.dragging = true;
@@ -503,23 +621,7 @@
       }
     } else if (S.mode === "map") {
       if (hit) {
-        if (S.scanning) {
-          Object.keys(S.leds).forEach(function (k) { if (S.leds[k].address === S.scanAddr) S.leds[k].address = -1; });
-          hit.address = S.scanAddr;
-          scanNext();
-          return;
-        }
-        if (e.shiftKey) {
-          if (S.selected[hit.id]) delete S.selected[hit.id];
-          else S.selected[hit.id] = true;
-        } else {
-          S.selected = {};
-          S.selected[hit.id] = true;
-        }
-        // Light the real LED, so the mapping can be checked by clicking around.
-        S.probe = hit.address; S.mapHold = true;
-        updateSelCount();
-        render();
+        mapPick(hit, e.shiftKey);
         return;
       }
       if (!S.scanning) {
@@ -558,11 +660,12 @@
     }
   });
 
-  window.addEventListener("mousemove", function (e) {
+  window.addEventListener("pointermove", function (e) {
     if (!S.dragging) return;
     var sc = canvasXY(e);
 
-    if (S.dragMode === "pan") {
+    if (S.dragMode === "touch") touchMove(sc);
+    else if (S.dragMode === "pan") {
       var dx = sc.x - S.dragStart.x;
       var dy = sc.y - S.dragStart.y;
       S.viewX -= dx / S.zoom;
@@ -587,7 +690,8 @@
     }
   });
 
-  window.addEventListener("mouseup", function () {
+  function letGo() {
+    if (S.dragMode === "touch") { S.dragging = false; S.dragMode = null; touchUp(); }
     if (S.dragMode === "boxSelect" && S.boxStart && S.boxEnd) {
       var x1 = Math.min(S.boxStart.x, S.boxEnd.x);
       var y1 = Math.min(S.boxStart.y, S.boxEnd.y);
@@ -627,7 +731,9 @@
     S.boxEnd = null;
     S.dragOffset = {};
     render();
-  });
+  }
+  window.addEventListener("pointerup", letGo);
+  window.addEventListener("pointercancel", letGo);
 
   // zoom
   mainCanvas.addEventListener("wheel", function (e) {
@@ -682,7 +788,8 @@
   // ══════════════════════════════════════
   var modeBtns = document.querySelectorAll(".mode-btn");
   function setMode(mode) {
-    S.mode = mode;
+    if (S.phone && mode === "layout") mode = "animate";      // drawing the layout is for the computer
+    S.mode = document.body.dataset.mode = mode;
     if (mode !== "animate" && Video.active()) Video.close();
     if (mode === "map") S.mapHold = true;
     if (mode !== "map") { S.probe = -1; S.scanning = false; updateScanUI(); }
@@ -697,6 +804,7 @@
     S.selected = {};
     S.lineStart = null;
     closePop();
+    hooks.mode();
     if (mode === "map") renderZoneList();
     if (mode === "animate") { renderBlockProps(); renderTimeline(); }
     updateSelCount();
@@ -770,6 +878,7 @@
     renderBlockProps();
     renderTimeline();
     render();
+    hooks.refresh();
   }
 
   // atPlayhead: start a new empty block there; otherwise append after the last block
@@ -797,10 +906,10 @@
   function addEffect(type, start) {
     var t = FX.type(type), ids = selectedIds(), color = HSV.v > 0 ? hsvHex() : "#ffffff", colors = {};
     if (!ids.length) ids = Object.keys(S.leds);
-    if (!ids.length) { alert("Add some LEDs in Layout mode first."); return; }
+    if (!ids.length) { tell("Add some LEDs in Layout mode first."); return; }
     ids.forEach(function (id) { colors[id] = color; });
     var b = {
-      name: t.name, start: Math.max(0, Math.round(start)), length: t.fit ? 1000 : 3000,
+      name: t.name, start: S.phone ? 0 : Math.max(0, Math.round(start)), length: t.fit ? 1000 : 3000,
       inType: "hold", inDur: 250, outType: "hold", outDur: 250,
       colors: colors, effect: FX.create(type)
     };
@@ -811,6 +920,7 @@
     S.playhead = b.start;
     closePop();
     refreshAnim();
+    hooks.added();
   }
 
   // A clip from the video tool, as a new block on top.
@@ -818,7 +928,7 @@
     var colors = {};
     clip.leds.forEach(function (id) { colors[id] = "#2aa198"; });     // which LEDs; the clip has the colors
     var b = {
-      name: name, start: Math.round(S.playhead / 10) * 10, length: length,
+      name: name, start: S.phone ? 0 : Math.round(S.playhead / 10) * 10, length: length,
       inType: "hold", inDur: 250, outType: "hold", outDur: 250, colors: colors, video: clip
     };
     S.blocks.unshift(b);
@@ -952,6 +1062,7 @@
       if (hex) b.colors[id] = hex;
       else delete b.colors[id];
     });
+    S.fresh = true;
     refreshAnim();
   }
 
@@ -1052,7 +1163,7 @@
 
   var wheelImg = null;
   function drawWheel() {
-    var c = popWheel.getContext("2d"), size = popWheel.width, r = size / 2;
+    var c = popWheel.getContext("2d"), size = popWheel.width, r = size / 2, u = size / 180;
     if (!wheelImg) {
       wheelImg = c.createImageData(size, size);
       for (var y = 0; y < size; y++) {
@@ -1071,10 +1182,10 @@
     c.fillStyle = "rgba(0,0,0," + (1 - HSV.v) + ")";
     c.beginPath(); c.arc(r, r, r, 0, Math.PI * 2); c.fill();
     var a = HSV.h * Math.PI / 180, mx = r + Math.cos(a) * HSV.s * r, my = r + Math.sin(a) * HSV.s * r;
-    c.lineWidth = 1; c.strokeStyle = "#000";
-    c.beginPath(); c.arc(mx, my, 7.5, 0, Math.PI * 2); c.stroke();
-    c.lineWidth = 2; c.strokeStyle = "#fff";
-    c.beginPath(); c.arc(mx, my, 6, 0, Math.PI * 2); c.stroke();
+    c.lineWidth = u; c.strokeStyle = "#000";
+    c.beginPath(); c.arc(mx, my, 7.5 * u, 0, Math.PI * 2); c.stroke();
+    c.lineWidth = 2 * u; c.strokeStyle = "#fff";
+    c.beginPath(); c.arc(mx, my, 6 * u, 0, Math.PI * 2); c.stroke();
   }
 
   function syncPopControls() {
@@ -1091,6 +1202,7 @@
     setSelectionColor(hsvHex());
     var k = targetBlockIndex();       // the first color may just have made the block
     if (k >= 0) popTitle.textContent = popTitle.textContent.replace(/ · .*/, function () { return " · " + S.blocks[k].name; });
+    hooks.refresh();
   }
 
   function popOpen() { return !pop.classList.contains("hidden"); }
@@ -1118,13 +1230,15 @@
     readPop();
     pop.classList.remove("hidden");
     popAnchor = { x: sx, y: sy };
+    hooks.pop(true);
+    if (S.phone) return;
     placePop(was);
   }
 
   // Finds the spot that hides none of the LEDs being colored, then as few others
   // as possible, then the nearest. stay: leave it where it is if that is fine already.
   function placePop(stay) {
-    if (popMoved) return;
+    if (popMoved || S.phone) return;
     var c = container.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight, pad = S.nodeR * S.zoom + 6;
     var pts = Object.keys(S.leds).map(function (id) {
       var p = worldToScreen(S.leds[id].x, S.leds[id].y);
@@ -1148,22 +1262,22 @@
     pop.style.top = Math.round(by) + "px";
   }
 
-  function closePop() { pop.classList.add("hidden"); popMoved = false; }
+  function closePop() { var was = popOpen(); pop.classList.add("hidden"); popMoved = false; if (was) hooks.pop(false); }
 
   // Its top edge is a handle.
   var popDrag = null;
-  pop.querySelector(".cp-head").addEventListener("mousedown", function (e) {
-    if (e.button !== 0 || e.target.closest("button")) return;
+  pop.querySelector(".cp-head").addEventListener("pointerdown", function (e) {
+    if (S.phone || e.button !== 0 || e.target.closest("button")) return;
     e.preventDefault();
     popDrag = { x: e.clientX - pop.offsetLeft, y: e.clientY - pop.offsetTop };
   });
-  window.addEventListener("mousemove", function (e) {
+  window.addEventListener("pointermove", function (e) {
     if (!popDrag) return;
     popMoved = true;
     pop.style.left = Math.max(0, Math.min(window.innerWidth - pop.offsetWidth, e.clientX - popDrag.x)) + "px";
     pop.style.top = Math.max(0, Math.min(window.innerHeight - 40, e.clientY - popDrag.y)) + "px";
   });
-  window.addEventListener("mouseup", function () { popDrag = null; });
+  ["pointerup", "pointercancel"].forEach(function (t) { window.addEventListener(t, function () { popDrag = null; }); });
 
   var wheelDragging = false;
   function wheelPick(e) {
@@ -1174,13 +1288,13 @@
     if (HSV.v === 0) HSV.v = 1;
     popApply();
   }
-  popWheel.addEventListener("mousedown", function (e) {
+  popWheel.addEventListener("pointerdown", function (e) {
     e.preventDefault();
     wheelDragging = true;
     wheelPick(e);
   });
-  window.addEventListener("mousemove", function (e) { if (wheelDragging) wheelPick(e); });
-  window.addEventListener("mouseup", function () { wheelDragging = false; });
+  window.addEventListener("pointermove", function (e) { if (wheelDragging) wheelPick(e); });
+  ["pointerup", "pointercancel"].forEach(function (t) { window.addEventListener(t, function () { wheelDragging = false; }, true); });
 
   popVal.addEventListener("input", function () {
     HSV.v = parseInt(popVal.value) / 100;
@@ -1212,19 +1326,22 @@
   //  Timeline
   // ══════════════════════════════════════
   var TL = { headerH: 26, rowH: 38, labelW: 120, pxPerMs: 0.15, edge: 6, zoom: 1, scrollPx: 0, maxScroll: 0, maxPx: 4 };
+  // left: where the blocks may start to show. On a phone the names are inside the blocks.
+  function tlGeometry() { Object.assign(TL, S.phone ? { headerH: 28, rowH: 54, labelW: 20, left: 0, padR: 20 } : { headerH: 26, rowH: 38, labelW: 120, left: 119, padR: 30 }); }
+  tlGeometry();
   var tlScroll     = document.getElementById("timeline-scroll");
   var hScroll      = document.getElementById("timeline-hscroll");
   var hScrollInner = document.getElementById("timeline-hscroll-inner");
   var zoomSlider   = document.getElementById("tl-zoom");
 
   function tlViewW() { return Math.max(200, tlScroll.clientWidth); }
-  function tlFitPx() { return Math.max(0.005, (tlViewW() - TL.labelW - 30) / S.duration); }
+  function tlFitPx() { return Math.max(0.005, (tlViewW() - TL.labelW - TL.padR) / S.duration); }
   function tlMaxZoom() { return Math.max(1, TL.maxPx / tlFitPx()); }
   // Zoom is relative to "whole timeline fits"; scrollPx is the horizontal pan in pixels.
   function tlLayout() {
     TL.zoom = Math.max(1, Math.min(tlMaxZoom(), TL.zoom));
     TL.pxPerMs = tlFitPx() * TL.zoom;
-    var contentW = S.duration * TL.pxPerMs + 30;
+    var contentW = S.duration * TL.pxPerMs + TL.padR;
     TL.maxScroll = Math.max(0, contentW - (tlViewW() - TL.labelW));
     TL.scrollPx = Math.max(0, Math.min(TL.scrollPx, TL.maxScroll));
   }
@@ -1319,25 +1436,25 @@
       // row name
       c.fillStyle = active ? "#fff" : "#a9abb2";
       c.font = (active ? "600 " : "500 ") + "13px " + FONT;
-      c.fillText(shorten(c, b.name, TL.labelW - 28), 20, y + TL.rowH / 2 + 5);
+      if (!S.phone) c.fillText(shorten(c, b.name, TL.labelW - 28), 20, y + TL.rowH / 2 + 5);
 
       // block bar, clipped so it never draws over the row names when panned
       c.save();
-      c.beginPath(); c.rect(TL.labelW - 1, 0, w, h); c.clip();
+      c.beginPath(); c.rect(TL.left, 0, w, h); c.clip();
       var x0 = tlX(b.start), bw = Math.max(4, b.length * TL.pxPerMs), x1 = x0 + bw;
-      var by = y + 3, bh = TL.rowH - 6;
-      roundBox(c, x0, by, bw, bh, 8);
+      var by = y + 3, bh = TL.rowH - 6, inset = !S.phone ? 8 : active ? 18 : 12, round = S.phone ? 11 : 8;
+      roundBox(c, x0, by, bw, bh, round);
       c.fillStyle = active ? "#34353a" : "#1d1e22"; c.fill();
       c.save(); c.clip();
       // its LEDs, as many as there are pixels for
-      var strip = stripOf(b, chain), sw = bw - 16, n = Math.min(strip.length, Math.max(1, Math.floor(sw / 2)));
+      var strip = stripOf(b, chain), sw = bw - inset * 2, n = Math.min(strip.length, Math.max(1, Math.floor(sw / 2)));
       if (sw > 4 && n) {
         c.save();
-        roundBox(c, x0 + 8, by + bh - 14, sw, 7, 3.5); c.clip();
-        c.fillStyle = "#000"; c.fillRect(x0 + 8, by + bh - 14, sw, 7);
+        roundBox(c, x0 + inset, by + bh - 14, sw, 7, 3.5); c.clip();
+        c.fillStyle = "#000"; c.fillRect(x0 + inset, by + bh - 14, sw, 7);
         for (var k = 0; k < n; k++) {
           c.fillStyle = strip[Math.floor(k * strip.length / n)];
-          c.fillRect(x0 + 8 + k * sw / n, by + bh - 14, sw / n + 0.5, 7);
+          c.fillRect(x0 + inset + k * sw / n, by + bh - 14, sw / n + 0.5, 7);
         }
         c.restore();
       }
@@ -1348,10 +1465,15 @@
         var ow = Math.min(b.outDur, b.length) * TL.pxPerMs;
         drawRamp(c, x1 - ow, by, ow, bh, b.outType, false);
       }
+      if (S.phone) {        // the name stays in sight when the block starts off screen
+        c.fillStyle = active ? "#fff" : "#cfd0d5"; c.font = "600 14px " + FONT;
+        c.fillText(b.name, Math.max(x0 + inset, 12), by + 20);
+      }
       c.restore();
       if (active) {
-        roundBox(c, x0 + 0.75, by + 0.75, Math.max(2, bw - 1.5), bh - 1.5, 7.5);
-        c.strokeStyle = "#fff"; c.lineWidth = 1.5; c.stroke();
+        roundBox(c, x0 + 0.75, by + 0.75, Math.max(2, bw - 1.5), bh - 1.5, round - 0.5);
+        c.strokeStyle = "#fff"; c.lineWidth = S.phone ? 2 : 1.5; c.stroke();
+        if (S.phone && bw > 30) { c.fillStyle = "#fff"; c.fillRect(x0 + 7, by + 14, 3, 20); c.fillRect(x1 - 10, by + 14, 3, 20); }
       }
       c.restore();
     });
@@ -1373,7 +1495,7 @@
     if (!S.blocks.length) {
       c.fillStyle = "#a9abb2";
       c.font = "400 13px " + FONT;
-      c.fillText("Nothing here yet. Click a dot to color it, or drag in an effect.", TL.labelW + 8, TL.headerH + TL.rowH / 2 + 5);
+      c.fillText("Nothing here yet. " + (S.phone ? "Tap" : "Click") + " a dot to color it, or " + (S.phone ? "add" : "drag in") + " an effect.", TL.labelW + (S.phone ? 10 : 8), TL.headerH + TL.rowH / 2 + 5);
     }
 
     // past-the-end shade over the rows
@@ -1393,9 +1515,9 @@
     var step = steps[steps.length - 1];
     for (var s = 0; s < steps.length; s++) { if (steps[s] * TL.pxPerMs >= 64) { step = steps[s]; break; } }
     var minor = step / (step === 2000 ? 4 : step >= 30000 ? 6 : 5);
-    var t0 = tlTimeRaw(TL.labelW), t1 = Math.min(S.duration, tlTimeRaw(w));
+    var t0 = tlTimeRaw(TL.left), t1 = Math.min(S.duration, tlTimeRaw(w));
     c.save();
-    c.beginPath(); c.rect(TL.labelW, oy, w, TL.headerH); c.clip();
+    c.beginPath(); c.rect(TL.left, oy, w, TL.headerH); c.clip();
     c.fillStyle = "#46484f";
     if (minor * TL.pxPerMs >= 6) {
       for (var n = Math.floor(t0 / minor); n * minor <= t1; n++) c.fillRect(Math.round(tlX(n * minor)), oy + TL.headerH - 4, 1, 3);
@@ -1411,11 +1533,13 @@
     c.restore();
 
     var px = tlX(S.playhead);
-    if (px >= TL.labelW - 1) {
+    if (px >= TL.left) {
       c.strokeStyle = "#fff"; c.lineWidth = 1.5;
       c.beginPath(); c.moveTo(px, oy); c.lineTo(px, h); c.stroke();
       c.fillStyle = "#fff"; c.beginPath();
-      c.moveTo(px - 5, oy); c.lineTo(px + 5, oy); c.lineTo(px, oy + 7); c.fill();
+      if (S.phone) c.arc(px, oy + 7, 7, 0, Math.PI * 2);
+      else { c.moveTo(px - 5, oy); c.lineTo(px + 5, oy); c.lineTo(px, oy + 7); }
+      c.fill();
     }
     timeEl.textContent = formatTime(S.playhead) + " / " + formatTime(S.duration);
 
@@ -1454,17 +1578,17 @@
   var splitDrag = null;
   var savedTlH = parseInt(localStorage.getItem("tlHeight"));
   if (savedTlH) tlArea.style.height = savedTlH + "px";
-  document.getElementById("tl-splitter").addEventListener("mousedown", function (e) {
+  document.getElementById("tl-splitter").addEventListener("pointerdown", function (e) {
     e.preventDefault();
     splitDrag = { y: e.clientY, h: tlArea.offsetHeight };
     document.body.style.cursor = "row-resize";
   });
-  window.addEventListener("mousemove", function (e) {
+  window.addEventListener("pointermove", function (e) {
     if (!splitDrag) return;
     var nh = Math.max(130, Math.min(window.innerHeight - 220, splitDrag.h + splitDrag.y - e.clientY));
     tlArea.style.height = nh + "px";
   });
-  window.addEventListener("mouseup", function () {
+  window.addEventListener("pointerup", function () {
     if (!splitDrag) return;
     splitDrag = null;
     document.body.style.cursor = "";
@@ -1496,11 +1620,17 @@
   }
 
   function tlHit(mx, my) {
-    if (my < tlScroll.scrollTop + TL.headerH || mx < TL.labelW) return null;
+    if (my < tlScroll.scrollTop + TL.headerH || mx < TL.left) return null;
     var i = Math.floor((my - TL.headerH) / TL.rowH);
     var b = S.blocks[i];
     if (!b) return null;
     var x0 = tlX(b.start), x1 = tlX(blockEnd(b));
+    if (S.phone) {           // only the selected block has handles, wide enough for a finger
+      var grip = Math.min(26, (x1 - x0) / 3), mine = i === S.activeBlock;
+      if (mine && mx > x0 - 14 && mx < x0 + grip) return { i: i, part: "start" };
+      if (mine && mx < x1 + 14 && mx > x1 - grip) return { i: i, part: "end" };
+      return mx > x0 && mx < x1 ? { i: i, part: "body" } : null;
+    }
     if (Math.abs(mx - x0) <= TL.edge) return { i: i, part: "start" };
     if (Math.abs(mx - x1) <= TL.edge) return { i: i, part: "end" };
     if (mx > x0 && mx < x1) return { i: i, part: "body" };
@@ -1553,7 +1683,33 @@
     S.fxDrag = null;
   });
 
-  tlCanvas.addEventListener("mousedown", function (e) {
+  // ── Fingers on the timeline ──
+  // The ruler moves the playhead. The selected block moves and stretches. Anywhere
+  // else a drag scrolls and a tap selects. Two fingers zoom.
+  var tlTouch = null;
+  function tlTouchDown(e) {
+    var p = tlPos(e), hit = tlHit(p.x, p.y);
+    if (p.y < tlScroll.scrollTop + TL.headerH) { setPlayhead(tlTime(p.x)); S.dragging = true; S.dragMode = "playhead"; return; }
+    tlTouch = { x: e.clientX, y: e.clientY, px: p.x, hit: hit, moved: false, left: TL.scrollPx, top: tlScroll.scrollTop };
+    if (hit && hit.i === S.activeBlock) {
+      var b = S.blocks[hit.i];
+      S.tlDrag = { b: b, part: hit.part, grab: tlTimeRaw(p.x) - b.start, end: blockEnd(b) };
+      S.dragMode = "blockDrag";
+    } else S.dragMode = "tlPan";
+    S.dragging = true;
+  }
+  function tlTouchUp() {
+    var t = tlTouch; tlTouch = null;
+    if (S.dragMode === "tlPan") { S.dragging = false; S.dragMode = null; }
+    if (!t || t.moved) return;
+    if (!t.hit) { S.activeBlock = -1; renderBlockProps(); setPlayhead(tlTime(t.px)); hooks.refresh(); }
+    else if (t.hit.i === S.activeBlock) hooks.tapBlock();
+    else selectBlock(t.hit.i);
+  }
+  pinch(tlScroll, function () { tlTouch = null; S.tlDrag = null; }, function (k, x, y, dx) { TL.scrollPx -= dx; setTLZoom(TL.zoom * k, x); });
+
+  tlCanvas.addEventListener("pointerdown", function (e) {
+    if (S.phone) { tlTouchDown(e); return; }
     var p = tlPos(e);
     if (p.y >= tlScroll.scrollTop + TL.headerH && p.x < TL.labelW) {
       var li = Math.floor((p.y - TL.headerH) / TL.rowH);
@@ -1574,11 +1730,21 @@
     S.dragging = true; S.dragMode = "playhead";
   });
 
-  window.addEventListener("mousemove", function (e) {
+  window.addEventListener("pointermove", function (e) {
     var p = tlPos(e);
+    if (tlTouch) {
+      if (!tlTouch.moved && dist(e.clientX, e.clientY, tlTouch.x, tlTouch.y) < 8) return;
+      tlTouch.moved = true;
+      if (S.dragMode === "tlPan") {
+        TL.scrollPx = tlTouch.left + tlTouch.x - e.clientX;
+        tlScroll.scrollTop = tlTouch.top + tlTouch.y - e.clientY;
+        renderTimeline();
+        return;
+      }
+    }
     if (S.dragging && (S.dragMode === "playhead" || S.dragMode === "blockDrag") && TL.maxScroll > 0) {
       if (p.x > tlViewW() - 16) TL.scrollPx += 12;
-      else if (p.x < TL.labelW + 16) TL.scrollPx -= 12;
+      else if (p.x < TL.left + 16) TL.scrollPx -= 12;
     }
     if (S.dragging && S.dragMode === "playhead") { setPlayhead(tlTime(p.x)); return; }
     if (S.dragging && S.dragMode === "blockDrag") {
@@ -1602,13 +1768,16 @@
       tlCanvas.style.cursor = !h ? "default" : h.part === "body" ? "grab" : "ew-resize";
     }
   });
-  window.addEventListener("mouseup", function () {
+  function tlLetGo() {
+    if (S.phone) tlTouchUp();
     if (!S.tlDrag) return;
     fitDuration(blockEnd(S.tlDrag.b));
     S.tlDrag = null;
     tlCanvas.style.cursor = "default";
     refreshAnim();
-  });
+  }
+  window.addEventListener("pointerup", tlLetGo);
+  window.addEventListener("pointercancel", tlLetGo);
 
   // ══════════════════════════════════════
   //  Playback
@@ -1616,24 +1785,27 @@
   var playIcon = document.getElementById("play-icon");
   var pauseIcon = document.getElementById("pause-icon");
   document.getElementById("btn-play").addEventListener("click", function () {
-    if (S.blocks.length === 0) { alert("Add a block first."); return; }
-    S.playing = !S.playing;
-    playIcon.classList.toggle("hidden", S.playing);
-    pauseIcon.classList.toggle("hidden", !S.playing);
+    if (S.blocks.length === 0) { tell("Add a block first."); return; }
+    setPlaying(!S.playing);
     if (S.playing) {
       if (S.playhead >= S.duration) S.playhead = 0;
       S.startTime = performance.now() - S.playhead;
       requestAnimationFrame(tick);
     }
   });
-  function pause() { S.playing = false; playIcon.classList.remove("hidden"); pauseIcon.classList.add("hidden"); }
+  function setPlaying(on) {
+    S.playing = on;
+    playIcon.classList.toggle("hidden", on); pauseIcon.classList.toggle("hidden", !on);
+    hooks.playing(on);
+  }
+  function pause() { setPlaying(false); }
   document.getElementById("btn-stop").addEventListener("click", function () { pause(); setPlayhead(0); });
   function tick(now) {
     if (!S.playing) return;
     S.playhead = now - S.startTime;
     if (S.playhead >= S.duration) {
       if (S.loop) { S.playhead %= S.duration; S.startTime = now - S.playhead; }
-      else { S.playhead = S.duration; S.playing = false; playIcon.classList.remove("hidden"); pauseIcon.classList.add("hidden"); }
+      else { S.playhead = S.duration; pause(); }
     }
     var fx = tlX(S.playhead);
     if (fx < TL.labelW || fx > tlViewW() - 30) TL.scrollPx = S.playhead * TL.pxPerMs - 20;
@@ -1645,12 +1817,14 @@
   //  File I/O
   // ══════════════════════════════════════
   document.getElementById("btn-new").addEventListener("click", function () {
-    if (!confirm("Start a new, empty project? Export this one first if you want to keep it.")) return;
+    ask("Start a new, empty project? Export this one first if you want to keep it.", "Start new", function () {
     S.leds = {}; S.nextId = 0; S.selected = {}; S.zones = []; S.activeZone = -1;
     S.blocks = []; S.activeBlock = -1; S.nextBlock = 1; S.playhead = 0; pause();
     animName.value = "My animation";
     closePop();
     countLeds(); updateSelCount(); refreshAnim();
+    checkpoint();
+    });
   });
 
   var animName = document.getElementById("anim-name");
@@ -1692,6 +1866,11 @@
     a.href = URL.createObjectURL(blob);
     a.download = data.name.replace(/[^\w\- ]+/g, "").trim().replace(/ +/g, "-") + ".json";
     if (a.download === ".json") a.download = "animation.json";
+    // Phones that can hand a file to another app do that; it is easier to find than a download.
+    if (S.phone && navigator.canShare) {
+      var shared = new File([blob], a.download, { type: "application/json" });
+      if (navigator.canShare({ files: [shared] })) { navigator.share({ files: [shared] }).catch(none); return; }
+    }
     a.click();
     URL.revokeObjectURL(a.href);
   });
@@ -1702,13 +1881,14 @@
     var reader = new FileReader();
     reader.onload = function () {
       try { loadProject(JSON.parse(reader.result)); }
-      catch (err) { alert("Invalid file: " + err.message); }
+      catch (err) { tell("Invalid file: " + err.message); }
     };
     reader.readAsText(file);
     e.target.value = "";
   });
 
   function loadProject(data) {
+    S.zoomed = false; hooks.view();
     S.leds = {}; S.nextId = 0;
     if (data.layout) {
       if (data.layout.nodeRadius) S.nodeR = data.layout.nodeRadius;
@@ -1785,6 +1965,7 @@
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(projectData())); } catch (e) { ok = false; }
     saveState.textContent = ok ? "Saved in this browser" : "Not saved: this browser has no room. Use Export file.";
     saveState.classList.toggle("bad", !ok);
+    if (!ok && S.phone) hooks.say(saveState.textContent);
   }
 
   function step(from, to) {
@@ -1821,7 +2002,7 @@
   function isTyping(el) { return el.tagName === "INPUT" && (el.type === "text" || el.type === "number"); }
   window.addEventListener("input", function (e) { if (isTyping(e.target)) halfTyped = true; }, true);
   window.addEventListener("change", function () { halfTyped = false; }, true);
-  ["mouseup", "click", "change", "keyup", "drop"].forEach(function (type) {
+  ["pointerup", "pointercancel", "click", "change", "keyup", "drop"].forEach(function (type) {
     window.addEventListener(type, function () { setTimeout(function () { if (!halfTyped) checkpoint(); }, 0); }, true);
   });
   window.addEventListener("pagehide", checkpoint);
@@ -1849,7 +2030,7 @@
       if (l.x < minX) minX = l.x; if (l.x > maxX) maxX = l.x;
       if (l.y < minY) minY = l.y; if (l.y > maxY) maxY = l.y;
     });
-    var pad = S.nodeR * 4;
+    var pad = S.nodeR * (S.phone ? 2 : 4);
     var cw = view.w, ch = view.h;
     var rangeX = (maxX - minX) + pad * 2;
     var rangeY = (maxY - minY) + pad * 2;
@@ -1972,10 +2153,12 @@
       if (document.activeElement !== ledsInput) ledsInput.value = o.leds;
       if (document.activeElement !== maInput) maInput.value = c.state[limitKey()];
     }
+    hooks.conn();
   }
 
   // On the page rather than in a pop-up, which browsers can silently block.
   function notice(text) {
+    if (S.phone) { if (text) hooks.say(text, 9000); return; }
     document.getElementById("notice-text").textContent = text || "";
     document.getElementById("notice").classList.toggle("hidden", !text);
   }
@@ -2001,7 +2184,8 @@
         liveCheck.checked = S.livePreview = false;
         S.probe = -1; S.scanning = S.mapHold = false; updateScanUI(); render();
         sendStatus.style.color = "";
-        sendStatus.textContent = "\u201c" + (s.anim || s.look.name) + "\u201d was started from the phone app, so live preview stepped aside. Tick it to take the lights back.";
+        sendStatus.textContent = "\u201c" + (s.anim || s.look.name) + "\u201d was started from the phone app, so live preview stepped aside. Switch it on to take the lights back.";
+        hooks.say(sendStatus.textContent);
       });
       c.on("close", function () {
         if (S.conn !== c) return;
@@ -2092,7 +2276,8 @@
   // ── Save to controller ──
   document.getElementById("btn-send").addEventListener("click", async function () {
     var btn = this;
-    function say(text, bad) { sendStatus.textContent = text; sendStatus.style.color = bad ? "#ff6b6b" : ""; }
+    function say(text, bad) { sendStatus.textContent = text; sendStatus.style.color = bad ? "#ff6b6b" : ""; hooks.say(text); }
+    if (!S.conn && S.phone) { hooks.connect(); return; }
     if (!S.conn) { say("Connect a controller first.", true); return; }
     btn.disabled = saving = true;
     try {
@@ -2104,8 +2289,8 @@
       var note = "";
       if (blob.unmapped) note += " " + blob.unmapped + " LED" + (blob.unmapped > 1 ? "s have" : " has") + " no address and will stay dark.";
       if (blob.topAddress >= S.conn.state.leds) note += " Some addresses are past the controller's LED count (" + S.conn.state.leds + ").";
-      say("Saved. The controller is playing \u201c" + blob.name + "\u201d. Tick live preview to go back to editing on the LEDs." + note);
-    } catch (e) { say(e.message, true); }
+      say("Saved. The controller is playing \u201c" + blob.name + "\u201d. Switch live preview on to go back to editing on the LEDs." + note);
+    } catch (e) { say(S.phone && /Number Selected/.test(e.message) ? "The Studio doesn't know which LED is which yet. Tap the name at the top, then Scan your LEDs." : e.message, true); }
     btn.disabled = false;
     setTimeout(function () { saving = false; }, 500);     // our own change comes back as news
   });
@@ -2119,7 +2304,7 @@
       Object.keys(S.leds).forEach(function (k) {
         if (S.selected[S.leds[k].id]) arr.push(S.leds[k]);
       });
-      if (arr.length === 0) { alert("Select LEDs first"); return; }
+      if (arr.length === 0) { tell("Select LEDs first"); return; }
       // Group into rows: nodes within one node's height of each other belong together.
       arr.sort(function (a, b) { return a.y - b.y; });
       var rows = [];
@@ -2143,7 +2328,7 @@
   function shiftAll(by) {
     var mapped = Object.keys(S.leds).filter(function (k) { return S.leds[k].address >= 0; });
     if (by < 0 && mapped.some(function (k) { return S.leds[k].address === 0; })) {
-      alert("One dot is already LED 0, so the numbers can't go any lower."); return;
+      tell("One dot is already LED 0, so the numbers can't go any lower."); return;
     }
     scanTo(-1);
     mapped.forEach(function (k) { S.leds[k].address += by; });
@@ -2163,7 +2348,7 @@
 
   // Identify
   function needController() {
-    if (!S.conn) notice("Connect a controller first (top right).");
+    if (!S.conn) notice(S.phone ? "Connect a controller first." : "Connect a controller first (top right).");
     return !S.conn;
   }
   document.getElementById("btn-identify").addEventListener("click", function () {
@@ -2207,6 +2392,7 @@
     var sd = document.getElementById("scan-status");
     if (sd) sd.classList.toggle("hidden", !S.scanning);
     if (scanBtn) scanBtn.classList.toggle("hidden", S.scanning);
+    hooks.scan();
   }
   var showAddrCheck = document.getElementById("show-addresses");
   if (showAddrCheck) {
@@ -2270,12 +2456,14 @@
   // ══════════════════════════════════════
   //  Init
   // ══════════════════════════════════════
+  document.body.classList.toggle("phone", S.phone);
+  document.body.dataset.mode = S.mode;
   document.getElementById("timeline-area").classList.add("hidden");
   document.getElementById("prop-animate").classList.add("hidden");
   document.getElementById("prop-map").classList.add("hidden");
   resizeCanvases();
   Video.init({
-    canvas: mainCanvas, render: render, add: addClip,
+    canvas: mainCanvas, render: render, add: addClip, tell: tell, changed: function () { hooks.video(); },
     leds: function () { return S.leds; },
     nodeR: function () { return S.nodeR; },
     zoom: function () { return S.zoom; },
@@ -2283,9 +2471,12 @@
   });
   document.querySelectorAll("[data-board]").forEach(function (b) {
     b.addEventListener("click", async function () {
-      if (Object.keys(S.leds).length && !confirm("Replace what is open with this board? Export first if you want to keep it.")) return;
-      try { loadProject(await (await fetch("../layouts/" + b.dataset.board + ".json")).json()); }
-      catch (e) { alert("Could not load that board."); }
+      async function load() {
+        try { loadProject(await (await fetch("../layouts/" + b.dataset.board + ".json")).json()); }
+        catch (e) { tell("Could not load that board."); }
+      }
+      if (Object.keys(S.leds).length) ask("Replace what is open with this board? Export first if you want to keep it.", "Replace", load);
+      else load();
     });
   });
   countLeds();
@@ -2293,6 +2484,21 @@
   updateZoom();
   updateConnUI();
   reopen();
+  if (S.phone && S.mode === "layout") setMode("animate");
+  phoneQuery.addEventListener("change", function () {
+    closePop();
+    S.phone = phoneQuery.matches; S.zoomed = false;
+    document.body.classList.toggle("phone", S.phone);
+    tlGeometry();
+    hooks.layout();
+    setMode(S.mode);
+    fitView(); render();
+  });
+  window.Studio = {
+    S: S, hooks: hooks, TL: TL, presets: PRESETS, setMode: setMode, openPop: openPop, closePop: closePop, popOpen: popOpen, selectBlock: selectBlock, deleteBlock: deleteBlock,
+    topBlockAt: topBlockAt, updateSelCount: updateSelCount, render: render, refreshAnim: refreshAnim, renderTimeline: renderTimeline, scanTo: scanTo, firstLed: firstLed, worldToScreen: worldToScreen,
+    fit: function () { S.zoomed = false; fitView(); render(); hooks.view(); }
+  };
 
   new ResizeObserver(resizeCanvases).observe(container);
   window.addEventListener("resize", function () {
