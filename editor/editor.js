@@ -138,6 +138,7 @@
     sharp(mainCanvas, mainCtx, w, h);
     sharp(overCanvas, overCtx, w, h);
     render();
+    if (popOpen()) placePop(true);
   }
 
   // ══════════════════════════════════════
@@ -826,6 +827,7 @@
     S.activeBlock = 0;
     S.playhead = b.start;
     refreshAnim();
+    checkpoint();
   }
 
   // Changes the effect on a block, filling the block with LEDs if it has none.
@@ -922,6 +924,7 @@
     if (i < 0 || i >= S.blocks.length) return;
     S.blocks.splice(i, 1);
     S.activeBlock = -1;
+    closePop();
     refreshAnim();
   }
 
@@ -943,7 +946,7 @@
   // hex null = clear (LED shows through to lower rows)
   function setSelectionColor(hex) {
     var ids = selectedIds();
-    if (!ids.length) return;
+    if (!ids.length || (!hex && targetBlockIndex() < 0)) return;     // nothing to clear
     var b = S.blocks[editBlockIndex()];
     ids.forEach(function (id) {
       if (hex) b.colors[id] = hex;
@@ -1086,13 +1089,18 @@
   function popApply() {
     syncPopControls();
     setSelectionColor(hsvHex());
+    var k = targetBlockIndex();       // the first color may just have made the block
+    if (k >= 0) popTitle.textContent = popTitle.textContent.replace(/ · .*/, function () { return " · " + S.blocks[k].name; });
   }
 
-  function openPop(sx, sy) {
-    var ids = selectedIds();
-    if (!ids.length) { closePop(); return; }
-    var k = targetBlockIndex();
+  function popOpen() { return !pop.classList.contains("hidden"); }
+
+  // Which LEDs and block the picker is about, and the color they have now.
+  function readPop() {
+    var ids = selectedIds(), k = targetBlockIndex();
     if (k >= 0 && S.blocks[k].video) k = -1;
+    popTitle.textContent = (ids.length === 1 ? ledLabel(ids[0]) : ids.length + " LEDs") +
+      " · " + (k >= 0 ? S.blocks[k].name : "new block");
     var cur = k >= 0 ? S.blocks[k].colors[ids[0]] : null;
     if (!cur && S.blocks.length) cur = getLedColor(ids[0]);
     if (cur) {
@@ -1100,32 +1108,62 @@
       HSV.v = hsv.v;
       if (hsv.v > 0) { HSV.h = hsv.h; HSV.s = hsv.s; }
     }
-    popTitle.textContent = (ids.length === 1 ? ledLabel(ids[0]) : ids.length + " LEDs") +
-      " · " + (k >= 0 ? S.blocks[k].name : "new block");
     syncPopControls();
-    pop.classList.remove("hidden");
-    // Try right, left, below, above; take the spot that hides the fewest LEDs.
-    var pw = pop.offsetWidth, ph = pop.offsetHeight;
-    var cw = container.clientWidth, ch = container.clientHeight;
-    var pad = S.nodeR * S.zoom + 4;
-    var pts = Object.keys(S.leds).map(function (id) { return worldToScreen(S.leds[id].x, S.leds[id].y); });
-    var cands = [[sx + 24, sy - ph / 2], [sx - 24 - pw, sy - ph / 2], [sx - pw / 2, sy + 24], [sx - pw / 2, sy - 24 - ph]];
-    var best = null, bestScore = Infinity;
-    cands.forEach(function (p, i) {
-      var x = Math.max(8, Math.min(p[0], cw - pw - 8));
-      var y = Math.max(8, Math.min(p[1], ch - ph - 8));
-      var covered = 0;
-      pts.forEach(function (q) {
-        if (q.x > x - pad && q.x < x + pw + pad && q.y > y - pad && q.y < y + ph + pad) covered++;
-      });
-      var score = covered * 10 + i;
-      if (score < bestScore) { bestScore = score; best = [x, y]; }
-    });
-    pop.style.left = best[0] + "px";
-    pop.style.top = best[1] + "px";
   }
 
-  function closePop() { pop.classList.add("hidden"); }
+  var popAnchor = null, popMoved = false;      // moved: you dragged it, so it stays put until closed
+  function openPop(sx, sy) {
+    if (!selectedIds().length) { closePop(); return; }
+    var was = popOpen();
+    readPop();
+    pop.classList.remove("hidden");
+    popAnchor = { x: sx, y: sy };
+    placePop(was);
+  }
+
+  // Finds the spot that hides none of the LEDs being colored, then as few others
+  // as possible, then the nearest. stay: leave it where it is if that is fine already.
+  function placePop(stay) {
+    if (popMoved) return;
+    var c = container.getBoundingClientRect(), pw = pop.offsetWidth, ph = pop.offsetHeight, pad = S.nodeR * S.zoom + 6;
+    var pts = Object.keys(S.leds).map(function (id) {
+      var p = worldToScreen(S.leds[id].x, S.leds[id].y);
+      return { x: p.x + c.left, y: p.y + c.top, w: S.selected[id] ? 1000 : 15 };
+    }).filter(function (p) { return p.x > c.left && p.x < c.right && p.y > c.top && p.y < c.bottom; });
+    function hides(x, y) {
+      var n = 0;
+      pts.forEach(function (p) { if (p.x > x - pad && p.x < x + pw + pad && p.y > y - pad && p.y < y + ph + pad) n += p.w; });
+      return n;
+    }
+    if (stay && hides(pop.offsetLeft, pop.offsetTop) < 1000) return;
+    var x0 = c.left + 8, x1 = Math.max(x0, c.right - pw - 8), y0 = Math.min(c.top + 8, window.innerHeight - ph - 8), y1 = Math.max(y0, c.bottom - ph - 8);
+    var ax = popAnchor.x + c.left, ay = popAnchor.y + c.top, best = Infinity, bx = x0, by = y0;
+    for (var i = 0; i <= 40; i++) for (var j = 0; j <= (y1 > y0 ? 12 : 0); j++) {
+      var x = x0 + (x1 - x0) * i / 40, y = y0 + (y1 - y0) * j / 12;
+      var far = dist(ax, ay, Math.max(x, Math.min(ax, x + pw)), Math.max(y, Math.min(ay, y + ph))) + Math.abs(y + ph / 2 - ay) * 0.2;
+      var score = hides(x, y) + far * 0.1;
+      if (score < best) { best = score; bx = x; by = y; }
+    }
+    pop.style.left = Math.round(bx) + "px";
+    pop.style.top = Math.round(by) + "px";
+  }
+
+  function closePop() { pop.classList.add("hidden"); popMoved = false; }
+
+  // Its top edge is a handle.
+  var popDrag = null;
+  pop.querySelector(".cp-head").addEventListener("mousedown", function (e) {
+    if (e.button !== 0 || e.target.closest("button")) return;
+    e.preventDefault();
+    popDrag = { x: e.clientX - pop.offsetLeft, y: e.clientY - pop.offsetTop };
+  });
+  window.addEventListener("mousemove", function (e) {
+    if (!popDrag) return;
+    popMoved = true;
+    pop.style.left = Math.max(0, Math.min(window.innerWidth - pop.offsetWidth, e.clientX - popDrag.x)) + "px";
+    pop.style.top = Math.max(0, Math.min(window.innerHeight - 40, e.clientY - popDrag.y)) + "px";
+  });
+  window.addEventListener("mouseup", function () { popDrag = null; });
 
   var wheelDragging = false;
   function wheelPick(e) {
@@ -1588,11 +1626,8 @@
       requestAnimationFrame(tick);
     }
   });
-  document.getElementById("btn-stop").addEventListener("click", function () {
-    S.playing = false;
-    playIcon.classList.remove("hidden"); pauseIcon.classList.add("hidden");
-    setPlayhead(0);
-  });
+  function pause() { S.playing = false; playIcon.classList.remove("hidden"); pauseIcon.classList.add("hidden"); }
+  document.getElementById("btn-stop").addEventListener("click", function () { pause(); setPlayhead(0); });
   function tick(now) {
     if (!S.playing) return;
     S.playhead = now - S.startTime;
@@ -1610,9 +1645,9 @@
   //  File I/O
   // ══════════════════════════════════════
   document.getElementById("btn-new").addEventListener("click", function () {
-    if (!confirm("Start a new project?")) return;
+    if (!confirm("Start a new, empty project? Export this one first if you want to keep it.")) return;
     S.leds = {}; S.nextId = 0; S.selected = {}; S.zones = []; S.activeZone = -1;
-    S.blocks = []; S.activeBlock = -1; S.nextBlock = 1; S.playhead = 0; S.playing = false;
+    S.blocks = []; S.activeBlock = -1; S.nextBlock = 1; S.playhead = 0; pause();
     animName.value = "My animation";
     closePop();
     countLeds(); updateSelCount(); refreshAnim();
@@ -1699,12 +1734,110 @@
       };
     });
     S.nextBlock = S.blocks.length + 1;
-    S.activeBlock = -1; S.selected = {}; S.playhead = 0; S.playing = false;
+    S.activeBlock = -1; S.selected = {}; S.playhead = 0; pause();
     countLeds();
     setMode(S.blocks.length ? "animate" : "layout");
     resizeCanvases();      // the timeline may just have taken some of the height
     fitView();
     render();
+    checkpoint();
+  }
+
+  // ══════════════════════════════════════
+  //  Undo and autosave
+  // ══════════════════════════════════════
+  // After every click, key or drag the project is compared with how it was. A
+  // difference is one step to undo, so new features are covered without extra code.
+  var past = [], future = [], now = null, SAVE_KEY = "rgb-studio-project";
+  var undoBtn = document.getElementById("btn-undo"), redoBtn = document.getElementById("btn-redo"), saveState = document.getElementById("save-state");
+  var videoIds = new WeakMap(), videoCount = 0;
+  function videoId(v) { if (!videoIds.has(v)) videoIds.set(v, ++videoCount); return videoIds.get(v); }
+  function copyLeds(leds) { var o = {}; Object.keys(leds).forEach(function (k) { o[k] = Object.assign({}, leds[k]); }); return o; }
+  function copyBlocks(list) {       // video clips never change once made, so copies share them
+    return list.map(function (b) { return Object.assign({}, b, { colors: Object.assign({}, b.colors), effect: b.effect && Object.assign({}, b.effect) }); });
+  }
+  function snapshot() {
+    var list = Object.keys(S.leds).map(function (k) { return S.leds[k]; });
+    return {
+      leds: copyLeds(S.leds), blocks: copyBlocks(S.blocks), zones: S.zones.map(function (z) { return { name: z.name }; }),
+      nextId: S.nextId, nextBlock: S.nextBlock, nodeR: S.nodeR, duration: S.duration, loop: S.loop, name: animName.value,
+      // what the steps are compared by
+      place: JSON.stringify([S.nodeR, list.map(function (l) { return [l.id, l.x, l.y]; })]),
+      wire: JSON.stringify([S.zones, list.map(function (l) { return [l.id, l.address, l.zone]; })]),
+      anim: JSON.stringify([S.duration, S.loop, animName.value, S.blocks.map(function (b) { return Object.assign({}, b, { video: b.video && videoId(b.video) }); })]),
+      // where you were, not a change by itself
+      activeBlock: S.activeBlock, activeZone: S.activeZone, scan: S.scanning ? S.scanAddr : -1
+    };
+  }
+  function checkpoint() {
+    if (!now || S.dragging || wheelDragging) return;
+    var s = snapshot(), same = s.place === now.place && s.wire === now.wire && s.anim === now.anim;
+    if (!same) {
+      past.push(now); if (past.length > 100) past.shift();
+      future = [];
+    }
+    now = s;
+    if (!same) { save(); historyButtons(); }
+  }
+  function historyButtons() { undoBtn.disabled = !past.length; redoBtn.disabled = !future.length; }
+  function save() {
+    var ok = true;
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(projectData())); } catch (e) { ok = false; }
+    saveState.textContent = ok ? "Saved in this browser" : "Not saved: this browser has no room. Use Export file.";
+    saveState.classList.toggle("bad", !ok);
+  }
+
+  function step(from, to) {
+    checkpoint();
+    if (!from.length || S.dragging || wheelDragging || Video.active()) return;
+    var was = now, s = from.pop(), scanning = S.scanning;
+    to.push(was); now = s;
+    S.leds = copyLeds(s.leds); S.blocks = copyBlocks(s.blocks); S.zones = s.zones.map(function (z) { return { name: z.name }; });
+    S.nextId = s.nextId; S.nextBlock = s.nextBlock; S.nodeR = s.nodeR; S.duration = s.duration; S.loop = s.loop;
+    animName.value = s.name; durInput.value = s.duration; loopInput.checked = s.loop;
+    document.getElementById("node-radius").value = s.nodeR;
+    S.activeBlock = Math.min(s.activeBlock, S.blocks.length - 1); S.activeZone = Math.min(s.activeZone, S.zones.length - 1);
+    S.playhead = Math.min(S.playhead, S.duration);
+    if (S.playing) S.startTime = performance.now() - S.playhead;
+    Object.keys(S.selected).forEach(function (id) { if (!S.leds[id]) delete S.selected[id]; });
+    S.lineStart = null; S.probe = -1;
+    // Go where the change can be seen.
+    var moved = s.place !== was.place, wired = s.wire !== was.wire, animated = s.anim !== was.anim;
+    if (animated && !moved && !wired && S.mode !== "animate") setMode("animate");
+    else if (wired && !moved && !animated && S.mode !== "map") setMode("map");
+    if (scanning && S.mode === "map" && s.scan >= 0) scanTo(s.scan);     // take back a wrong click while scanning
+    countLeds(); updateSelCount(); renderZoneList(); refreshAnim();
+    if (popOpen()) { if (selectedIds().length) readPop(); else closePop(); }
+    now.scan = S.scanning ? S.scanAddr : -1;
+    save(); historyButtons();
+  }
+  function undo() { step(past, future); }
+  function redo() { step(future, past); }
+  undoBtn.addEventListener("click", undo);
+  redoBtn.addEventListener("click", redo);
+
+  // Half-typed text belongs to the field, and counts once you leave it or press Enter.
+  var halfTyped = false;
+  function isTyping(el) { return el.tagName === "INPUT" && (el.type === "text" || el.type === "number"); }
+  window.addEventListener("input", function (e) { if (isTyping(e.target)) halfTyped = true; }, true);
+  window.addEventListener("change", function () { halfTyped = false; }, true);
+  ["mouseup", "click", "change", "keyup", "drop"].forEach(function (type) {
+    window.addEventListener(type, function () { setTimeout(function () { if (!halfTyped) checkpoint(); }, 0); }, true);
+  });
+  window.addEventListener("pagehide", checkpoint);
+
+  // Back to where you left off.
+  function reopen() {
+    var saved = null;
+    try { saved = localStorage.getItem(SAVE_KEY); } catch (e) {}
+    try {
+      var data = saved && JSON.parse(saved);
+      if (data && (data.layout.leds.length || data.blocks.length)) { loadProject(data); saveState.textContent = "Saved in this browser"; }
+    } catch (e) {
+      S.leds = {}; S.blocks = []; S.zones = [];
+      notice("Your last project could not be reopened.");
+    }
+    now = snapshot();
   }
 
   function fitView() {
@@ -2085,7 +2218,21 @@
   //  Keyboard shortcuts
   // ══════════════════════════════════════
   document.addEventListener("keydown", function (e) {
-    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+    var key = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (key === "z" || key === "y")) {
+      if (halfTyped) return;            // the field undoes its own typing
+      e.preventDefault();
+      if (isTyping(e.target)) e.target.blur();
+      if (key === "y" || e.shiftKey) redo(); else undo();
+      return;
+    }
+    if (isTyping(e.target)) return;
+    if ((e.key === "Delete" || e.key === "Backspace") && S.mode === "animate" && !S.dragging && !Video.active()) {
+      e.preventDefault();
+      deleteBlock(S.activeBlock);
+      return;
+    }
+    if (e.target.tagName === "SELECT" || (e.target.type === "checkbox" && e.key === " ")) return;
     if (e.key === " ") { e.preventDefault(); document.getElementById("btn-play").click(); }
     if (e.key === "Delete" || e.key === "Backspace") {
       if (S.mode === "layout") { document.getElementById("btn-delete-sel").click(); }
@@ -2145,6 +2292,7 @@
   renderBlockProps();
   updateZoom();
   updateConnUI();
+  reopen();
 
   new ResizeObserver(resizeCanvases).observe(container);
   window.addEventListener("resize", function () {

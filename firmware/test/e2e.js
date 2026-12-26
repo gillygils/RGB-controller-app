@@ -409,6 +409,70 @@ function fakePorts(ids) {
       await st.mouse.click(b.x + b.width / 2 + (5 * 40 - 220) * z, b.y + b.height / 2); assert.strictEqual(await st.textContent("#selection-count"), "1 selected");
     },
 
+    async "Studio: undo, autosave, Delete key, color picker out of the way"() {
+      const ctx = await browser.newContext({ viewport: { width: 1360, height: 820 } }); let st = await open(ctx, "studio undo", "/editor/");
+      const now = async () => { const [d] = await Promise.all([st.waitForEvent("download"), st.click("#btn-export")]); return JSON.parse(fs.readFileSync(await d.path())); };
+      const same = async (want, what) => assert.deepStrictEqual(await now(), want, what);
+      const undo = () => st.keyboard.press("Control+z"), redo = () => st.keyboard.press("Control+Shift+z");
+      const drag = async (x0, y0, x1, y1) => { await st.mouse.move(x0, y0); await st.mouse.down(); await st.mouse.move((x0 + x1) / 2, (y0 + y1) / 2); await st.mouse.move(x1, y1); await st.mouse.up(); };
+      assert(await st.isDisabled("#btn-undo"));
+      await st.click("[data-board=gils-fang-84]"); await until("board", async () => /84 LEDs/.test(await st.textContent("#led-count")));
+      const s = [await now()];
+      const dot = i => st.evaluate(([l, all]) => { const c = document.getElementById("canvas-container").getBoundingClientRect(), z = parseInt(document.getElementById("zoom-level").textContent) / 100;
+        const mid = k => (Math.min(...all.map(a => a[k])) + Math.max(...all.map(a => a[k]))) / 2; return [c.x + c.width / 2 + (l.x - mid("x")) * z, c.y + c.height / 2 + (l.y - mid("y")) * z]; }, [s[0].layout.leds[i], s[0].layout.leds]);
+
+      // Every kind of change is one step: move a dot, number, color, effect, drag a block, slider, typed value, delete.
+      const did = async what => { const n = await now(); assert.notDeepStrictEqual(n, s[s.length - 1], what); s.push(n); };
+      const [dx, dy] = await dot(0); await drag(dx, dy, dx - 40, dy + 10); await did("moved");
+      await st.click("[data-mode=map]"); await st.keyboard.press("Control+a"); await st.click("#btn-quick-number"); await did("numbered");
+      await st.click("[data-mode=animate]");
+      const c = await st.locator("#canvas-container").boundingBox();
+      await drag(c.x + 3, c.y + 3, c.x + c.width / 2, c.y + c.height - 3);
+      // The picker hides none of the LEDs it is coloring.
+      const free = () => st.evaluate(() => { const p = document.getElementById("color-pop").getBoundingClientRect(); return { x: p.x, y: p.y, r: p.right, b: p.bottom, h: innerHeight }; });
+      const chosen = parseInt(await st.textContent("#selection-count")); assert(chosen > 20 && chosen < 60);
+      const clear = async () => { const p = await free(); for (let i = 1; i < 84; i++) { const [x, y] = await dot(i); if (x < c.x + c.width / 2 - 2 && x > p.x && x < p.r && y > p.y && y < p.b) return false; } return p.b <= p.h; };
+      assert(await clear(), "picker is clear of the chosen LEDs");
+      await st.click(".cp-swatch >> nth=1"); await did("colored"); assert(/Block 1/.test(await st.textContent("#cp-title")));
+      await undo(); assert(await st.isVisible("#color-pop")); await same(s[2], "undo a color with the picker open"); await redo(); await same(s[3], "redo");
+      const p0 = await free(); await drag(p0.x + 40, p0.y + 20, p0.x + 90, p0.y + 40); const p1 = await free(); assert(Math.abs(p1.x - p0.x - 50) < 2 && Math.abs(p1.y - p0.y - 20) < 2, "picker can be dragged");
+      await st.keyboard.press("Escape");
+      await st.click("[data-effect=comet]"); await did("effect");
+      const t = await st.locator("#timeline-canvas").boundingBox();
+      await drag(t.x + 300, t.y + 45, t.x + 380, t.y + 45); await did("dragged block");
+      await st.locator("#fx-size").focus(); await st.keyboard.press("ArrowRight"); await did("slider");
+      await st.fill("#block-length", "1500"); await st.press("#block-length", "Enter"); await did("typed length");
+      await st.focus("#block-length"); await st.keyboard.press("End"); await st.keyboard.press("Delete"); assert.strictEqual((await now()).blocks.length, 2, "Delete in a field edits the field"); await st.evaluate(() => document.activeElement.blur());
+      await undo(); await redo(); await same(s[7], "field left alone");
+      await st.locator("#fx-size").focus(); await st.keyboard.press("Delete"); await did("deleted block"); assert.strictEqual(s[8].blocks.length, 1); assert(await st.isVisible("#block-none"));
+      await st.keyboard.press("Delete"); await same(s[8], "nothing selected, nothing deleted");
+      // All the way back and forth again. It goes to the mode where the change shows.
+      for (let i = 7; i >= 0; i--) { await undo(); await same(s[i], "undo to " + i); if (i === 1) assert(await st.isVisible("#prop-map")); }
+      for (let i = 1; i <= 8; i++) { await st.click("#btn-redo"); await same(s[i], "redo to " + i); if (i === 8) assert(await st.isVisible("#prop-animate") && await st.isDisabled("#btn-redo")); }
+      await undo(); await st.keyboard.press("Backspace"); await undo(); await same(s[7], "deleted and brought back");
+
+      // A video clip goes and comes back whole.
+      await st.setInputFiles("#video-file", path.join(__dirname, "clip.webm")); await st.click("#vid-add"); await until("clip added", async () => !(await st.isVisible("#video-panel")), 20000);
+      const clip = await now(); assert(clip.blocks[0].video); await undo(); await same(s[7]); await redo(); await same(clip, "clip back");
+
+      // Closing the page loses nothing, and New can be taken back.
+      assert(/Saved in this browser/.test(await st.textContent("#save-state")));
+      await st.close(); st = await open(ctx, "studio reopened", "/editor/"); await same(clip, "reopened"); assert(await st.isDisabled("#btn-undo"));
+      await st.click("#btn-new"); assert.strictEqual((await now()).layout.leds.length, 0); await undo(); await same(clip, "New undone");
+      await st.setInputFiles("#file-input", file(project)); await until("opened", async () => /12 LEDs/.test(await st.textContent("#led-count"))); await undo(); await same(clip, "Open undone");
+      await st.evaluate(() => { Storage.prototype.setItem = () => { throw new Error("full"); }; }); await redo(); assert(/Not saved/.test(await st.textContent("#save-state")));
+
+      // While scanning, undo takes back a wrong click and lights that LED again.
+      await st.click("#ctl-btn"); await st.click("[data-connect=Demo]"); await until("demo", async () => (await st.textContent("#ctl-label")) === "Demo controller");
+      await st.click("[data-mode=map]"); await st.click("#btn-start-scan"); await st.click("#btn-scan-skip");
+      const b = await st.locator("#main-canvas").boundingBox(), before = await now(); await st.mouse.click(b.x + b.width / 2 + (3 * 40 - 220) * parseInt(await st.textContent("#zoom-level")) / 100, b.y + b.height / 2);
+      assert(/LED 2 is lit/.test(await st.textContent("#scan-text"))); await undo(); assert(/LED 1 is lit/.test(await st.textContent("#scan-text"))); await same(before, "scan click undone");
+      assert.deepStrictEqual(st.alerts, []);
+      // A short window: the whole picker is still on screen.
+      await st.setViewportSize({ width: 1280, height: 640 }); await st.click("[data-mode=animate]"); const c2 = await st.locator("#canvas-container").boundingBox();
+      await drag(c2.x + 3, c2.y + 3, c2.x + c2.width - 3, c2.y + c2.height - 3); const f = await free(); assert(f.y >= 0 && f.b <= f.h, JSON.stringify(f));
+    },
+
     async "exported file opened on the phone, sent by Bluetooth"() {
       const h = await board(), ctx = await browser.newContext(devices["Pixel 7"]), ph = await open(ctx, "phone2", "/", h, [2]);
       const desk = await browser.newContext(), st = await open(desk, "studio2", "/editor/");
