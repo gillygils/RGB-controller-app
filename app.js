@@ -1030,7 +1030,7 @@
   (function frame() { requestAnimationFrame(frame); if (performance.now() - clockAt > 30) drawCar(); })();
 
   // ── Your car ──
-  function myCar() { return GARAGE.find(function (c) { return c.id === state.car; }) || GARAGE.find(function (c) { return c.id === "front"; }); }
+  function myCar() { return GARAGE.find(function (c) { return c.id === state.car || c.was && c.was === state.car; }) || GARAGE.find(function (c) { return c.id === "front"; }); }
   function carTitle(c) { return (c.make === "Bikes" ? "" : c.make + " ") + c.name; }
   function make(tag, cls, text) { var el = document.createElement(tag); if (cls) el.className = cls; if (text) el.textContent = text; return el; }
   var carSearch = document.getElementById("car-search"), carGroups = [];
