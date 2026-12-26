@@ -411,7 +411,9 @@ function fakePorts(ids) {
 
     async "Studio: undo, autosave, Delete key, color picker out of the way"() {
       const ctx = await browser.newContext({ viewport: { width: 1360, height: 820 } }); let st = await open(ctx, "studio undo", "/editor/");
-      const now = async () => { const [d] = await Promise.all([st.waitForEvent("download"), st.click("#btn-export")]); return JSON.parse(fs.readFileSync(await d.path())); };
+      // What Export file writes. Chromium stops after 10 downloads on a page, so this catches the file instead.
+      const now = () => st.evaluate(() => { const make = URL.createObjectURL, go = HTMLAnchorElement.prototype.click; let file; URL.createObjectURL = b => (file = b, make.call(URL, b)); HTMLAnchorElement.prototype.click = () => {};
+        try { document.getElementById("btn-export").click(); } finally { URL.createObjectURL = make; HTMLAnchorElement.prototype.click = go; } return file.text().then(JSON.parse); });
       const same = async (want, what) => assert.deepStrictEqual(await now(), want, what);
       const undo = () => st.keyboard.press("Control+z"), redo = () => st.keyboard.press("Control+Shift+z");
       const drag = async (x0, y0, x1, y1) => { await st.mouse.move(x0, y0); await st.mouse.down(); await st.mouse.move((x0 + x1) / 2, (y0 + y1) / 2); await st.mouse.move(x1, y1); await st.mouse.up(); };
@@ -545,7 +547,8 @@ function fakePorts(ids) {
     },
   };
   let bad = 0;
-  await Promise.all(Object.entries(tests).map(async ([n, f]) => {
+  // ONLY=undo node test/e2e.js runs just the tests with that in their name.
+  await Promise.all(Object.entries(tests).filter(([n]) => n.includes(process.env.ONLY || "")).map(async ([n, f]) => {
     try { const note = await f(); console.log("ok  ", n + (note ? "  (" + note + ")" : "")); }
     catch (e) { bad++; console.log("FAIL", n + "\n     " + e.stack.split("\n").slice(0, 5).join("\n     ")); }
   }));
