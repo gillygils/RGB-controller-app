@@ -97,6 +97,21 @@ body.phone { font-size: 16px; -webkit-tap-highlight-color: transparent; -webkit-
 .phone .fx-tile canvas { height: 8px; }
 .phone .fx-tile:active { opacity: .6; }
 
+.phone .scene-cats { position: sticky; top: 0; z-index: 1; margin: 0 -22px; padding: 0 13px; background: #131417; }
+.phone .scene-cats .chip { height: 46px; padding: 0 9px; font-size: 16px; }
+.phone #scene-list { grid-template-columns: 1fr 1fr; }
+.phone #scene-list .fx-tile span { white-space: nowrap; overflow: hidden; }
+.phone[data-sheet="scenes"] .p-sheet { height: 50vh; }
+
+/* a block off the timeline, and where to let go of it */
+.phone .p-trash { position: fixed; z-index: 50; left: 0; right: 0; bottom: 0; height: calc(92px + var(--safe-bottom)); padding-bottom: var(--safe-bottom); display: flex; align-items: center; justify-content: center; gap: 12px; background: #2a1718; color: var(--red); font-weight: 600; border-radius: 26px 26px 0 0; }
+.phone .p-trash.over { background: var(--red); color: #000; }
+.p-trash svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.phone .p-ghost { position: fixed; z-index: 55; left: 0; top: 0; width: 170px; margin: -62px 0 0 -85px; padding: 8px 14px 11px; border-radius: 13px; background: #34353a; border: 2px solid #fff; font-size: 14px; font-weight: 600; pointer-events: none; }
+.p-ghost span { display: block; margin-bottom: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-ghost canvas { width: 100%; height: 7px; border-radius: 4px; }
+@media (orientation: landscape) { .phone[data-sheet="scenes"] .p-sheet { height: auto; } }
+
 /* color */
 .phone .color-pop { position: static; width: auto; padding: 6px 0 0; border: 0; background: none; display: grid; grid-template-columns: auto 1fr; gap: 14px 22px; align-items: center; }
 .phone #cp-wheel { width: clamp(130px, 21vh, 176px); height: clamp(130px, 21vh, 176px); margin: 0; }
@@ -106,7 +121,8 @@ body.phone { font-size: 16px; -webkit-tap-highlight-color: transparent; -webkit-
 .phone .cp-swatch:nth-child(9) { display: none; }      /* nine fit; purple is on the wheel */
 .phone .cp-row { grid-column: 1 / -1; order: 2; margin: 0; font-size: 16px; gap: 16px; }
 .phone .cp-row:has(#cp-hex) { display: none; }
-.phone .cp-btns { grid-column: 1 / -1; order: 3; gap: 10px; }
+.phone .cp-btns { grid-column: 1 / -1; order: 3; gap: 8px; }
+.phone .cp-btns .tool-btn { display: inline-flex; padding: 0 4px; }
 
 /* video */
 .phone #video-panel { overflow: visible; padding: 0; }

@@ -24,14 +24,14 @@
       var at = S.phone ? s.slot : s.mark;
       at.parentNode.insertBefore(s.el, at.nextSibling);
     });
-    $("fx-grid").querySelectorAll(".fx-tile").forEach(function (t) { t.draggable = !S.phone; });
+    document.querySelectorAll(".fx-tile").forEach(function (t) { t.draggable = !S.phone; });
     closeSheet();
     $("p-toast").classList.add("hidden"); $("p-ask").classList.add("hidden");
   }
 
   // ── The panel from the bottom ──
   var sheet = $("p-sheet"), open = "", back = "";
-  var TITLES = { effects: "Effects", color: "Color", block: "Block", video: "Video", placing: "Video", project: "Project", boards: "Boards", connect: "Controller", choose: "" };
+  var TITLES = { effects: "Effects", scenes: "Scenes", color: "Color", block: "Block", video: "Video", placing: "Video", project: "Project", boards: "Boards", connect: "Controller", choose: "" };
   var BACK = { connect: "project", boards: "project" };
 
   function openSheet(name, from) {
@@ -60,7 +60,7 @@
       var parts = $("cp-title").textContent.split(" · ");
       title = parts[0]; note = parts[1] || "";
     }
-    if (open === "effects") note = "On " + (n ? n + " LED" + (n > 1 ? "s" : "") : "all " + total() + " LEDs");
+    if (open === "effects" || open === "scenes") note = "On " + (n ? n + " LED" + (n > 1 ? "s" : "") : "all " + total() + " LEDs");
     if (open === "block" && b) title = b.name;
     if (open === "placing") title = Video.title();
     if (open === "choose") title = choosing.title;
@@ -73,7 +73,7 @@
   // What each button at the bottom does.
   function openNamed(name) {
     if (name === open) { closeSheet(); return; }
-    if (!total() && ["effects", "color", "block", "video"].indexOf(name) >= 0) { toast("Add your LEDs first."); return; }
+    if (!total() && ["effects", "scenes", "color", "block", "video"].indexOf(name) >= 0) { toast("Add your LEDs first."); return; }
     if (name === "color") {
       if (!count()) {                         // nothing chosen: all of them
         Object.keys(S.leds).forEach(function (id) { S.selected[id] = true; });
@@ -294,10 +294,37 @@
   hooks.connect = function () { openSheet("connect"); };
   hooks.playing = function (on) { body.classList.toggle("playing", on); };
   hooks.view = function () { show($("p-fit"), S.phone && S.zoomed); };
+  // With the effects or scenes open, touching LEDs only chooses where they go.
+  hooks.picked = function () {
+    if (open !== "effects" && open !== "scenes") return false;
+    label();
+    return true;
+  };
+
+  // ── A block held off the timeline ──
+  var ghost = $("p-ghost"), trash = $("p-trash");
+  hooks.lift = function (b, colors, x, y) {
+    var cv = ghost.querySelector("canvas"), c = cv.getContext("2d");
+    ghost.querySelector("span").textContent = b.name;
+    cv.width = Math.max(1, colors.length);
+    colors.forEach(function (hex, i) { c.fillStyle = hex; c.fillRect(i, 0, 1, 1); });
+    show($("p-toast"), false); show(ghost, true); show(trash, true);
+    hooks.carry(x, y);
+  };
+  // Follows the finger. True when it is over the trash.
+  hooks.carry = function (x, y) {
+    var over = y > trash.getBoundingClientRect().top;
+    ghost.style.transform = "translate(" + x + "px," + y + "px)" + (over ? " scale(.8)" : "");
+    trash.classList.toggle("over", over);
+    trash.querySelector("span").textContent = over ? "Let go to delete" : "Drag here to delete";
+    return over;
+  };
+  hooks.drop = function () { show(ghost, false); show(trash, false); };
   hooks.tapBlock = function () { openSheet("block"); };
   // A new effect goes straight onto the timeline, moving.
   hooks.added = function () {
     if (!S.phone) return;
+    S.fresh = true;                 // the next LEDs touched are a new choice
     closeSheet();
     if (!S.playing) $("btn-play").click();
   };

@@ -7,8 +7,8 @@
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="style.css?v=e7aeeb9d">
-<link rel="stylesheet" href="phone.css?v=6d79486a">
+<link rel="stylesheet" href="style.css?v=eb3c4267">
+<link rel="stylesheet" href="phone.css?v=209e50ba">
 <link rel="preload" href="../fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 </head>
 <body>
@@ -76,6 +76,12 @@
               <label class="tool-btn small">Video file<input type="file" id="video-file" accept="video/*" hidden></label>
               <button class="tool-btn small" id="btn-eye">Blinking eye</button>
             </div>
+            <h2>Scenes</h2>
+            <p class="prop-hint">The phone app's scenes, on the LEDs you selected or all of them.</p>
+            <div id="scene-pick">
+              <div class="scene-cats" id="scene-cats"></div>
+              <div class="fx-grid" id="scene-list"></div>
+            </div>
           </aside>
 
           <div class="canvas-wrap">
@@ -136,7 +142,7 @@
 
         <!-- ===== PHONE: phone.js moves the controls named in data-slot in here ===== -->
         <nav class="p-nav phone-only" id="p-nav">
-          <button data-open="effects">Effects</button><button data-open="color">Color</button><button data-open="block">Block</button><button data-open="video">Video</button>
+          <button data-open="effects">Effects</button><button data-open="scenes">Scenes</button><button data-open="color">Color</button><button data-open="block">Block</button><button data-open="video">Video</button>
         </nav>
 
         <div class="p-card phone-only" id="p-scan">
@@ -153,6 +159,7 @@
           </div>
           <div class="p-sheet-body" id="p-sheet-body">
             <section data-sheet="effects"><i data-slot="fx-grid"></i></section>
+            <section data-sheet="scenes"><i data-slot="scene-pick"></i></section>
             <section data-sheet="color"><i data-slot="color-pop"></i></section>
             <section data-sheet="block"><i data-slot="block-props"></i></section>
             <section data-sheet="video"><p class="prop-hint">Plays a picture across your LEDs. Use videos you made or have permission to use.</p><i data-slot="vid-pick"></i></section>
@@ -381,9 +388,13 @@
       <div class="cp-btns">
         <button class="tool-btn small" id="cp-off" title="Force these LEDs black in this block">LED off</button>
         <button class="tool-btn small" id="cp-clear" title="Remove these LEDs from this block so lower blocks show through">Clear</button>
+        <button class="tool-btn small phone-only" data-open="effects">Effect</button>
+        <button class="tool-btn small phone-only" data-open="scenes">Scene</button>
       </div>
     </div>
 
+    <div class="p-trash phone-only hidden" id="p-trash"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg><span></span></div>
+    <div class="p-ghost phone-only hidden" id="p-ghost"><span></span><canvas height="1"></canvas></div>
     <div class="p-toast phone-only hidden" id="p-toast" role="status"></div>
     <div class="p-ask phone-only hidden" id="p-ask" role="alertdialog"><div><p id="p-ask-text"></p><button class="tool-btn full accent" id="p-ask-yes"></button><button class="tool-btn full" id="p-ask-no">Cancel</button></div></div>
 
@@ -392,8 +403,8 @@
 <script src="../effects.js?v=5d7e1040"></script>
 <script src="../looks.js?v=4eb38445"></script>
 <script src="../controller.js?v=4535fc09"></script>
-<script src="video.js?v=2709d518"></script>
-<script src="editor.js?v=ad022297"></script>
-<script src="phone.js?v=ff338569"></script>
+<script src="video.js?v=990bff57"></script>
+<script src="editor.js?v=c405383b"></script>
+<script src="phone.js?v=60515cef"></script>
 </body>
 </html>

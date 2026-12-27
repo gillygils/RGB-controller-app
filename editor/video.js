@@ -185,6 +185,13 @@ var Video = (function () {
     return { palette: palette, index: index };
   }
 
+  // A clip from colors given as one number each, frame after frame.
+  function pack(leds, ms, frames, all) {
+    var p = makePalette(all), text = "";
+    all.forEach(function (v) { text += String.fromCharCode(p.index.get(v)); });
+    return { ms: ms, frames: frames, leds: leds.slice(), palette: p.palette, data: btoa(text) };
+  }
+
   function frameCount() { return Math.max(1, Math.round(opt.length / opt.ms)); }
   function bytes() { return frameCount() * ids.length + ids.length * 7 + 800; }
 
@@ -199,9 +206,7 @@ var Video = (function () {
         ids.forEach(function (id) { var c = preview[id]; all.push(c[0] << 16 | c[1] << 8 | c[2]); });
         if (f % 5 === 0) { note.textContent = "Reading frame " + (f + 1) + " of " + frames; api.render(); }
       }
-      var p = makePalette(all), text = "";
-      all.forEach(function (v) { text += String.fromCharCode(p.index.get(v)); });
-      var clip = { ms: opt.ms, frames: frames, leds: ids.slice(), palette: p.palette, data: btoa(text) };
+      var clip = pack(ids, opt.ms, frames, all);
       var name = src.name.replace(/\.[a-z0-9]+$/i, "").slice(0, 24);
       close();
       api.add(clip, name, frames * opt.ms);
@@ -311,6 +316,7 @@ var Video = (function () {
       });
       ["pointerup", "pointercancel"].forEach(function (t) { window.addEventListener(t, function () { grab = null; }); });
     },
+    pack: pack, LIMIT: LIMIT,
     active: function () { return !!src; },
     title: function () { return src ? src.name : ""; },
     // Two fingers: move and resize the picture.
