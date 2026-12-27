@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>RGB Controller</title>
-<link rel="stylesheet" href="style.css?v=193152e5">
+<link rel="stylesheet" href="style.css?v=90dec775">
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -59,6 +59,7 @@
       <div class="deck-space" id="deck-space"></div>
       <div class="page" id="scene-page">
         <div id="mine" class="hidden">
+          <button class="btn btn-primary btn-full studio-btn" id="studio-btn">Open the Studio</button>
           <div id="anim-list" class="anim-list"></div>
           <label class="btn btn-full anim-open">Open animation file<input type="file" id="anim-file" accept=".json,application/json" hidden></label>
         </div>
@@ -186,7 +187,7 @@
         </div>
 
         <h2>About</h2>
-        <div class="row">App version<span class="value" id="app-build">9cc837</span></div>
+        <div class="row">App version<span class="value" id="app-build">0937b9</span></div>
         <div class="row">Firmware<span class="value" id="firmware-ver">--</span></div>
         <div class="row">Controller<span class="value" id="hw-name">--</span></div>
         <button class="row" id="credits-btn">Credits<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -296,6 +297,9 @@
 
   </div>
 
+<!-- The Animation Studio opens in here, on top of the app -->
+<div id="studio" class="studio hidden"></div>
+
 <div id="toast" class="toast hidden" role="status"></div>
 
 <script src="effects.js?v=5d7e1040"></script>
@@ -303,6 +307,6 @@
 <script src="controller.js?v=4535fc09"></script>
 <script src="garage.js?v=c7811e9b"></script>
 <script src="car.js?v=8b6d8e9e"></script>
-<script src="app.js?v=f334fd6b"></script>
+<script src="app.js?v=1205d856"></script>
 </body>
 </html>

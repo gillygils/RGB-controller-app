@@ -147,6 +147,12 @@ small { display: block; font-size: .9rem; font-weight: 400; color: var(--muted);
 .anim-item.active .device-name { font-weight: 600; }
 .anim-item.active .device-rssi { color: #fff; }
 
+.studio-btn { margin-top: 10px; }
+/* The padding is only there to be read: the Studio keeps clear of the same edges. */
+.studio { position: fixed; z-index: 100; inset: 0; padding: var(--safe-top) 0 var(--safe-bottom); background: #000; }
+.studio iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.in-studio { overflow: hidden; }
+
 /* ── Rows ── */
 .row {
   display: flex;

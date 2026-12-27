@@ -314,6 +314,7 @@
   $("p-to-scan").addEventListener("click", function () { closeSheet(); St.setMode("map"); });
   $("p-home").addEventListener("click", function (e) {      // from the scan back to the animation, else back to the app
     if (S.mode === "map") { e.preventDefault(); St.scanTo(-1); St.setMode("animate"); }
+    else if (St.host) { e.preventDefault(); St.host.close(); }
   });
   $("btn-start-scan").addEventListener("click", function (e) {
     if (S.phone && !S.conn) { e.stopImmediatePropagation(); openSheet("connect"); }

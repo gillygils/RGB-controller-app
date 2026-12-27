@@ -77,6 +77,16 @@
   // these hooks; everything about the animation itself is the same code.
   var phoneQuery = window.matchMedia("(max-width: 700px), (max-height: 500px) and (pointer: coarse)");
   S.phone = phoneQuery.matches;
+  // Inside the phone app the Studio uses the app's connection, see openStudio() in app.js.
+  var host = null;
+  try { host = window.parent !== window && window.parent.StudioHost || null; } catch (e) {}
+  function edges() {
+    if (!host) return;
+    var e = host.edges(), css = document.documentElement.style;
+    css.setProperty("--safe-top", e.top); css.setProperty("--safe-bottom", e.bottom);
+  }
+  edges();
+  window.addEventListener("resize", edges);
   function none() {}
   var hooks = { layout: none, pop: none, refresh: none, mode: none, conn: none, say: none, playing: none, view: none, connect: none, video: none, scan: none, tapBlock: none, added: none, ask: null };
   function tell(text) { if (S.phone) hooks.say(text); else alert(text); }
@@ -2170,32 +2180,34 @@
     if (S.conn) return;
     document.getElementById("ctl-label").textContent = "Connecting...";
     try {
-      var c = await RGB["connect" + kind]();
-      S.conn = c;
-      S.output = 0;
-      c.on("state", updateConnUI);
-      c.on("outputs", updateConnUI);
-      // Live preview would paint over a scene picked on the phone, so give way.
-      var playing = JSON.stringify([c.state.look, c.state.anim]);
-      c.on("state", function (s) {
-        var now = JSON.stringify([s.look, s.anim]), other = now !== playing && !saving && (s.look || s.anim);
-        playing = now;
-        if (!other || !liveSent) return;
-        liveCheck.checked = S.livePreview = false;
-        S.probe = -1; S.scanning = S.mapHold = false; updateScanUI(); render();
-        sendStatus.style.color = "";
-        sendStatus.textContent = "\u201c" + (s.anim || s.look.name) + "\u201d was started from the phone app, so live preview stepped aside. Switch it on to take the lights back.";
-        hooks.say(sendStatus.textContent);
-      });
-      c.on("close", function () {
-        if (S.conn !== c) return;
-        S.conn = null; S.probe = -1; S.scanning = false; liveSent = null;
-        updateScanUI(); updateConnUI(); render();
-      });
+      use(host ? await host.connect(kind) : await RGB["connect" + kind]());
     } catch (e) {
       if (!RGB.cancelled(e)) notice(e.message);
     }
     updateConnUI();
+  }
+  function use(c) {
+    S.conn = c;
+    S.output = 0;
+    c.on("state", updateConnUI);
+    c.on("outputs", updateConnUI);
+    // Live preview would paint over a scene picked on the phone, so give way.
+    var playing = JSON.stringify([c.state.look, c.state.anim]);
+    c.on("state", function (s) {
+      var now = JSON.stringify([s.look, s.anim]), other = now !== playing && !saving && (s.look || s.anim);
+      playing = now;
+      if (!other || !liveSent) return;
+      liveCheck.checked = S.livePreview = false;
+      S.probe = -1; S.scanning = S.mapHold = false; updateScanUI(); render();
+      sendStatus.style.color = "";
+      sendStatus.textContent = "\u201c" + (s.anim || s.look.name) + "\u201d was started from the phone app, so live preview stepped aside. Switch it on to take the lights back.";
+      hooks.say(sendStatus.textContent);
+    });
+    c.on("close", function () {
+      if (S.conn !== c) return;
+      S.conn = null; S.probe = -1; S.scanning = false; liveSent = null;
+      updateScanUI(); updateConnUI(); render();
+    });
   }
   ctlBtn.addEventListener("click", function (e) { e.stopPropagation(); ctlMenu.classList.toggle("hidden"); });
   document.addEventListener("click", function (e) { if (!ctlMenu.contains(e.target)) ctlMenu.classList.add("hidden"); });
@@ -2482,6 +2494,12 @@
   countLeds();
   renderBlockProps();
   updateZoom();
+  if (host) {
+    var lent = host.conn();
+    if (lent) use(lent);
+    document.getElementById("btn-back").classList.remove("hidden");
+    document.getElementById("btn-back").addEventListener("click", host.close);
+  }
   updateConnUI();
   reopen();
   if (S.phone && S.mode === "layout") setMode("animate");
@@ -2495,7 +2513,7 @@
     fitView(); render();
   });
   window.Studio = {
-    S: S, hooks: hooks, TL: TL, presets: PRESETS, setMode: setMode, openPop: openPop, closePop: closePop, popOpen: popOpen, selectBlock: selectBlock, deleteBlock: deleteBlock,
+    host: host, S: S, hooks: hooks, TL: TL, presets: PRESETS, setMode: setMode, openPop: openPop, closePop: closePop, popOpen: popOpen, selectBlock: selectBlock, deleteBlock: deleteBlock,
     topBlockAt: topBlockAt, updateSelCount: updateSelCount, render: render, refreshAnim: refreshAnim, renderTimeline: renderTimeline, scanTo: scanTo, firstLed: firstLed, worldToScreen: worldToScreen,
     fit: function () { S.zoomed = false; fitView(); render(); hooks.view(); }
   };

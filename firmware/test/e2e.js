@@ -546,6 +546,35 @@ function fakePorts(ids) {
       await st.close(); await h.end();
     },
 
+    async "Studio button in the phone app: one Bluetooth connection for both"() {
+      const h = await board(), ctx = await browser.newContext(devices["Pixel 7"]), ph = await open(ctx, "app studio", "/", h, [2]);
+      const st = ph.frameLocator("#studio iframe"), up = () => until("Studio is up", () => ph.evaluate(() => { const f = document.querySelector("#studio iframe"); return f && f.contentWindow.Studio && f.contentWindow.document.body.dataset.mode; }));
+      await ph.evaluate(() => { const ask = navigator.bluetooth.requestDevice; window.asked = 0; navigator.bluetooth.requestDevice = o => { window.asked++; return ask(o); }; });
+      const inside = f => ph.evaluate("(f => (" + f + ")(f.contentWindow))(document.querySelector('#studio iframe'))");
+      // Connecting from inside the Studio connects the app.
+      await ph.click("[data-cat=Mine]"); await ph.click("#studio-btn"); await up(); assert(await st.locator("#p-nav").isVisible());
+      await st.locator("#file-input").setInputFiles(file(project)); await until("opened", () => inside("w => w.Studio.S.blocks.length === 2"));
+      await st.locator("#p-link").click(); await st.locator("[data-connect=BLE]").click(); await until("connected", async () => (await st.locator("#p-link-name").textContent()) === "OCC-RGB-TEST");
+      await until("live from inside the app", async () => shows(await h.dump()));
+      await st.locator("#btn-send").click(); await until("saved", async () => /^Saved/.test(await st.locator("#p-toast").textContent()));
+      // Back: still connected, and the new animation is in the list, playing.
+      await st.locator("#p-home").click(); await until("closed", async () => !(await ph.isVisible("#studio")));
+      assert.strictEqual(await ph.textContent("#conn-label"), "Connected"); await until("listed as playing", async () => /Night Drive.*Playing/.test(await ph.textContent("#anim-list")));
+      // Again with a scene on: no second pairing, the Studio takes the lights, the phone's back button gives them back.
+      await ph.click("[data-cat=All]"); await ph.click("[data-scene='Solid Green']").catch(() => ph.click("[data-scene=Fire]")); await until("a scene", async () => h.last.look); const scene = h.last.look.name;
+      await ph.click("[data-cat=Mine]"); await ph.click("#studio-btn"); await up(); assert.strictEqual(await st.locator("#p-link-name").textContent(), "OCC-RGB-TEST"); assert.strictEqual(await inside("w => w.Studio.S.blocks.length"), 2);
+      await until("live again", async () => shows(await h.dump())); if (shots) await ph.screenshot({ path: shots + "/phone-in-studio.png" });
+      await ph.goBack(); await until("closed by back", async () => !(await ph.isVisible("#studio"))); await until("scene is back", async () => !h.last.live && h.last.look && h.last.look.name === scene && !shows(await h.dump()));
+      assert.strictEqual(await ph.evaluate(() => window.asked), 1, "paired once"); assert(new URL(ph.url()).pathname === "/");
+      // Disconnecting in the Studio disconnects the app, and opening it a few times leaves nothing behind.
+      for (let i = 0; i < 3; i++) { await ph.click("#studio-btn"); await up(); await st.locator("#p-home").click(); await until("closed", async () => !(await ph.isVisible("#studio"))); }
+      await ph.click("#studio-btn"); await up(); await st.locator("#p-link").click(); await st.locator("#ctl-disconnect").click(); await until("Studio knows", async () => (await st.locator("#p-link-name").textContent()) === "Not connected");
+      await st.locator("#p-close").click(); await st.locator("#p-home").click(); await until("app knows", async () => (await ph.textContent("#conn-label")) === "Disconnected");
+      // On a wide screen the full Studio opens, with a way back.
+      await ph.setViewportSize({ width: 1280, height: 800 }); await ph.click("#studio-btn"); await up(); assert(await st.locator("#properties").isVisible()); await st.locator("#btn-back").click(); await until("closed", async () => !(await ph.isVisible("#studio")));
+      await h.end();
+    },
+
     async "exported file opened on the phone, sent by Bluetooth"() {
       const h = await board(), ctx = await browser.newContext(devices["Pixel 7"]), ph = await open(ctx, "phone2", "/", h, [2]);
       const desk = await browser.newContext(), st = await open(desk, "studio2", "/editor/");
