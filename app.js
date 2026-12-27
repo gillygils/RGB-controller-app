@@ -11,6 +11,9 @@
       speeds: {},          // scene name -> speed, when it is not the normal 5
       favorites: [],
       car: "front",        // which picture in garage.js; front is the Golf
+      paint: "",           // its color, "#rrggbb"; empty is graphite, as in the pictures
+      rims: "",            // the style, from RIMS below; empty is the car's own
+      rimColor: "",        // "#rrggbb"; empty is as the rims come
       power: true,
       brightness: 80,
       speed: 5,
@@ -1087,7 +1090,7 @@
     img.loading = "lazy"; img.alt = ""; img.width = 104; img.height = 56; img.src = "car/small/" + c.id + ".jpg";
     text.appendChild(make("small", "", c.years));
     el.appendChild(img); el.appendChild(text);
-    el.addEventListener("click", function () { state.car = c.id; save(); renderCar(); });
+    el.addEventListener("click", function () { state.car = c.id; save(); renderCar(); renderPaint(); renderRims(); });
     document.getElementById("car-list").appendChild(el);
     g.items.push({ c: c, el: el });
   });
@@ -1110,6 +1113,92 @@
     document.getElementById("car-empty").classList.toggle("hidden", any);
   }
   carSearch.addEventListener("input", renderCar);
+
+  // ── Its paint ──
+  // "" is the car as it is in its picture: graphite, but for the few with a coat of their own in garage.js.
+  var GRAPHITE = "#4c4e52", PAINTS = [["Graphite", ""], ["Graphite", GRAPHITE], ["Black", "#0a0a0c"], ["White", "#eceded"], ["Silver", "#a9adb2"], ["Sand", "#a08c68"], ["Red", "#b8101a"], ["Burgundy", "#560a18"], ["Orange", "#e2570f"],
+    ["Yellow", "#e8b40a"], ["Lime", "#86b81a"], ["Racing green", "#0f4a2a"], ["Turquoise", "#0f9c9a"], ["Sky blue", "#5a9ccc"], ["Blue", "#1648b8"], ["Navy", "#0c1c4a"], ["Purple", "#5a2a9a"], ["Pink", "#d84a86"]];
+  var paintBox = document.getElementById("paints"), ownPaint = make("input");
+  function usePaint(hex) {
+    state.paint = hex; save(); renderPaint();
+  }
+  PAINTS.forEach(function (p) {
+    var el = make("button", "paint"), ball = make("i");
+    el.dataset.paint = p[1]; ball.style.backgroundColor = p[1] || GRAPHITE;
+    el.appendChild(ball); el.appendChild(make("span", "", p[0]));
+    el.addEventListener("click", function () { usePaint(p[1]); });
+    paintBox.appendChild(el);
+  });
+  (function () {
+    var el = make("label", "paint");
+    ownPaint.type = "color"; ownPaint.id = "paint-own"; ownPaint.value = "#8a1fd0";
+    ownPaint.addEventListener("input", function () { usePaint(ownPaint.value); });
+    el.appendChild(ownPaint); el.appendChild(make("span", "", "Your own"));
+    paintBox.appendChild(el);
+  })();
+  function renderPaint() {
+    var known = false, coat = myCar().coat, first = paintBox.firstChild, hex = !coat && state.paint === GRAPHITE ? "" : state.paint;
+    first.lastChild.textContent = coat ? "Original" : "Graphite";
+    first.firstChild.style.backgroundColor = coat ? "rgb(" + coat.slice(0, 3).map(function (v) { return Math.round(255 * Math.pow(Math.min(1, v * 2.2), 1 / 2.2)); }) + ")" : GRAPHITE;
+    first.nextSibling.classList.toggle("hidden", !coat);
+    Object.keys(cars).forEach(function (k) { cars[k].paint(hex); });
+    paintBox.querySelectorAll("button").forEach(function (b) {
+      var on = b.dataset.paint === hex; known = known || on;
+      b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+    });
+    ownPaint.parentNode.classList.toggle("active", !known);
+    if (!known) ownPaint.value = hex;
+  }
+  // ── Its rims ── (each 3D model is on Sketchfab under CC BY 4.0: key, name here, maker, name there, id there)
+  var RIMS = [["mesh", "Mesh", "Lexyc16", "BBS LM", "93fbcf56ebab4be99f00b8b1246b6010"], ["lip", "Deep mesh", "TinoD2", "BBS RS16 Tuner Car Wheel", "4e50d45e5ff04d00927a50c150e088c1"],
+    ["star", "Star", "Juff22", "Work Equip 03 Wheel", "014a2475020b4d44b2fa8461d7a26c1a"], ["deep", "Deep dish", "alexanderlyreo", "Work Meister S1 3P Wheel", "7205c04f3cb24a7dbdaf6a304fb31f21"],
+    ["five", "Five spoke", "tomkart", "OZ Rim - Rally Car", "7f01c0ed691d4b93abb10a5e6d8982ee"], ["six", "Six spoke", "afiqshahid", "Rim TE37", "e82e2316fd3947f2a1726256a4fe89cb"],
+    ["nine", "Nine spoke", "sheldonj99", "Wheels - Work Emotion Inspired Rim", "da4ae0485d014d688641f1b94567bc1b"], ["track", "Track", "rprispil", "[Free] Racing Car Wheel #01", "1fb3d9967a514050aa20cf36d20cbba1"],
+    ["split", "Split spoke", "flathat3d", "Enkei Nt03+m Wheels", "6d31c56557b945a5abd4015884461dc4"], ["rally", "Rally", "jpepe", "Fifteen52 Inspired rally rim", "a0c9aae9fb5d4a2fbf8c2152ff64b47f"],
+    ["hex", "Hex", "LagzDesign", "Concept car Rim", "e36860f9f8de4d8e8429cb07007142f2"], ["steel", "Steelies", "abbasrameez12", "Rim 3D models", "ee376006aa21464fb21025edb7c9b703"]];
+  var RIM_COLORS = [["As they come", ""], ["Silver", "#c4c6ca"], ["Gunmetal", "#4a4d54"], ["Black", "#101013"], ["White", "#f0f1f2"], ["Gold", "#c08a2c"], ["Bronze", "#80522a"], ["Red", "#b8101a"], ["Blue", "#1648b8"]];
+  var rimStyles = document.getElementById("rim-styles"), rimColors = document.getElementById("rim-colors"), ownRim = make("input");
+  function useRims(style, hex) { state.rims = style; state.rimColor = hex; save(); renderRims(); }
+  function choice(box, name, look, use) {
+    var el = make("button", "paint"); el.appendChild(look); el.appendChild(make("span", "", name)); el.addEventListener("click", use); box.appendChild(el); return el;
+  }
+  (function () {
+    var own = make("i", "rim own");
+    choice(rimStyles, "Its own", own, function () { useRims("", myCar().own ? state.rimColor : ""); }).dataset.rims = "";
+    RIMS.forEach(function (r, i) {
+      var pic = make("i", "rim"); pic.style.backgroundPosition = i / (RIMS.length - 1) * 100 + "% 0";
+      choice(rimStyles, r[1], pic, function () { useRims(r[0], state.rimColor); }).dataset.rims = r[0];
+      var box = make("div", "credit"); box.appendChild(make("b", "", r[1])); box.appendChild(make("span", "", "\u201c" + r[3] + "\u201d by " + r[2] + ", on Sketchfab, logos taken off")); box.appendChild(make("br"));
+      [["View the original", "https://sketchfab.com/3d-models/" + r[4]], ["CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"]].forEach(function (l) { var a = make("a", "", l[0]); a.href = l[1]; a.target = "_blank"; a.rel = "noopener"; box.appendChild(a); });
+      document.getElementById("rim-credits").appendChild(box);
+    });
+    RIM_COLORS.forEach(function (c) {
+      var ball = make("i", c[1] ? "" : "rim own"); if (c[1]) ball.style.backgroundColor = c[1];
+      choice(rimColors, c[0], ball, function () { useRims(state.rims, c[1]); }).dataset.color = c[1];
+    });
+    var el = make("label", "paint");
+    ownRim.type = "color"; ownRim.id = "rim-own"; ownRim.value = "#8a1fd0"; ownRim.addEventListener("input", function () { useRims(state.rims, ownRim.value); });
+    el.appendChild(ownRim); el.appendChild(make("span", "", "Your own")); rimColors.appendChild(el);
+  })();
+  function renderRims() {
+    var car = myCar(), known = false, fixed = !state.rims && !car.own;
+    Object.keys(cars).forEach(function (k) { cars[k].wheels(state.rims, state.rimColor); });
+    rimStyles.querySelectorAll("button").forEach(function (b) { var on = b.dataset.rims === state.rims; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); });
+    rimColors.querySelectorAll("button").forEach(function (b) { var on = b.dataset.color === state.rimColor; known = known || on; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); });
+    ownRim.parentNode.classList.toggle("active", !known); if (!known) ownRim.value = state.rimColor;
+    rimColors.classList.toggle("dim", fixed); rimColors.querySelectorAll("button, input").forEach(function (b) { b.disabled = fixed; });
+    document.getElementById("rim-note").textContent = fixed ? "This car's own rims keep their color. Pick another style to color it." : "Rims show from the front and side, on Scenes.";
+    document.querySelector("[data-part=rims]").classList.toggle("hidden", !car.wheels);
+    if (!car.wheels && !document.getElementById("part-rims").classList.contains("hidden")) document.querySelector("[data-part=car]").click();
+  }
+  document.getElementById("car-parts").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-part]"); if (!b) return;
+    this.querySelectorAll("button").forEach(function (x) {
+      x.classList.toggle("active", x === b); x.setAttribute("aria-pressed", String(x === b));
+      document.getElementById("part-" + x.dataset.part).classList.toggle("hidden", x !== b);
+    });
+    window.scrollTo(0, 0);
+  });
   var ours = [];
   GARAGE.forEach(function (c) {
     if (c.by === "Claude" && !c.uid) { ours.push(carTitle(c)); return; }     // these share one entry, below
@@ -1129,7 +1218,7 @@
     oursBox.appendChild(make("span", "", "Modeled from scratch for this app, from published measurements and reference photos: " + ours.join(", ") + "."));
     document.getElementById("car-credits").insertBefore(oursBox, document.getElementById("car-credits").firstChild);
   }
-  renderCar();
+  renderCar(); renderPaint(); renderRims();
 
   // ── Scenes: the car stays in view ──
   // The top of the page is fixed. The first bit of scrolling makes it shorter

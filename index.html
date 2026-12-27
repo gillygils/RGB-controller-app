@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>RGB Controller</title>
-<link rel="stylesheet" href="style.css?v=90dec775">
+<link rel="stylesheet" href="style.css?v=bdaae30e">
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -187,7 +187,7 @@
         </div>
 
         <h2>About</h2>
-        <div class="row">App version<span class="value" id="app-build">0937b9</span></div>
+        <div class="row">App version<span class="value" id="app-build">3adab7</span></div>
         <div class="row">Firmware<span class="value" id="firmware-ver">--</span></div>
         <div class="row">Controller<span class="value" id="hw-name">--</span></div>
         <button class="row" id="credits-btn">Credits<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -199,11 +199,24 @@
       <div class="page">
         <button class="back" id="car-back"><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Settings</button>
         <h1>Your car</h1>
-        <div class="car-stage"><canvas class="car" id="car-preview" role="img" aria-label="The car you chose, lit by what is playing"></canvas></div>
+        <div class="car-stage"><canvas class="car" id="car-preview" role="img" aria-label="The car you chose, lit by what is playing"></canvas>
+          <div class="tabs" id="car-parts" role="group" aria-label="What to change"><button class="active" aria-pressed="true" data-part="car">Car</button><button aria-pressed="false" data-part="paint">Paint</button><button aria-pressed="false" data-part="rims">Rims</button></div></div>
+        <div id="part-car">
         <input type="search" id="car-search" class="car-search" placeholder="Search make or model" aria-label="Search cars" autocomplete="off">
         <div id="car-list"></div>
         <p class="hint hidden" id="car-empty">No car matches that yet.</p>
         <p class="hint">Your car shows on Scenes and Driving. Friend line-ups show the Golf for now.</p>
+        </div>
+        <div id="part-paint" class="hidden">
+          <div class="paints" id="paints" role="group" aria-label="Paint color"></div>
+          <p class="hint">Only the paint changes. Glass, wheels and lights stay as they are.</p>
+        </div>
+        <div id="part-rims" class="hidden">
+          <div class="paints" id="rim-styles" role="group" aria-label="Rims"></div>
+          <h2>Rim color</h2>
+          <div class="paints" id="rim-colors" role="group" aria-label="Rim color"></div>
+          <p class="hint" id="rim-note"></p>
+        </div>
       </div>
     </section>
 
@@ -270,6 +283,8 @@
         <h2>Cars</h2>
         <p class="hint">The 3D models were changed for this app: most were repainted, badges, plates and lettering were taken off, and they were relit and turned into pictures. Makes and models are named only to say which car it is.</p>
         <div id="car-credits"></div>
+        <h2>Rims</h2>
+        <div id="rim-credits"></div>
         <h2>Lettering</h2>
         <div class="credit"><b>Instrument Sans</b><span>The Instrument Sans Project Authors</span>
           <p>The typeface used across the app.</p>
@@ -305,8 +320,8 @@
 <script src="effects.js?v=5d7e1040"></script>
 <script src="looks.js?v=4eb38445"></script>
 <script src="controller.js?v=4535fc09"></script>
-<script src="garage.js?v=c7811e9b"></script>
-<script src="car.js?v=8b6d8e9e"></script>
-<script src="app.js?v=1205d856"></script>
+<script src="garage.js?v=757e7972"></script>
+<script src="car.js?v=06ca1b3a"></script>
+<script src="app.js?v=05e1e027"></script>
 </body>
 </html>

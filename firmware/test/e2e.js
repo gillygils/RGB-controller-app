@@ -665,10 +665,17 @@ function fakePorts(ids) {
       // Your car: the Golf until another one is chosen, and the choice is remembered.
       await ph.click("[data-tab=settings]"); assert(/Golf/.test(await ph.textContent("#car-name")));
       await ph.click("#car-btn"); assert.strictEqual(await ph.locator(".car-item.active").getAttribute("data-car"), "front");
-      assert.deepStrictEqual(await ph.evaluate(async () => { const bad = []; for (const c of GARAGE) for (const f of [c.id, c.id + "-lights", "small/" + c.id].concat(c.back ? [c.back, c.back + "-lights"] : [])) if (!(await fetch("car/" + f + ".jpg", { method: "HEAD" })).ok) bad.push(f); return bad; }), [], "every car has its pictures");
+      assert.deepStrictEqual(await ph.evaluate(async () => { const bad = []; for (const c of GARAGE) await Promise.all([c.id, c.id + "-lights", "small/" + c.id, "paint/" + c.id].concat(c.back ? [c.back, c.back + "-lights", "paint/" + c.back] : [], c.wheels ? [...document.querySelectorAll("#rim-styles [data-rims]")].map(b => b.dataset.rims || c.own && "stock").filter(Boolean).map(r => "rims/" + c.id + "-" + r) : []).map(async f => { if (!(await fetch("car/" + f + ".jpg", { method: "HEAD" })).ok) bad.push(f); })); return bad; }), [], "every car has its pictures, its paint and its rims");
+      assert.deepStrictEqual(await ph.evaluate(() => GARAGE.filter(c => !c.wheels !== (c.make === "Bikes")).map(c => c.id)), [], "every car can change its rims, bikes cannot");
       await ph.fill("#car-search", "audi r8"); assert(await ph.locator(".car-item:not(.hidden)").count() === 2); await ph.fill("#car-search", "zzz"); assert(await ph.isVisible("#car-empty")); await ph.fill("#car-search", "rx-7 fd");
       await ph.click(".car-item:not(.hidden)"); await ph.click("#car-back"); assert(/RX-7 \(FD\)/.test(await ph.textContent("#car-name")));
-      await ph.reload(); assert(/RX-7 \(FD\)/.test(await ph.textContent("#car-name")), "remembered");
+      // Its paint and rims: also remembered. A bike has no rims to change.
+      await ph.click("#car-btn"); await ph.click("[data-part=paint]"); await ph.click("[data-paint='#b8101a']"); await ph.click("[data-part=rims]"); await ph.click("[data-rims=mesh]"); await ph.click("#rim-colors [data-color='#c08a2c']");
+      const picked = () => ph.evaluate(() => ["#paints", "#rim-styles", "#rim-colors"].map(b => [...document.querySelectorAll(b + " .active")].map(e => e.textContent).join()));
+      assert.deepStrictEqual(await picked(), ["Red", "Mesh", "Gold"]);
+      await ph.reload(); assert(/RX-7 \(FD\)/.test(await ph.textContent("#car-name")), "remembered"); assert.deepStrictEqual(await picked(), ["Red", "Mesh", "Gold"], "remembered");
+      await ph.click("[data-tab=settings]"); await ph.click("#car-btn"); await ph.click("[data-part=car]"); await ph.fill("#car-search", "mt-07"); await ph.click(".car-item:not(.hidden)"); assert(!(await ph.isVisible("[data-part=rims]")) && await ph.isVisible("[data-part=paint]"));
+      await ph.click("#car-back");
       await ph.click("[data-tab=settings]"); await ph.click("#credits-btn"); assert(await ph.isVisible("text=nickbroad") && await ph.isVisible("text=Lexyc16 >> nth=0")); await ph.click("[data-tab=scenes]"); await ph.click("[data-scene=Police]");
       // Scrolling keeps the car in view, and starting a scene doesn't move the list.
       await ph.setViewportSize({ width: 390, height: 700 }); await ph.click("[data-cat=All]");
