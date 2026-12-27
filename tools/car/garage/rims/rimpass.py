@@ -16,7 +16,7 @@ def RIMS(n,info,count,act,base):
     from bpy_extras.object_utils import world_to_camera_view as wv
     D=bpy.data;S=bpy.context.scene;R=S.render;t0=time.time();hid=[o for o in D.objects if o.type=="MESH" and max(o.dimensions)>15]
     for o in hid: o.hide_set(True)
-    W=wheel.tidy(wheel.find())
+    wheel.KEY=PRE+n;W=wheel.tidy(wheel.find())
     for o in hid: o.hide_set(False)
     if len(W)<2: print("RIMS",PRE+n,"no wheels",len(W),flush=True);return
     for o in base: o.data.color=(1,1,1)

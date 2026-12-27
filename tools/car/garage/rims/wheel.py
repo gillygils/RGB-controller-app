@@ -73,6 +73,7 @@ def ray_dir(S,dg,o,d):
     if not ok: return None
     m=ob.data.materials[ob.data.polygons[ix].material_index] if ob.data.materials and ob.data.polygons[ix].material_index<len(ob.data.materials) else None
     return ob.name,m.name if m else "",p
+KEY="";SIZE={"r_tt1":.80}                                 # set by hand where the tyre and the rim cannot be told apart
 LIB="/tmp/claude-0/s/462911085653/scratchpad/rims/rims.blend"
 def tidy(W):                                            # the two wheels agree on size; a tyre that shares its material with the rim has no edge to find
     ok=[w for w in W if .25<w["R"]<.42];
@@ -98,6 +99,7 @@ def tidy(W):                                            # the two wheels agree o
         if all(q) and abs(e[0]-e[1])>.05: i=int(W[1]["spread"]>W[0]["spread"]);W[i]["rin"]=round(W[1-i]["rin"]/W[1-i]["R"]*W[i]["R"],4)      # keep the one that was the same all the way round
         if q[0]!=q[1]: g,b=(W[0],W[1]) if q[0] else (W[1],W[0]);b["rin"]=round(g["rin"]/g["R"]*b["R"],4);b["out"]=b["out"] if b["out"]>.06 else g["out"]
     for w in W:
+        if KEY in SIZE: w["rin"]=round(w["R"]*SIZE[KEY],4);continue
         if not sure(w):                                 # then the rim sits flush with the side of the tyre
             w["rin"]=round(w["R"]*.74,4);w["guess"]=1;a=Vector(w["a"]);C=Vector(w["c"]);u=Vector((-a.y,a.x,0));z=Vector((0,0,1));d=[]
             for q in (.79,.82,.85):
