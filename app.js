@@ -56,6 +56,10 @@
 
   async function connect(kind) {
     if (conn) return;
+    try { await link(kind); }
+    catch (e) { if (!RGB.cancelled(e)) toast(e.message); }
+  }
+  async function link(kind) {
     document.getElementById("conn-info").textContent = "Connecting...";
     try {
       var c = await RGB["connect" + kind]();
@@ -70,11 +74,49 @@
       });
       applyState(c.state);
       await refreshAnims();
-    } catch (e) {
-      if (!RGB.cancelled(e)) toast(e.message);
-    }
-    updateConnectionUI();
+    } finally { updateConnectionUI(); }
   }
+
+  // ── The Animation Studio, on top of the app ──
+  // Leaving this page would drop the Bluetooth connection, so the Studio opens
+  // inside it and uses the app's. It finds window.StudioHost and asks here.
+  var studio = document.getElementById("studio"), lent = null;
+  function lend() {
+    if (!conn) return null;
+    var c = conn, open = lent, copy = Object.create(c);      // the same connection, but it stops telling a closed Studio
+    copy.on = function (ev, fn) { c.on(ev, function (a) { if (lent === open) fn(a); }); return copy; };
+    return copy;
+  }
+  function openStudio() {
+    if (lent) return;
+    lent = {};
+    var f = document.createElement("iframe");
+    f.title = "Animation Studio"; f.src = "editor/";
+    studio.appendChild(f);
+    studio.classList.remove("hidden");
+    document.documentElement.classList.add("in-studio");
+    history.pushState({ studio: true }, "");        // so the phone's own back closes it too
+  }
+  function closeStudio() {
+    if (!lent) return;
+    lent = null;
+    studio.innerHTML = "";
+    studio.classList.add("hidden");
+    document.documentElement.classList.remove("in-studio");
+    if (conn) {
+      if (conn.state.live) conn.request("live.stop").catch(function () {});     // back to what was playing
+      refreshAnims();
+    }
+    measure();
+  }
+  window.StudioHost = {
+    conn: lend,
+    connect: async function (kind) { if (!conn) await link(kind); return lend(); },
+    close: function () { if (history.state && history.state.studio) history.back(); else closeStudio(); },
+    edges: function () { var s = getComputedStyle(studio); return { top: s.paddingTop, bottom: s.paddingBottom }; }
+  };
+  window.addEventListener("popstate", closeStudio);
+  document.getElementById("studio-btn").addEventListener("click", openStudio);
 
   // The controller is the source of truth: another phone, the Studio or a
   // friend's car may have changed something.
@@ -256,7 +298,7 @@
   });
   cards.forEach(function (c) { watcher.observe(c.el); });
   setInterval(function () {
-    if (document.hidden) return;
+    if (document.hidden || lent) return;
     var now = Math.floor(performance.now()), level = musicLevel(now);
     cards.forEach(function (c) {
       if (c.seen) strip(c.ctx, DOTS, function (i) { return c.draw(i, DOTS, now, level); });
@@ -559,8 +601,8 @@
       var p = document.createElement("p");
       p.className = "hint";
       p.textContent = conn
-        ? "Nothing saved yet. In the Animation Studio press Save to controller, or open an exported file here."
-        : "Connect to see what is saved on the controller, or open a file exported from the Animation Studio.";
+        ? "Nothing saved yet. Make one in the Studio and press Save, or open a Studio file here."
+        : "Connect to see what is saved on the controller, or open a Studio file.";
       animList.appendChild(p);
     }
     names.forEach(function (name) {
@@ -857,7 +899,7 @@
   }
   function groupCount() { return Math.max(2, Math.min(4, 1 + (group && group.mates ? group.mates.length : 0))); }
   setInterval(function () {
-    if (document.hidden || !document.getElementById("tab-friends").classList.contains("active")) return;
+    if (document.hidden || lent || !document.getElementById("tab-friends").classList.contains("active")) return;
     var now = Math.floor(performance.now()), n = groupCount();
     groupViews.forEach(function (g) {
       var box = g.cv.getBoundingClientRect();
@@ -1016,7 +1058,7 @@
   function drawCar() {
     var car = cars[tab], now = performance.now();
     clock += Math.min(200, now - clockAt) * RATE[state.speed - 1]; clockAt = now;
-    if (!car || document.hidden || tab !== "scenes" && tab !== "car" && window.scrollY > 420) return;
+    if (!car || document.hidden || lent || tab !== "scenes" && tab !== "car" && window.scrollY > 420) return;
     var together = tab === "friends" && !!conn && state.friendSync && state.syncCode > 0 && group && group.mates && group.mates.length > 0;
     var level = state.brightness ? .25 + state.brightness / 100 * .95 : 0;
     if (tab === "friends" && !together) {

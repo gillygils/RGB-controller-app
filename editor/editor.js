@@ -77,8 +77,18 @@
   // these hooks; everything about the animation itself is the same code.
   var phoneQuery = window.matchMedia("(max-width: 700px), (max-height: 500px) and (pointer: coarse)");
   S.phone = phoneQuery.matches;
+  // Inside the phone app the Studio uses the app's connection, see openStudio() in app.js.
+  var host = null;
+  try { host = window.parent !== window && window.parent.StudioHost || null; } catch (e) {}
+  function edges() {
+    if (!host) return;
+    var e = host.edges(), css = document.documentElement.style;
+    css.setProperty("--safe-top", e.top); css.setProperty("--safe-bottom", e.bottom);
+  }
+  edges();
+  window.addEventListener("resize", edges);
   function none() {}
-  var hooks = { layout: none, pop: none, refresh: none, mode: none, conn: none, say: none, playing: none, view: none, connect: none, video: none, scan: none, tapBlock: none, added: none, ask: null };
+  var hooks = { layout: none, pop: none, refresh: none, mode: none, conn: none, say: none, playing: none, view: none, connect: none, video: none, scan: none, tapBlock: none, added: none, picked: none, lift: none, carry: none, drop: none, ask: null };
   function tell(text) { if (S.phone) hooks.say(text); else alert(text); }
   function ask(text, yes, then) { if (S.phone) hooks.ask(text, yes, then); else if (confirm(text)) then(); }
 
@@ -507,6 +517,7 @@
       S.fresh = false;
       updateSelCount();
     }
+    if (hooks.picked()) return;            // choosing LEDs for the effect or scene list that is open
     if (selectedIds().length) openPop(0, 0); else closePop();
   }
   // Or the browser takes a quick sweep for a scroll, and ignores the tap that follows it.
@@ -924,11 +935,11 @@
   }
 
   // A clip from the video tool, as a new block on top.
-  function addClip(clip, name, length) {
+  function addClip(clip, name, length, start) {
     var colors = {};
     clip.leds.forEach(function (id) { colors[id] = "#2aa198"; });     // which LEDs; the clip has the colors
     var b = {
-      name: name, start: S.phone ? 0 : Math.round(S.playhead / 10) * 10, length: length,
+      name: name, start: S.phone ? 0 : start != null ? Math.max(0, Math.round(start)) : Math.round(S.playhead / 10) * 10, length: length,
       inType: "hold", inDur: 250, outType: "hold", outDur: 250, colors: colors, video: clip
     };
     S.blocks.unshift(b);
@@ -937,8 +948,72 @@
     S.activeBlock = 0;
     S.playhead = b.start;
     refreshAnim();
-    checkpoint();
+    if (start == null) checkpoint();       // a scene still has a few things to set
   }
+
+  // ── Scenes on chosen LEDs ──
+  // The controller plays its own scenes on a whole output. Here a scene is recorded
+  // onto the chosen LEDs as a clip, which every firmware that plays video can show.
+  // Rounds of its cycle after which a pattern repeats exactly; "all" is one round per color.
+  var REPEATS = { 2: 1, 6: 1, 12: 1, 14: 1, 19: 1, 25: 1, 27: 1, 3: "all", 4: "all", 5: "all", 7: "all", 8: "all", 9: "all", 11: "all", 17: "all", 18: "all", 24: "all" };
+  function sceneLook(s) {          // with your own colors from the phone app, if you changed them there
+    var own = null;
+    try { own = JSON.parse(localStorage.getItem("rgb-ctrl")).colors[s.name]; } catch (e) {}
+    return { fx: s.fx, colors: own && own.length ? own : s.colors, size: s.size, cycle: s.cycle, flags: s.flags };
+  }
+  function roomLeft() {
+    return S.blocks.reduce(function (left, b) {
+      return left - 60 - (b.video ? b.video.frames * b.video.leds.length + b.video.leds.length * 7 + 800 : Object.keys(b.colors).length * 7);
+    }, Video.LIMIT);
+  }
+  function addScene(name, start) {
+    var look = sceneLook(LOOKS.find(name));
+    var ids = ledsInChainOrder().map(function (l) { return l.id; }).filter(function (id) { return !count(S.selected) || S.selected[id]; }), n = ids.length;
+    if (!n) { tell("Add some LEDs in Layout mode first."); return; }
+    var draw = LOOKS.sampler(look), before = S.duration;
+    if (look.fx === 1 || look.cycle >= 60000) {        // it stands still: plain colors will do
+      var still = {};
+      ids.forEach(function (id, i) { var c = draw(i, n, 0, 0); still[id] = rgbToHex(c[0], c[1], c[2]); });
+      S.blocks.unshift({ name: name, start: S.phone ? 0 : Math.max(0, Math.round(start)), length: 3000, inType: "hold", inDur: 250, outType: "hold", outDur: 250, colors: still });
+      S.nextBlock++; S.activeBlock = 0; S.playhead = S.blocks[0].start;
+      fitDuration(blockEnd(S.blocks[0]));
+      finishScene(before);
+      return;
+    }
+    var most = Math.floor(Math.min(roomLeft() - n * 7 - 900, Math.max(16000, n * 100)) / n);
+    if (most < 12) { tell("This animation is full. Moving scenes and videos take up the controller's space, so delete or shorten one first."); return; }
+    var nc = look.colors.length - (look.flags & 8 && look.colors.length > 1 ? 1 : 0), rounds = REPEATS[look.fx] === "all" ? nc : REPEATS[look.fx];
+    var ms = look.fx === 22 ? 60 : look.cycle < 600 ? 30 : 50, loop = rounds * look.cycle, frames, blend = 0, step;
+    if (loop && loop / most <= 100) {
+      frames = Math.max(2, Math.min(most, Math.round(loop / ms)));
+      step = loop / frames; ms = Math.round(step);
+    } else {               // never quite repeats, so its end is faded into its start
+      frames = Math.min(Math.floor(most * 0.9), Math.round(Math.max(4000, Math.min(9000, look.cycle * 6)) / ms));
+      blend = Math.min(frames >> 2, Math.round(800 / ms)); step = ms;
+    }
+    var all = [];
+    for (var f = 0; f < frames; f++) {
+      for (var i = 0; i < n; i++) {
+        var c = draw(i, n, Math.floor(f * step), 0);
+        if (f < blend) {
+          var end = draw(i, n, Math.floor((frames + f) * step), 0), k = (f + 1) / (blend + 1);
+          c = c.map(function (v, j) { return Math.round(lerp(end[j], v, k)); });
+        }
+        all.push(c[0] << 16 | c[1] << 8 | c[2]);
+      }
+    }
+    addClip(Video.pack(ids, ms, frames, all), name, frames * ms * Math.max(1, Math.ceil(2500 / (frames * ms))), start);
+    finishScene(before);
+  }
+  // Scenes fill the animation: the new one runs to the end, and if it made the
+  // animation longer, whatever ran from start to end before still does.
+  function finishScene(before) {
+    var b = S.blocks[0];
+    b.length = Math.max(b.length, S.duration - b.start);
+    if (S.duration > before) S.blocks.forEach(function (o) { if (o !== b && !o.start && o.length === before) o.length = S.duration; });
+    closePop(); refreshAnim(); checkpoint(); hooks.added();
+  }
+  function count(o) { return Object.keys(o).length; }
 
   // Changes the effect on a block, filling the block with LEDs if it has none.
   function setEffect(b, type) {
@@ -969,7 +1044,7 @@
     var fx = b.effect, t = fx && FX.type(fx.type);
     var info = document.getElementById("vid-info");
     info.classList.toggle("hidden", !b.video);
-    if (b.video) info.textContent = "Video clip: " + b.video.leds.length + " LEDs, " + b.video.frames + " frames. It repeats if the block is longer than " + (b.video.frames * b.video.ms / 1000).toFixed(1) + "s.";
+    if (b.video) info.textContent = "Recorded on " + b.video.leds.length + " LEDs. It repeats every " + (b.video.frames * b.video.ms / 1000).toFixed(1) + "s for as long as the block is."; 
     document.getElementById("fx-head").classList.toggle("hidden", !!b.video);
     fxType.value = fx ? fx.type : "";
     document.getElementById("fx-opts").classList.toggle("hidden", !fx);
@@ -1020,6 +1095,44 @@
       }
     });
   }, 50);
+
+  // The scenes from the phone app, one group at a time.
+  var sceneCats = document.getElementById("scene-cats"), sceneList = document.getElementById("scene-list"), sceneTiles = [], sceneCat = "";
+  function favorites() { try { return JSON.parse(localStorage.getItem("rgb-ctrl")).favorites || []; } catch (e) { return []; } }
+  function showScenes(cat) {
+    var favs = favorites();
+    sceneCat = cat;
+    [].forEach.call(sceneCats.children, function (b) { b.classList.toggle("active", b.dataset.group === cat); });
+    sceneList.innerHTML = "";
+    // Music scenes need a microphone to follow, so they stay in the app.
+    sceneTiles = LOOKS.SCENES.filter(function (s) { return s.fx !== LOOKS.MUSIC && (cat === "Favorites" ? favs.indexOf(s.name) >= 0 : s.cat === cat); }).map(function (s) {
+      var el = document.createElement("div"), cv = document.createElement("canvas"), label = document.createElement("span");
+      el.className = "fx-tile"; el.draggable = !S.phone; el.dataset.sceneName = s.name;
+      el.title = "Drag onto the timeline, or click to add at the playhead";
+      cv.width = 160; cv.height = 8; label.textContent = s.name;
+      el.appendChild(cv); el.appendChild(label); sceneList.appendChild(el);
+      el.addEventListener("click", function () { addScene(s.name, S.playhead); });
+      el.addEventListener("dragstart", function (e) { e.dataTransfer.setData("text/plain", s.name); e.dataTransfer.effectAllowed = "copy"; S.fxDrag = "scene:" + s.name; });
+      el.addEventListener("dragend", function () { S.fxDrag = S.fxDrop = null; renderTimeline(); });
+      return { ctx: cv.getContext("2d"), draw: LOOKS.sampler(sceneLook(s)) };
+    });
+  }
+  (favorites().length ? ["Favorites"] : []).concat(LOOKS.CATS).forEach(function (cat) {
+    var b = document.createElement("button");
+    b.className = "chip"; b.textContent = cat; b.dataset.group = cat;
+    b.addEventListener("click", function () { showScenes(cat); });
+    sceneCats.appendChild(b);
+  });
+  showScenes("Popular");
+  setInterval(function () {
+    if (S.mode !== "animate" || document.hidden || !sceneList.offsetParent) return;
+    var t = Math.floor(performance.now());
+    sceneTiles.forEach(function (tile) {
+      for (var i = 0; i < 32; i++) { tile.ctx.fillStyle = "rgb(" + tile.draw(i, 32, t, 0).map(function (v) { return Math.max(26, v); }).join() + ")"; tile.ctx.fillRect(i * 5, 0, 5, 8); }
+    });
+  }, 50);
+  // What was dragged from the lists: an effect, or "scene:" and its name.
+  function dropNew(what, t) { if (what.indexOf("scene:") === 0) addScene(what.slice(6), t); else addEffect(what, t); }
 
   function selectBlock(i) {
     S.activeBlock = i;
@@ -1442,10 +1555,15 @@
       c.save();
       c.beginPath(); c.rect(TL.left, 0, w, h); c.clip();
       var x0 = tlX(b.start), bw = Math.max(4, b.length * TL.pxPerMs), x1 = x0 + bw;
+      if (held && held.up && held.b === b) c.globalAlpha = 0.25;       // it is under the finger now
       var by = y + 3, bh = TL.rowH - 6, inset = !S.phone ? 8 : active ? 18 : 12, round = S.phone ? 11 : 8;
       roundBox(c, x0, by, bw, bh, round);
       c.fillStyle = active ? "#34353a" : "#1d1e22"; c.fill();
       c.save(); c.clip();
+      if (held && !held.up && held.b === b) {       // fills up while held
+        c.fillStyle = "rgba(255,107,107,.45)";
+        c.fillRect(x0, by, bw * Math.max(0, (performance.now() - held.t0 - 350) / (HOLD - 350)), bh);
+      }
       // its LEDs, as many as there are pixels for
       var strip = stripOf(b, chain), sw = bw - inset * 2, n = Math.min(strip.length, Math.max(1, Math.floor(sw / 2)));
       if (sw > 4 && n) {
@@ -1655,7 +1773,7 @@
   // On a block: that block gets the effect. Anywhere else: a new block at that time.
   function fxDropAt(e) {
     var p = tlPos(e), hit = tlHit(p.x, p.y);
-    return { i: hit && !S.blocks[hit.i].video ? hit.i : -1, t: Math.max(0, snapTime(tlTimeRaw(p.x)).t) };
+    return { i: hit && !S.blocks[hit.i].video && S.fxDrag.indexOf("scene:") !== 0 ? hit.i : -1, t: Math.max(0, snapTime(tlTimeRaw(p.x)).t) };
   }
   tlScroll.addEventListener("dragover", function (e) {
     if (!S.fxDrag) return;
@@ -1671,7 +1789,7 @@
     var at = fxDropAt(e), type = S.fxDrag;
     S.fxDrag = S.fxDrop = null;
     if (at.i >= 0) { setEffect(S.blocks[at.i], type); selectBlock(at.i); }
-    else addEffect(type, at.t);
+    else dropNew(type, at.t);
   });
   container.addEventListener("dragover", function (e) {
     if (S.fxDrag) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }
@@ -1679,7 +1797,7 @@
   container.addEventListener("drop", function (e) {
     if (!S.fxDrag) return;
     e.preventDefault();
-    addEffect(S.fxDrag, S.playhead);
+    dropNew(S.fxDrag, S.playhead);
     S.fxDrag = null;
   });
 
@@ -1687,6 +1805,23 @@
   // The ruler moves the playhead. The selected block moves and stretches. Anywhere
   // else a drag scrolls and a tap selects. Two fingers zoom.
   var tlTouch = null;
+  // Holding a block still for this long lifts it off the timeline, to drag to the trash.
+  var HOLD = 3000, held = null;        // held: {b, t0, up}
+  function holdStart(b) {
+    var me = held = { b: b, t0: performance.now(), up: false };
+    (function wait() {
+      if (held !== me || me.up) return;
+      if (performance.now() - me.t0 >= HOLD) {
+        me.up = true;
+        S.tlDrag = null; S.dragMode = "lift";
+        if (navigator.vibrate) navigator.vibrate(30);
+        hooks.lift(b, stripOf(b, ledsInChainOrder()), tlTouch.x, tlTouch.y);
+      }
+      renderTimeline();
+      requestAnimationFrame(wait);
+    })();
+  }
+  function holdEnd() { if (!held) return; var was = held; held = null; if (was.up) hooks.drop(); renderTimeline(); }
   function tlTouchDown(e) {
     var p = tlPos(e), hit = tlHit(p.x, p.y);
     if (p.y < tlScroll.scrollTop + TL.headerH) { setPlayhead(tlTime(p.x)); S.dragging = true; S.dragMode = "playhead"; return; }
@@ -1697,16 +1832,23 @@
       S.dragMode = "blockDrag";
     } else S.dragMode = "tlPan";
     S.dragging = true;
+    if (hit) holdStart(S.blocks[hit.i]);
   }
-  function tlTouchUp() {
-    var t = tlTouch; tlTouch = null;
-    if (S.dragMode === "tlPan") { S.dragging = false; S.dragMode = null; }
+  function tlTouchUp(e) {
+    var t = tlTouch, h = held; tlTouch = null;
+    if (S.dragMode === "tlPan" || S.dragMode === "lift") { S.dragging = false; S.dragMode = null; }
+    if (h) {
+      var gone = h.up && e.type === "pointerup" && hooks.carry(e.clientX, e.clientY);
+      holdEnd();
+      if (gone) { deleteBlock(S.blocks.indexOf(h.b)); hooks.say("Deleted \u201c" + h.b.name + "\u201d. Undo brings it back."); }
+      if (h.up || performance.now() - h.t0 > 700) return;      // a long press is not a tap
+    }
     if (!t || t.moved) return;
     if (!t.hit) { S.activeBlock = -1; renderBlockProps(); setPlayhead(tlTime(t.px)); hooks.refresh(); }
     else if (t.hit.i === S.activeBlock) hooks.tapBlock();
     else selectBlock(t.hit.i);
   }
-  pinch(tlScroll, function () { tlTouch = null; S.tlDrag = null; }, function (k, x, y, dx) { TL.scrollPx -= dx; setTLZoom(TL.zoom * k, x); });
+  pinch(tlScroll, function () { tlTouch = null; S.tlDrag = null; holdEnd(); }, function (k, x, y, dx) { TL.scrollPx -= dx; setTLZoom(TL.zoom * k, x); });
 
   tlCanvas.addEventListener("pointerdown", function (e) {
     if (S.phone) { tlTouchDown(e); return; }
@@ -1733,8 +1875,10 @@
   window.addEventListener("pointermove", function (e) {
     var p = tlPos(e);
     if (tlTouch) {
-      if (!tlTouch.moved && dist(e.clientX, e.clientY, tlTouch.x, tlTouch.y) < 8) return;
+      if (held && held.up) { hooks.carry(e.clientX, e.clientY); return; }
+      if (!tlTouch.moved && dist(e.clientX, e.clientY, tlTouch.x, tlTouch.y) < 10) return;
       tlTouch.moved = true;
+      holdEnd();
       if (S.dragMode === "tlPan") {
         TL.scrollPx = tlTouch.left + tlTouch.x - e.clientX;
         tlScroll.scrollTop = tlTouch.top + tlTouch.y - e.clientY;
@@ -1768,8 +1912,8 @@
       tlCanvas.style.cursor = !h ? "default" : h.part === "body" ? "grab" : "ew-resize";
     }
   });
-  function tlLetGo() {
-    if (S.phone) tlTouchUp();
+  function tlLetGo(e) {
+    if (S.phone) tlTouchUp(e);
     if (!S.tlDrag) return;
     fitDuration(blockEnd(S.tlDrag.b));
     S.tlDrag = null;
@@ -2170,32 +2314,34 @@
     if (S.conn) return;
     document.getElementById("ctl-label").textContent = "Connecting...";
     try {
-      var c = await RGB["connect" + kind]();
-      S.conn = c;
-      S.output = 0;
-      c.on("state", updateConnUI);
-      c.on("outputs", updateConnUI);
-      // Live preview would paint over a scene picked on the phone, so give way.
-      var playing = JSON.stringify([c.state.look, c.state.anim]);
-      c.on("state", function (s) {
-        var now = JSON.stringify([s.look, s.anim]), other = now !== playing && !saving && (s.look || s.anim);
-        playing = now;
-        if (!other || !liveSent) return;
-        liveCheck.checked = S.livePreview = false;
-        S.probe = -1; S.scanning = S.mapHold = false; updateScanUI(); render();
-        sendStatus.style.color = "";
-        sendStatus.textContent = "\u201c" + (s.anim || s.look.name) + "\u201d was started from the phone app, so live preview stepped aside. Switch it on to take the lights back.";
-        hooks.say(sendStatus.textContent);
-      });
-      c.on("close", function () {
-        if (S.conn !== c) return;
-        S.conn = null; S.probe = -1; S.scanning = false; liveSent = null;
-        updateScanUI(); updateConnUI(); render();
-      });
+      use(host ? await host.connect(kind) : await RGB["connect" + kind]());
     } catch (e) {
       if (!RGB.cancelled(e)) notice(e.message);
     }
     updateConnUI();
+  }
+  function use(c) {
+    S.conn = c;
+    S.output = 0;
+    c.on("state", updateConnUI);
+    c.on("outputs", updateConnUI);
+    // Live preview would paint over a scene picked on the phone, so give way.
+    var playing = JSON.stringify([c.state.look, c.state.anim]);
+    c.on("state", function (s) {
+      var now = JSON.stringify([s.look, s.anim]), other = now !== playing && !saving && (s.look || s.anim);
+      playing = now;
+      if (!other || !liveSent) return;
+      liveCheck.checked = S.livePreview = false;
+      S.probe = -1; S.scanning = S.mapHold = false; updateScanUI(); render();
+      sendStatus.style.color = "";
+      sendStatus.textContent = "\u201c" + (s.anim || s.look.name) + "\u201d was started from the phone app, so live preview stepped aside. Switch it on to take the lights back.";
+      hooks.say(sendStatus.textContent);
+    });
+    c.on("close", function () {
+      if (S.conn !== c) return;
+      S.conn = null; S.probe = -1; S.scanning = false; liveSent = null;
+      updateScanUI(); updateConnUI(); render();
+    });
   }
   ctlBtn.addEventListener("click", function (e) { e.stopPropagation(); ctlMenu.classList.toggle("hidden"); });
   document.addEventListener("click", function (e) { if (!ctlMenu.contains(e.target)) ctlMenu.classList.add("hidden"); });
@@ -2482,6 +2628,12 @@
   countLeds();
   renderBlockProps();
   updateZoom();
+  if (host) {
+    var lent = host.conn();
+    if (lent) use(lent);
+    document.getElementById("btn-back").classList.remove("hidden");
+    document.getElementById("btn-back").addEventListener("click", host.close);
+  }
   updateConnUI();
   reopen();
   if (S.phone && S.mode === "layout") setMode("animate");
@@ -2495,7 +2647,7 @@
     fitView(); render();
   });
   window.Studio = {
-    S: S, hooks: hooks, TL: TL, presets: PRESETS, setMode: setMode, openPop: openPop, closePop: closePop, popOpen: popOpen, selectBlock: selectBlock, deleteBlock: deleteBlock,
+    host: host, S: S, addScene: addScene, hooks: hooks, TL: TL, presets: PRESETS, setMode: setMode, openPop: openPop, closePop: closePop, popOpen: popOpen, selectBlock: selectBlock, deleteBlock: deleteBlock,
     topBlockAt: topBlockAt, updateSelCount: updateSelCount, render: render, refreshAnim: refreshAnim, renderTimeline: renderTimeline, scanTo: scanTo, firstLed: firstLed, worldToScreen: worldToScreen,
     fit: function () { S.zoomed = false; fitView(); render(); hooks.view(); }
   };

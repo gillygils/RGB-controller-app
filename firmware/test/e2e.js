@@ -546,6 +546,89 @@ function fakePorts(ids) {
       await st.close(); await h.end();
     },
 
+    async "scenes on chosen LEDs, and hold a block to throw it away"() {
+      const h = await board(), ctx = await browser.newContext(devices["Pixel 7"]), st = await open(ctx, "phone scenes", "/editor/", h, [2]);
+      const cdp = await ctx.newCDPSession(st), touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+      const s = (f, a) => st.evaluate(f, a), dot = i => st.evaluate(i => { const l = Studio.S.leds[i], r = document.getElementById("main-canvas").getBoundingClientRect(), q = Studio.worldToScreen(l.x, l.y); return [q.x + r.x, q.y + r.y]; }, i);
+      // The board makes room when a panel opens, so wait until it holds still.
+      const still = async () => { let was = ""; await until("the LEDs hold still", async () => { const now = (await dot(0)).join(), ok = now === was; was = now; if (!ok) await sleep(80); return ok; }); };
+      const sweep = async (i, j) => { await sleep(100); await still(); const a = await dot(i), b = await dot(j); await touch("touchStart", [a]); for (let k = 1; k <= 8; k++) await touch("touchMove", [[a[0] + (b[0] - a[0]) * k / 8, a[1] + (b[1] - a[1]) * k / 8]]); await touch("touchEnd", []); };
+      await st.setInputFiles("#file-input", file({ ...project, blocks: [] })); await until("opened", () => s(() => Object.keys(Studio.S.leds).length === 12));
+      // The list open, LEDs touched: only those get the scene.
+      await st.tap("[data-open=scenes]"); assert.strictEqual(await st.textContent("#p-note"), "On all 12 LEDs"); await sweep(0, 4); assert.strictEqual(await st.textContent("#p-note"), "On 5 LEDs");
+      assert(!(await st.locator("[data-scene-name='Music Sync']").count())); if (shots) await st.screenshot({ path: shots + "/studio-scenes.png" });
+      await st.tap("[data-scene-name='Rainbow Wave']"); await until("added", () => s(() => Studio.S.blocks.length === 1));
+      assert.deepStrictEqual(await s(() => { const b = Studio.S.blocks[0]; return [b.name, b.video.leds.slice().sort().join(), b.start, b.video.frames * b.video.ms, b.length]; }), ["Rainbow Wave", "0,1,2,3,4", 0, 4000, 4000]);
+      // Each frame is what the app draws, in wiring order (LED 4 comes first here).
+      assert(await s(() => { const v = Studio.S.blocks[0].video, d = atob(v.data), at = LOOKS.sampler(LOOKS.find("Rainbow Wave")); let worst = 0;
+        for (let f = 0; f < v.frames; f++) v.leds.forEach((id, i) => { if (id !== 4 - i) worst = 999; const c = parseInt(v.palette[d.charCodeAt(f * 5 + i)].slice(1), 16), w = at(i, 5, f * 50, 0); worst = Math.max(worst, Math.abs((c >> 16) - w[0]), Math.abs((c >> 8 & 255) - w[1]), Math.abs((c & 255) - w[2])); }); return worst < 16; }), "same colors as the app");
+      // From the color panel, on other LEDs. One that stands still is plain colors.
+      await st.tap("#btn-play"); await sweep(6, 8); await until("color panel", () => st.isVisible("#cp-wheel")); await st.tap(".cp-btns [data-open=scenes]"); assert.strictEqual(await st.textContent("#p-note"), "On 3 LEDs");
+      await st.tap("[data-group=Solid]"); await st.tap("[data-scene-name='Solid Green']"); await until("still", () => s(() => Studio.S.blocks.length === 2 && !Studio.S.blocks[0].video && Object.keys(Studio.S.blocks[0].colors).join() === "6,7,8"));
+      // Scenes fill the animation, also when a longer one comes along; one undo takes that back.
+      assert.deepStrictEqual(await s(() => Studio.S.blocks.map(b => b.start + b.length)), [4000, 4000]); await st.tap("[data-open=scenes]"); await st.tap("[data-group=Popular]"); await st.tap("[data-scene-name='Color Cycle']"); await until("longer", () => s(() => Studio.S.duration === 12000));
+      assert.deepStrictEqual(await s(() => Studio.S.blocks.map(b => b.length)), [12000, 12000, 12000]); await st.tap("#btn-undo"); assert.deepStrictEqual(await s(() => [Studio.S.duration].concat(Studio.S.blocks.map(b => b.length))), [4000, 4000, 4000]);
+      // Every scene can be recorded, on few or many LEDs, small enough to send, and ends where it starts.
+      const bad = await s(() => { const S = Studio.S, keep = [S.blocks, S.selected, S.leds, S.duration], bad = [];
+        for (const n of [12, 84, 400]) for (const look of LOOKS.SCENES.filter(l => l.fx !== LOOKS.MUSIC)) {
+          S.leds = {}; for (let i = 0; i < n; i++) S.leds[i] = { id: i, x: i * 20, y: 0, address: i, zone: "" }; S.blocks = []; S.selected = {}; S.duration = 2000; Studio.addScene(look.name, 0);
+          const b = S.blocks[0], blob = RGB.animToBlob({ name: "x", duration: S.duration, loop: true, layout: { leds: Object.values(S.leds) }, blocks: S.blocks });
+          if (blob.bytes.length > 49152 || b.video && (b.length % (b.video.frames * b.video.ms) || b.video.ms > 105)) bad.push([n, look.name, blob.bytes.length, b.video && b.video.ms]);
+        }
+        [S.blocks, S.selected, S.leds, S.duration] = keep; if (S.playing) document.getElementById("btn-play").click(); Studio.refreshAnim(); return bad; });
+      assert.deepStrictEqual(bad, []);
+      // On the lights: the chosen ones only, live and saved.
+      await st.tap("#p-link"); await st.tap("[data-connect=BLE]"); await until("connected", async () => (await st.textContent("#p-link-name")) === "OCC-RGB-TEST");
+      const only = async () => { const l = (await h.dump()).leds, at = i => l[11 - i]; return [0, 1, 2, 3, 4].every(i => at(i) !== "000000") && [6, 7, 8].every(i => at(i) === "00ff00") && [5, 9, 10, 11].every(i => at(i) === "000000"); };
+      await until("live", only); await st.tap("#btn-send"); await until("saved", async () => /^Saved/.test(await st.textContent("#p-toast"))); await sleep(200); await until("saved copy", only); await st.tap("#p-toast");
+
+      // Hold for three seconds: it comes loose, and the trash takes it. Undo brings it back.
+      const t = await st.locator("#timeline-canvas").boundingBox(), row = i => [t.x + 120, t.y + 28 + 54 * i + 27], blocks = () => s(() => Studio.S.blocks.map(b => b.name).join());
+      const had = await blocks(); assert.strictEqual(had, "Solid Green,Rainbow Wave");
+      await touch("touchStart", [row(1)]); await sleep(1500); assert(!(await st.isVisible("#p-trash")), "not yet"); await until("lifted", () => st.isVisible("#p-trash"), 3000);
+      const bin = await st.locator("#p-trash").boundingBox(), over = [bin.x + bin.width / 2, bin.y + 30];
+      await touch("touchMove", [[200, t.y + 60]]); assert(/Drag here/.test(await st.textContent("#p-trash"))); if (shots) await st.screenshot({ path: shots + "/studio-trash.png" });
+      await touch("touchMove", [over]); assert(/Let go/.test(await st.textContent("#p-trash"))); await touch("touchEnd", []);
+      assert.strictEqual(await blocks(), "Solid Green"); assert(!(await st.isVisible("#p-trash")) && !(await st.isVisible("#p-ghost"))); await st.tap("#p-toast"); await st.tap("#btn-undo"); assert.strictEqual(await blocks(), had);
+      // Let go anywhere else and it stays. A shorter hold does nothing at all.
+      await touch("touchStart", [row(1)]); await until("lifted again", () => st.isVisible("#p-trash"), 4500); await touch("touchMove", [[200, t.y - 60]]); await touch("touchEnd", []); assert.strictEqual(await blocks(), had); assert(!(await st.isVisible("#p-trash")));
+      await touch("touchStart", [row(0)]); await sleep(1200); await touch("touchEnd", []); assert.strictEqual(await blocks(), had); assert(!(await st.isVisible("#p-sheet")));
+      // On a computer: drag a scene in at a time.
+      const desk = await open(await browser.newContext({ viewport: { width: 1360, height: 820 } }), "desk scenes", "/editor/"); await desk.setInputFiles("#file-input", file(project)); await until("desk", () => desk.isVisible("#library"));
+      const tl = await desk.locator("#timeline-canvas").boundingBox(); await desk.dragAndDrop("[data-scene-name=Police]", "#timeline-canvas", { targetPosition: { x: 120 + (tl.width - 150) / 2, y: 45 } });
+      const b = await desk.evaluate(() => Studio.S.blocks.map(b => [b.name, b.start])); assert.strictEqual(b.length, 3); assert.strictEqual(b[0][0], "Police"); assert(Math.abs(b[0][1] - 1000) <= 50, String(b[0]));
+      await st.close(); await h.end();
+    },
+
+    async "Studio button in the phone app: one Bluetooth connection for both"() {
+      const h = await board(), ctx = await browser.newContext(devices["Pixel 7"]), ph = await open(ctx, "app studio", "/", h, [2]);
+      const st = ph.frameLocator("#studio iframe"), up = () => until("Studio is up", () => ph.evaluate(() => { const f = document.querySelector("#studio iframe"); return f && f.contentWindow.Studio && f.contentWindow.document.body.dataset.mode; }));
+      await ph.evaluate(() => { const ask = navigator.bluetooth.requestDevice; window.asked = 0; navigator.bluetooth.requestDevice = o => { window.asked++; return ask(o); }; });
+      const inside = f => ph.evaluate("(f => (" + f + ")(f.contentWindow))(document.querySelector('#studio iframe'))");
+      // Connecting from inside the Studio connects the app.
+      await ph.click("[data-cat=Mine]"); await ph.click("#studio-btn"); await up(); assert(await st.locator("#p-nav").isVisible());
+      await st.locator("#file-input").setInputFiles(file(project)); await until("opened", () => inside("w => w.Studio.S.blocks.length === 2"));
+      await st.locator("#p-link").click(); await st.locator("[data-connect=BLE]").click(); await until("connected", async () => (await st.locator("#p-link-name").textContent()) === "OCC-RGB-TEST");
+      await until("live from inside the app", async () => shows(await h.dump()));
+      await st.locator("#btn-send").click(); await until("saved", async () => /^Saved/.test(await st.locator("#p-toast").textContent()));
+      // Back: still connected, and the new animation is in the list, playing.
+      await st.locator("#p-home").click(); await until("closed", async () => !(await ph.isVisible("#studio")));
+      assert.strictEqual(await ph.textContent("#conn-label"), "Connected"); await until("listed as playing", async () => /Night Drive.*Playing/.test(await ph.textContent("#anim-list")));
+      // Again with a scene on: no second pairing, the Studio takes the lights, the phone's back button gives them back.
+      await ph.click("[data-cat=All]"); await ph.click("[data-scene='Solid Green']").catch(() => ph.click("[data-scene=Fire]")); await until("a scene", async () => h.last.look); const scene = h.last.look.name;
+      await ph.click("[data-cat=Mine]"); await ph.click("#studio-btn"); await up(); assert.strictEqual(await st.locator("#p-link-name").textContent(), "OCC-RGB-TEST"); assert.strictEqual(await inside("w => w.Studio.S.blocks.length"), 2);
+      await until("live again", async () => shows(await h.dump())); if (shots) await ph.screenshot({ path: shots + "/phone-in-studio.png" });
+      await ph.goBack(); await until("closed by back", async () => !(await ph.isVisible("#studio"))); await until("scene is back", async () => !h.last.live && h.last.look && h.last.look.name === scene && !shows(await h.dump()));
+      assert.strictEqual(await ph.evaluate(() => window.asked), 1, "paired once"); assert(new URL(ph.url()).pathname === "/");
+      // Disconnecting in the Studio disconnects the app, and opening it a few times leaves nothing behind.
+      for (let i = 0; i < 3; i++) { await ph.click("#studio-btn"); await up(); await st.locator("#p-home").click(); await until("closed", async () => !(await ph.isVisible("#studio"))); }
+      await ph.click("#studio-btn"); await up(); await st.locator("#p-link").click(); await st.locator("#ctl-disconnect").click(); await until("Studio knows", async () => (await st.locator("#p-link-name").textContent()) === "Not connected");
+      await st.locator("#p-close").click(); await st.locator("#p-home").click(); await until("app knows", async () => (await ph.textContent("#conn-label")) === "Disconnected");
+      // On a wide screen the full Studio opens, with a way back.
+      await ph.setViewportSize({ width: 1280, height: 800 }); await ph.click("#studio-btn"); await up(); assert(await st.locator("#properties").isVisible()); await st.locator("#btn-back").click(); await until("closed", async () => !(await ph.isVisible("#studio")));
+      await h.end();
+    },
+
     async "exported file opened on the phone, sent by Bluetooth"() {
       const h = await board(), ctx = await browser.newContext(devices["Pixel 7"]), ph = await open(ctx, "phone2", "/", h, [2]);
       const desk = await browser.newContext(), st = await open(desk, "studio2", "/editor/");

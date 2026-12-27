@@ -17,6 +17,8 @@
   --muted: #a9abb2;
   --green: #3fe08a;
   --red: #ff6b6b;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 * { box-sizing: border-box; margin: 0; padding: 0; min-width: 0; }
 html, body { height: 100%; overflow: hidden; }
@@ -227,6 +229,10 @@ label.row { cursor: pointer; }
 .fx-tile span { min-height: 28px; display: flex; align-items: center; color: var(--muted); }
 .fx-tile:hover span { color: #fff; }
 .fx-tile canvas { width: 100%; height: 7px; border-radius: 7px; background: #1a1a1d; pointer-events: none; }
+.scene-cats { display: flex; gap: 2px; margin: 0 -20px 4px; padding: 0 12px; overflow-x: auto; scrollbar-width: none; }
+.scene-cats::-webkit-scrollbar { display: none; }
+.scene-cats .chip { flex: none; padding: 0 8px; font-size: 13.5px; }
+#scene-list { grid-template-columns: 1fr; }
 /* While a video is being placed the list waits, but keeps its room so the picture doesn't jump. */
 .library.waiting { opacity: .3; pointer-events: none; }
 #prop-animate.placing > :not(#video-panel) { display: none; }
