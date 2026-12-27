@@ -24,7 +24,7 @@ def find(floor=.099,say=print):
     for g in (gr[0],gr[-1]) if len(gr)>1 else gr:
         yc=(g[0]+g[-1])/2;tm={h[1] for y,h in low if h and g[0]<=y<=g[-1]};pts=[]
         for o in bpy.data.objects:
-            if o.type!="MESH" or not len(o.data.vertices) or o.hide_render: continue
+            if o.type!="MESH" or not len(o.data.polygons) or o.hide_render: continue
             nm=[m.name if m else "" for m in o.data.materials]
             if not tm&set(nm): continue
             P=world(o);near=(P[:,0]<-.3)&(abs(P[:,1]-yc)<.47)&(P[:,2]<floor+.86)
@@ -73,7 +73,7 @@ def ray_dir(S,dg,o,d):
     if not ok: return None
     m=ob.data.materials[ob.data.polygons[ix].material_index] if ob.data.materials and ob.data.polygons[ix].material_index<len(ob.data.materials) else None
     return ob.name,m.name if m else "",p
-KEY="";SIZE={"r_tt1":.80}                                 # set by hand where the tyre and the rim cannot be told apart
+KEY="";SIZE={"r_tt1":.80,"n3_ttrs":.87,"s_fgt":.78,"s_gnx":.81,"s_octavia":.855}                                 # set by hand where the tyre and the rim cannot be told apart
 LIB="/tmp/claude-0/s/462911085653/scratchpad/rims/rims.blend"
 def tidy(W):                                            # the two wheels agree on size; a tyre that shares its material with the rim has no edge to find
     ok=[w for w in W if .25<w["R"]<.42];
@@ -99,7 +99,10 @@ def tidy(W):                                            # the two wheels agree o
         if all(q) and abs(e[0]-e[1])>.05: i=int(W[1]["spread"]>W[0]["spread"]);W[i]["rin"]=round(W[1-i]["rin"]/W[1-i]["R"]*W[i]["R"],4)      # keep the one that was the same all the way round
         if q[0]!=q[1]: g,b=(W[0],W[1]) if q[0] else (W[1],W[0]);b["rin"]=round(g["rin"]/g["R"]*b["R"],4);b["out"]=b["out"] if b["out"]>.06 else g["out"]
     for w in W:
-        if KEY in SIZE: w["rin"]=round(w["R"]*SIZE[KEY],4);continue
+        if KEY in SIZE:
+            w["rin"]=round(w["R"]*SIZE[KEY],4);a=Vector(w["a"]);C=Vector(w["c"]);u=Vector((-a.y,a.x,0));z=Vector((0,0,1));d=[(h[2]-C).dot(a) for t in np.arange(0,2*math.pi,.3) for q in (1.02,1.05) if (h:=ray_dir(S,dg,C+a*1.2+(u*math.cos(t)+z*math.sin(t))*w["rin"]*q,-a))]
+            if d: w["out"]=float(np.median(d))-.004
+            continue
         if not sure(w):                                 # then the rim sits flush with the side of the tyre
             w["rin"]=round(w["R"]*.74,4);w["guess"]=1;a=Vector(w["a"]);C=Vector(w["c"]);u=Vector((-a.y,a.x,0));z=Vector((0,0,1));d=[]
             for q in (.79,.82,.85):
@@ -111,7 +114,7 @@ def tidy(W):                                            # the two wheels agree o
 def strip(W):                                           # take out everything inside the tyres
     import bmesh;n=0
     for o in list(bpy.data.objects):
-        if o.type!="MESH" or not len(o.data.vertices) or o.name.startswith("NEW_"): continue
+        if o.type!="MESH" or not len(o.data.polygons) or o.name.startswith("NEW_"): continue
         P=world(o);nm=[m.name if m else "" for m in o.data.materials];kill=np.zeros(len(o.data.polygons),bool);lt=np.empty(len(o.data.polygons),"i");o.data.polygons.foreach_get("loop_total",lt);lv=np.empty(len(o.data.loops),"i");o.data.loops.foreach_get("vertex_index",lv);ls=np.r_[0,np.cumsum(lt)[:-1]];ix=np.empty(len(lt),"i");o.data.polygons.foreach_get("material_index",ix)
         for w in W:
             C=np.array(w["c"]);a=np.array(w["a"]);d=P-C;ax=d@a;r=np.sqrt(np.maximum((d**2).sum(1)-ax**2,0));ty=np.isin(ix,[i for i,q in enumerate(nm) if q in w["tyre"]])
@@ -120,7 +123,7 @@ def strip(W):                                           # take out everything in
                 if not inn.any(): continue
                 allin=np.minimum.reduceat(inn[lv].astype("i"),ls)>0;kill|=allin&sel
             cr=np.add.reduceat(r[lv],ls)/np.maximum(lt,1);cc=np.stack([np.add.reduceat(d[lv][:,i],ls)/np.maximum(lt,1) for i in range(3)],1);ca=cc@a;cr=np.sqrt(np.maximum((cc**2).sum(1)-ca**2,0));mx=np.maximum.reduceat(r[lv],ls);sp=np.maximum.reduceat(abs(ax)[lv],ls)<w["W"]/2+.10
-            kill|=sp&(cr<w["rin"]*.95)&(mx<np.where(ty,w["rin"]*1.04,w["R"]*.97))                          # lids that reach a little further out
+            kill|=sp&(cr<w["rin"]*.95)&(mx<np.where(ty,w["rin"]*1.004,w["R"]*.97))                          # lids that reach a little further out
             kill|=sp&~ty&(mx<w["R"]*1.02)&(np.maximum.reduceat(ax[lv],ls)-np.minimum.reduceat(ax[lv],ls)<.01)&(lt<5)&(np.maximum.reduceat(ax[lv],ls)>-.02)&(cr<w["rin"]*1.1)     # flat lids as wide as the tyre
             kill|=sp&(mx<w["R"]*1.02)&(np.maximum.reduceat(ax[lv],ls)-np.minimum.reduceat(ax[lv],ls)<.003)&(cr<w["rin"]*.95)
         if kill.any():

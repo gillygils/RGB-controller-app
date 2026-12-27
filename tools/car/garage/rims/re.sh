@@ -1,0 +1,2 @@
+# re.sh out key... : quick wheel pictures again, on one sheet
+S=/tmp/claude-0/s/462911085653/scratchpad; o=$1; shift; for k in "$@"; do l=$(awk -v k=$k '{p=$2=="-"?"":$2; if (p $3==k) print $0}' $S/rims/jobs.txt); set -- $l; q=$2; [ "$q" = "-" ] && q=""; echo "$k $(cd $S/$1; PRE=$q nice timeout 200 $S/car/v/bin/python $S/rims/try.py $3 six 2>&1 </dev/null | grep "^W \|^EDGE\|Error" | tr '\n' ' ')"; done

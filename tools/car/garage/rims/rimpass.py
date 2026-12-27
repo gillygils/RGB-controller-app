@@ -68,7 +68,7 @@ def RIMS(n,info,count,act,base):
         if b and not any(q in nm.lower() for q in ("brake","disc","disk","calip","rotor","tyre","tire","rubber")) and (max(b.inputs["Base Color"].default_value[:3])>.02 or b.inputs["Base Color"].links or b.inputs["Metallic"].default_value>.4): q=m.copy();q.name="OWN_"+nm;dup[nm]=q
     ow=[];wmask=set()
     for o in list(D.objects):
-        if o.type!="MESH" or not len(o.data.vertices) or o in hid: continue
+        if o.type!="MESH" or not len(o.data.polygons) or o in hid: continue
         P=wheel.world(o);nm=[m.name if m else "" for m in o.data.materials];np_=len(o.data.polygons);lt=np.empty(np_,"i");o.data.polygons.foreach_get("loop_total",lt);lv=np.empty(len(o.data.loops),"i");o.data.loops.foreach_get("vertex_index",lv);ls=np.r_[0,np.cumsum(lt)[:-1]].astype("i");ix=np.empty(np_,"i");o.data.polygons.foreach_get("material_index",ix);ch=False
         for w in W:
             C=np.array(w["c"]);a=np.array(w["a"]);d=P-C;ax=d@a;r=np.sqrt(np.maximum((d**2).sum(1)-ax**2,0));inn=(r<w["R"]*1.03)&(abs(ax)<w["W"]/2+.12)
