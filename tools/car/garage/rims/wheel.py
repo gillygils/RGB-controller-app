@@ -31,7 +31,7 @@ def find(floor=.099,say=print):
             if not near.any(): continue
             ix=np.empty(len(o.data.polygons),"i");o.data.polygons.foreach_get("material_index",ix);ls=np.empty(len(o.data.polygons),"i");o.data.polygons.foreach_get("loop_start",ls);lt=np.empty(len(o.data.polygons),"i");o.data.polygons.foreach_get("loop_total",lt);lv=np.empty(len(o.data.loops),"i");o.data.loops.foreach_get("vertex_index",lv)
             ok=np.isin(ix,[i for i,q in enumerate(nm) if q in tm]);use=np.zeros(len(P),bool);rep=np.repeat(ok,lt);use[lv[:len(rep)][rep]]=True;pts.append(P[use&near])
-        P=np.concatenate(pts)
+        top=max(len(p) for p in pts);P=np.concatenate([p for p in pts if len(p)>.03*top])     # not the odd corner of some other part
         if tm&body(ray,ys):                             # the tyre has the same material as the body: take the circle from the part that stands on the floor
             Q=P[(P[:,2]<floor+.13)&(abs(P[:,1]-yc)<.36)];Q=Q[Q[:,0]<Q[:,0].min()+.34];rr=[]
             for h in np.arange(.03,.13,.01):
@@ -59,7 +59,7 @@ def find(floor=.099,say=print):
                     break
                 last=(r,h[2])
         ri=float(np.median(rin)) if len(rin)>12 else 0
-        out.append(dict(c=C.tolist(),a=a.tolist(),R=round(float(R),4),W=round(float(W),4),rin=round(ri,4),out=round(float(np.median(off)),4) if off else round(W/2,4),tyre=sorted(tm),steer=round(math.degrees(math.atan2(a[1],-a[0])),1)))
+        out.append(dict(**({"P":P} if globals().get("DBG") else {}),spread=round(float(np.percentile(rin,85)-np.percentile(rin,15)),4) if len(rin)>4 else 9.,c=C.tolist(),a=a.tolist(),R=round(float(R),4),W=round(float(W),4),rin=round(ri,4),out=round(float(np.median(off)),4) if off else round(W/2,4),tyre=sorted(tm),steer=round(math.degrees(math.atan2(a[1],-a[0])),1)))
     return out
 def body(ray,ys):                                       # materials along the side at door height
     n={}
@@ -91,9 +91,11 @@ def tidy(W):                                            # the two wheels agree o
             for t in np.arange(0,2*math.pi,.3):
                 h=ray_dir(S,dg,C+a*1.2+(u*math.cos(t)+z*math.sin(t))*w["rin"]*k,-a);n+=1;t_+=bool(h and h[1] in w["tyre"])
         return t_<.25*n
-    print("EDGE",[round(w["rin"]/w["R"],3) for w in W])
+    print("EDGE",[round(w["rin"]/w["R"],3) for w in W],"spread",[w.get("spread") for w in W])
     if len(W)==2:                                       # one side found its edge, the other did not
         q=[sure(w) for w in W]
+        e=[w["rin"]/w["R"] for w in W]
+        if all(q) and abs(e[0]-e[1])>.05: i=int(W[1]["spread"]>W[0]["spread"]);W[i]["rin"]=round(W[1-i]["rin"]/W[1-i]["R"]*W[i]["R"],4)      # keep the one that was the same all the way round
         if q[0]!=q[1]: g,b=(W[0],W[1]) if q[0] else (W[1],W[0]);b["rin"]=round(g["rin"]/g["R"]*b["R"],4);b["out"]=b["out"] if b["out"]>.06 else g["out"]
     for w in W:
         if not sure(w):                                 # then the rim sits flush with the side of the tyre
@@ -118,14 +120,15 @@ def strip(W):                                           # take out everything in
             cr=np.add.reduceat(r[lv],ls)/np.maximum(lt,1);cc=np.stack([np.add.reduceat(d[lv][:,i],ls)/np.maximum(lt,1) for i in range(3)],1);ca=cc@a;cr=np.sqrt(np.maximum((cc**2).sum(1)-ca**2,0));mx=np.maximum.reduceat(r[lv],ls);sp=np.maximum.reduceat(abs(ax)[lv],ls)<w["W"]/2+.10
             kill|=sp&(cr<w["rin"]*.95)&(mx<np.where(ty,w["rin"]*1.04,w["R"]*.97))                          # lids that reach a little further out
             kill|=sp&~ty&(mx<w["R"]*1.02)&(np.maximum.reduceat(ax[lv],ls)-np.minimum.reduceat(ax[lv],ls)<.01)&(lt<5)&(np.maximum.reduceat(ax[lv],ls)>-.02)&(cr<w["rin"]*1.1)     # flat lids as wide as the tyre
+            kill|=sp&(mx<w["R"]*1.02)&(np.maximum.reduceat(ax[lv],ls)-np.minimum.reduceat(ax[lv],ls)<.003)&(cr<w["rin"]*.95)
         if kill.any():
             n+=int(kill.sum());bm=bmesh.new();bm.from_mesh(o.data);bm.faces.ensure_lookup_table();bmesh.ops.delete(bm,geom=[bm.faces[i] for i in np.nonzero(kill)[0]],context="FACES");bm.to_mesh(o.data);bm.free();o.data.update()
     return n
 def fit(style,W):                                       # put a style on; returns the new objects
     D=bpy.data;want=["rim_"+style,"brake_disc","brake_hub","brake_cal"];have={o.name for o in D.objects}
     if "LIB_brake_disc" not in have:
-        with D.libraries.load(LIB) as (a,b): b.objects=list(a.objects)
-        for o in b.objects: o.name="LIB_"+o.name
+        with D.libraries.load(LIB) as (a,b): names=list(a.objects);b.objects=list(names)
+        for q,o in zip(names,b.objects): o.name="LIB_"+q         # by the name in the file: the car may have a brake_disc of its own
     new=[]
     for i,w in enumerate(W):
         a=Vector(w["a"]);u=Vector((-a.y,a.x,0));z=Vector((0,0,1));C=Vector(w["c"]);s=w["rin"]*1.012;R=Matrix((-a,u,z)).transposed().to_4x4()
