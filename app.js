@@ -14,7 +14,7 @@
       paint: "",           // its color, "#rrggbb"; empty is graphite, as in the pictures
       rims: "",            // the style, from RIMS below; empty is the car's own
       rimColor: "",        // "#rrggbb"; empty is as the rims come
-      lightsAt: "",        // "under": underglow, also on a bike that can show its headlights
+      lightsAt: "",        // on a bike that can show its headlights: "under" for underglow instead, "both" for the two together
       power: true,
       brightness: 80,
       speed: 5,
@@ -1040,16 +1040,21 @@
   function headlights(now) {
     var n = myFace().leds, all = conn ? conn.outputs.filter(function (o) { return o.leds; }) : [], list = [], i, t, blinks;
     // An output with the daytime job keeps that light while a scene plays on the rest.
-    var at = all.some(function (o) { return o.jobs & 8; }) && state.power && state.drlStyle !== "off" ? daytime(now) : myLight(now);
+    var at = all.some(function (o) { return o.jobs & 8; }) && state.power && state.drlStyle !== "off" ? daytime(now) : myLight(now), glow = myLight(now);
     if (tab === "driving") {
       // One tap of the blinker, then the light that was there. Without jobs all lights brake, so these too.
       blinks = (state.oneTouchBlinker ? state.blinkerCycles : 3) * BLINK; t = (now - demoAt) % (blinks + 3300);
       if (t < blinks) at = function (i) { return blinkerAt((i < n / 2 ? n / 2 - i - .5 : i - n / 2 + .5) / (n / 2), t); };
       else if (all.length && !all.some(function (o) { return o.jobs & 7; }) && t > blinks + 700 && t < blinks + 2600)
-        at = function () { return state.brakeFlash && t - blinks < 1000 && Math.floor((t - blinks - 700) / 50) % 2 ? OFF : rgb(state.brakeColor); };
+        at = glow = function () { return state.brakeFlash && t - blinks < 1000 && Math.floor((t - blinks - 700) / 50) % 2 ? OFF : rgb(state.brakeColor); };
     }
     for (i = 0; i < n; i++) list.push(at(i, n));
-    return list;
+    if (state.lightsAt !== "both") return list;
+    // Further away: the LEDs two by two, then the strips below in five parts, from front to back.
+    var pairs = [];
+    for (i = 0; i < n; i += 2) pairs.push(mean([list[i], list[i + 1]]));
+    for (i = 0; i < 5; i++) pairs.push(mean([0, 1, 2, 3].map(function (k) { return glow(i * 4 + k, 20); })));
+    return pairs;
   }
   function lights(now) {
     if (tab !== "friends" && myFace()) return headlights(now);
@@ -1083,21 +1088,22 @@
     var level = state.brightness ? .25 + state.brightness / 100 * .95 : 0;
     if (tab === "friends" && !together) {
       // On my own: just my car.
-      car.show((myFace() || myCar()).id);
+      car.show(myView().id);
       var at = myLight(now), mine = myFace() ? headlights(now) : [];
       for (var i = 0; i < 9 && !myFace(); i++) mine.push(at(i, 9));
       car.draw(mine, level);
       return;
     }
-    car.show(tab !== "friends" && myFace() ? myFace().id : tab === "scenes" || tab === "car" ? myCar().id : tab === "driving" ? myCar().back || "rear" : "row" + Math.min(4, 1 + group.mates.length));
+    car.show(tab !== "friends" && myFace() || tab === "scenes" || tab === "car" ? myView().id : tab === "driving" ? myCar().back || "rear" : "row" + Math.min(4, 1 + group.mates.length));
     car.draw(lights(now), tab === "driving" ? 1 : level);
   }
   (function frame() { requestAnimationFrame(frame); if (performance.now() - clockAt > 30) drawCar(); })();
 
   // ── Your car ──
   function myCar() { return GARAGE.find(function (c) { return c.id === state.car || c.was && c.was === state.car; }) || GARAGE.find(function (c) { return c.id === "front"; }); }
-  // Its headlight view, for bikes that have one, unless the lights are under it.
+  // Its headlight boards, for bikes that have them, unless the lights are only under it. And the picture that shows them.
   function myFace() { var c = myCar(); return c.face && state.lightsAt !== "under" ? c.face : null; }
+  function myView() { var f = myFace(); return f ? state.lightsAt === "both" ? f.both : f : myCar(); }
   function carTitle(c) { return (c.make === "Bikes" ? "" : c.make + " ") + c.name; }
   function make(tag, cls, text) { var el = document.createElement(tag); if (cls) el.className = cls; if (text) el.textContent = text; return el; }
   var carSearch = document.getElementById("car-search"), carGroups = [];
@@ -1215,7 +1221,7 @@
   }
   // ── Where its lights are ── (only for vehicles with a face in garage.js)
   var lightsList = document.getElementById("lights-list");
-  [["", "Headlights"], ["under", "Underglow"]].forEach(function (l) {
+  [["", "Headlights"], ["under", "Underglow"], ["both", "Both"]].forEach(function (l) {
     var el = make("button", "light-item"), img = make("img"), text = make("span", "", l[1]);
     el.dataset.lights = l[0]; img.alt = ""; img.width = 104; img.height = 56; text.appendChild(make("small"));
     el.appendChild(img); el.appendChild(text); lightsList.appendChild(el);
@@ -1227,8 +1233,9 @@
       var on = b.dataset.lights === at;
       b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
       if (!c.face) return;
-      b.querySelector("img").src = "car/small/" + (b.dataset.lights ? c.id : c.face.id) + ".jpg";
-      b.querySelector("small").textContent = b.dataset.lights ? "Light strips below" : c.face.leds / 2 + " LEDs each side, boards by " + c.face.by;
+      var l = b.dataset.lights;
+      b.querySelector("img").src = "car/small/" + (l === "both" ? c.face.both : l ? c : c.face).id + ".jpg";
+      b.querySelector("small").textContent = l === "both" ? "Headlights and underglow together" : l ? "Light strips below" : c.face.leds / 2 + " LEDs each side, boards by " + c.face.by;
     });
     carRear.setAttribute("aria-label", myFace() ? "The front of your bike, showing how the blinkers will look" : "The back of your car, showing how the blinkers and brake light will look");
     document.querySelector("[data-part=lights]").classList.toggle("hidden", !c.face);

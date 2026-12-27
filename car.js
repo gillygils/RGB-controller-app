@@ -10,10 +10,11 @@ var CAR = (function () {
   "use strict";
 
   // Views: row2, row3, row4 (the Golf), and the front (id) and back of every car in garage.js,
-  // and for some bikes the face: the headlight up close, where each light is one LED in it.
+  // and for some bikes the face: the headlight up close, where each light is one LED in it,
+  // and both: the whole bike with those LEDs two by two, then the underglow in five parts.
   var VERT = "attribute vec2 a;varying vec2 v;uniform vec2 crop;void main(){v=vec2(a.x*.5+.5,mix(crop.x,crop.y,.5-a.y*.5));gl_Position=vec4(a,0.,1.);}";
   var FRAG = "precision highp float;varying vec2 v;uniform vec2 crop;uniform sampler2D base,lamps,coat;uniform vec3 light[9],paint,paint0;uniform float painted;" +
-    "uniform sampler2D wheel;uniform vec4 box[2];uniform vec2 cell;uniform vec3 rim;uniform float rimmed;" +
+    "uniform float dim;uniform sampler2D wheel;uniform vec4 box[2];uniform vec2 cell;uniform vec3 rim;uniform float rimmed;" +
     // Square of a spot in the rim picture: cell q across and r down, of size z, at place w (0-1) in it.
     "float spot(float q,float r,vec2 z,vec2 w){float s=texture2D(wheel,(vec2(q,r)*z+clamp(w*z,vec2(.5),z-.5))/(cell*vec2(3.,2.5))).r;return s*s*2.;}" +
     // Light number i (0 is the light that is always there) in the paint picture.
@@ -27,7 +28,7 @@ var CAR = (function () {
     "vec3 g=(spot(1.,0.,cell,u)+rim*spot(2.,0.,cell,u))*vec3(.62,.68,.775);for(int i=0;i<9;i++){float n=float(i)*2.,r=floor(n/6.+.01),q=n-r*6.;g+=light[i]*(spot(q,r+2.,cell*.5,u)+rim*spot(q+1.,r+2.,cell*.5,u));}c=mix(c,g,o);}}}" +
     "float t=max(c.r,max(c.g,c.b));c=mix(c,vec3(t),clamp((t-1.1)*.22,0.,.55));c=1.-exp(-c*1.25);" +
     // Fade into the black page on every side.
-    "float y=(v.y-crop.x)/(crop.y-crop.x);c*=smoothstep(0.,.3,y)*smoothstep(1.,.8,y)*mix(.55,1.,smoothstep(0.,.14,v.x)*smoothstep(1.,.86,v.x));" +
+    "float y=(v.y-crop.x)/(crop.y-crop.x);c*=smoothstep(0.,dim,y)*smoothstep(1.,.8,y)*mix(.55,1.,smoothstep(0.,.14,v.x)*smoothstep(1.,.86,v.x));" +
     "gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}";
 
   function picture(file) {
@@ -44,8 +45,20 @@ var CAR = (function () {
       .then(function (p) { return p[0].concat(p[1], p[2]); });
   }
   // Where the car sits in its picture, 0-1 down.
-  function place(view) { var c = GARAGE.find(function (g) { return g.id === view || g.face && g.face.id === view; }); return c ? c.id === view ? c : c.face : { roof: .29, floor: .72 }; }
-  function coatOf(view) { var c = GARAGE.find(function (g) { return g.id === view || g.back === view || g.face && g.face.id === view; }); return c && c.coat; }
+  // The entry in garage.js behind a view: at is the part about this very picture.
+  var known = null;
+  function entry(view) {
+    if (!known) {
+      known = {};
+      GARAGE.forEach(function (c) {
+        if (c.back) known[c.back] = { car: c };
+        [c].concat(c.face ? [c.face, c.face.both] : []).forEach(function (f) { known[f.id] = { car: c, at: f }; });
+      });
+    }
+    return known[view] || {};
+  }
+  function place(view) { return entry(view).at || { roof: .29, floor: .72 }; }
+  function coatOf(view) { return (entry(view).car || {}).coat; }
   function linear(v) { return Math.pow(v / 255, 2.2); }
   // The pictures show the paint as graphite. A color is what it adds to that.
   // The few cars that are another color in their picture say which: coat, for
@@ -75,7 +88,7 @@ var CAR = (function () {
       gl.enableVertexAttribArray(0);
       gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       at = {};
-      ["light", "crop", "paint", "paint0", "painted", "rim", "rimmed", "box", "cell"].forEach(function (n) { at[n] = gl.getUniformLocation(p, n); });
+      ["light", "crop", "dim", "paint", "paint0", "painted", "rim", "rimmed", "box", "cell"].forEach(function (n) { at[n] = gl.getUniformLocation(p, n); });
       ["base", "lamps", "coat", "wheel"].forEach(function (n, i) {
         gl.uniform1i(gl.getUniformLocation(p, n), i);
         gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
@@ -127,8 +140,9 @@ var CAR = (function () {
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
       // A flatter box shows less of the top and bottom, never a squashed car.
       var part = ratio * box.height / box.width, mid = part < 1 ? Math.max(part / 2, Math.min(1 - part / 2, (place(have).roof + place(have).floor) / 2 + .005)) : .5;
+      if (part < 1 && place(have).top) mid = Math.min(1 - part / 2, place(have).top + Math.max(0, .74 - part) * .3 + part / 2);
       crop[0] = mid - part / 2; crop[1] = mid + part / 2;
-      gl.uniform2fv(at.crop, crop); gl.uniform3fv(at.light, smooth);
+      gl.uniform2fv(at.crop, crop); gl.uniform1f(at.dim, place(have).dim || .3); gl.uniform3fv(at.light, smooth);
       gl.uniform1f(at.painted, coated && color ? 1 : 0); [[at.paint0, 0], [at.paint, 1]].forEach(function (u) { gl.uniform3fv(u[0], coated && color ? tint(color, coatOf(have), u[1]) : [0, 0, 0]); });
       gl.uniform1f(at.rimmed, rimmed ? 1 : 0); if (rimmed) gl.uniform3fv(at.rim, [1, 3, 5].map(function (n) { return linear(parseInt(rimColor.substr(n, 2), 16)); }));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
