@@ -550,7 +550,9 @@ function fakePorts(ids) {
       const h = await board(), ctx = await browser.newContext(devices["Pixel 7"]), st = await open(ctx, "phone scenes", "/editor/", h, [2]);
       const cdp = await ctx.newCDPSession(st), touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
       const s = (f, a) => st.evaluate(f, a), dot = i => st.evaluate(i => { const l = Studio.S.leds[i], r = document.getElementById("main-canvas").getBoundingClientRect(), q = Studio.worldToScreen(l.x, l.y); return [q.x + r.x, q.y + r.y]; }, i);
-      const sweep = async (i, j) => { await sleep(100); const a = await dot(i), b = await dot(j); await touch("touchStart", [a]); for (let k = 1; k <= 8; k++) await touch("touchMove", [[a[0] + (b[0] - a[0]) * k / 8, a[1] + (b[1] - a[1]) * k / 8]]); await touch("touchEnd", []); };
+      // The board makes room when a panel opens, so wait until it holds still.
+      const still = async () => { let was = ""; await until("the LEDs hold still", async () => { const now = (await dot(0)).join(), ok = now === was; was = now; if (!ok) await sleep(80); return ok; }); };
+      const sweep = async (i, j) => { await sleep(100); await still(); const a = await dot(i), b = await dot(j); await touch("touchStart", [a]); for (let k = 1; k <= 8; k++) await touch("touchMove", [[a[0] + (b[0] - a[0]) * k / 8, a[1] + (b[1] - a[1]) * k / 8]]); await touch("touchEnd", []); };
       await st.setInputFiles("#file-input", file({ ...project, blocks: [] })); await until("opened", () => s(() => Object.keys(Studio.S.leds).length === 12));
       // The list open, LEDs touched: only those get the scene.
       await st.tap("[data-open=scenes]"); assert.strictEqual(await st.textContent("#p-note"), "On all 12 LEDs"); await sweep(0, 4); assert.strictEqual(await st.textContent("#p-note"), "On 5 LEDs");
