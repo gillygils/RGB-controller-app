@@ -81,9 +81,28 @@ def tidy(W):                                            # the two wheels agree o
         if b["R"]>a["R"]*1.13: b["c"][2]=a["c"][2]+.0;b["R"]=a["R"];b["rin"]=a["rin"];b["out"]=a["out"]
     elif len(ok)==1 and len(W)==2:
         g=ok[0];b=[w for w in W if w is not g][0];b["c"][2]=g["c"][2];b["R"]=g["R"];b["rin"]=g["rin"];b["out"]=g["out"];b["W"]=g["W"]
-    for w in W:
+    S=bpy.context.scene;dg=bpy.context.evaluated_depsgraph_get()
+    def sure(w):                                        # the edge between tyre and rim was really seen: further in there is something else than tyre
         q=w["rin"]/w["R"]
-        if not .655<q<.86: w["rin"]=round(w["R"]*.74,4);w["guess"]=1
+        if not .48<q<.92: return False
+        if .655<q<.86: return True
+        a=Vector(w["a"]);C=Vector(w["c"]);u=Vector((-a.y,a.x,0));z=Vector((0,0,1));n=t_=0
+        for k in (.55,.75,.92):
+            for t in np.arange(0,2*math.pi,.3):
+                h=ray_dir(S,dg,C+a*1.2+(u*math.cos(t)+z*math.sin(t))*w["rin"]*k,-a);n+=1;t_+=bool(h and h[1] in w["tyre"])
+        return t_<.25*n
+    print("EDGE",[round(w["rin"]/w["R"],3) for w in W])
+    if len(W)==2:                                       # one side found its edge, the other did not
+        q=[sure(w) for w in W]
+        if q[0]!=q[1]: g,b=(W[0],W[1]) if q[0] else (W[1],W[0]);b["rin"]=round(g["rin"]/g["R"]*b["R"],4);b["out"]=b["out"] if b["out"]>.06 else g["out"]
+    for w in W:
+        if not sure(w):                                 # then the rim sits flush with the side of the tyre
+            w["rin"]=round(w["R"]*.74,4);w["guess"]=1;a=Vector(w["a"]);C=Vector(w["c"]);u=Vector((-a.y,a.x,0));z=Vector((0,0,1));d=[]
+            for q in (.79,.82,.85):
+                for t in np.arange(0,2*math.pi,.3):
+                    h=ray_dir(S,dg,C+a*1.2+(u*math.cos(t)+z*math.sin(t))*w["R"]*q,-a)
+                    if h and h[1] in w["tyre"]: d.append((h[2]-C).dot(a))
+            if len(d)>12: o=float(np.median(d))-.006;print("OUT",w["out"],"->",round(o,3));w["out"]=o
     return W
 def strip(W):                                           # take out everything inside the tyres
     import bmesh;n=0
@@ -96,6 +115,9 @@ def strip(W):                                           # take out everything in
                 inn=(r<lim)&(ax>-w["W"]/2-.10)&(ax<w["W"]/2+.10)
                 if not inn.any(): continue
                 allin=np.minimum.reduceat(inn[lv].astype("i"),ls)>0;kill|=allin&sel
+            cr=np.add.reduceat(r[lv],ls)/np.maximum(lt,1);cc=np.stack([np.add.reduceat(d[lv][:,i],ls)/np.maximum(lt,1) for i in range(3)],1);ca=cc@a;cr=np.sqrt(np.maximum((cc**2).sum(1)-ca**2,0));mx=np.maximum.reduceat(r[lv],ls);sp=np.maximum.reduceat(abs(ax)[lv],ls)<w["W"]/2+.10
+            kill|=sp&(cr<w["rin"]*.95)&(mx<np.where(ty,w["rin"]*1.04,w["R"]*.97))                          # lids that reach a little further out
+            kill|=sp&~ty&(mx<w["R"]*1.02)&(np.maximum.reduceat(ax[lv],ls)-np.minimum.reduceat(ax[lv],ls)<.01)&(lt<5)&(np.maximum.reduceat(ax[lv],ls)>-.02)&(cr<w["rin"]*1.1)     # flat lids as wide as the tyre
         if kill.any():
             n+=int(kill.sum());bm=bmesh.new();bm.from_mesh(o.data);bm.faces.ensure_lookup_table();bmesh.ops.delete(bm,geom=[bm.faces[i] for i in np.nonzero(kill)[0]],context="FACES");bm.to_mesh(o.data);bm.free();o.data.update()
     return n
