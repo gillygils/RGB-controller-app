@@ -11,14 +11,14 @@ var CAR = (function () {
 
   // Views: row2, row3, row4 (the Golf), and the front (id) and back of every car in garage.js.
   var VERT = "attribute vec2 a;varying vec2 v;uniform vec2 crop;void main(){v=vec2(a.x*.5+.5,mix(crop.x,crop.y,.5-a.y*.5));gl_Position=vec4(a,0.,1.);}";
-  var FRAG = "precision highp float;varying vec2 v;uniform vec2 crop;uniform sampler2D base,lamps,coat;uniform vec3 light[9],paint;uniform float painted;" +
+  var FRAG = "precision highp float;varying vec2 v;uniform vec2 crop;uniform sampler2D base,lamps,coat;uniform vec3 light[9],paint,paint0;uniform float painted;" +
     "uniform sampler2D wheel;uniform vec4 box[2];uniform vec2 cell;uniform vec3 rim;uniform float rimmed;" +
     // Square of a spot in the rim picture: cell q across and r down, of size z, at place w (0-1) in it.
     "float spot(float q,float r,vec2 z,vec2 w){float s=texture2D(wheel,(vec2(q,r)*z+clamp(w*z,vec2(.5),z-.5))/(cell*vec2(3.,2.5))).r;return s*s*2.;}" +
     // Light number i (0 is the light that is always there) in the paint picture.
     "float gain(float i,vec2 w){float k=i<4.?i:i+4.,r=i<4.?floor(k/2.+.01):floor(k/4.+.01),q=i<4.?k-r*2.+2.:k-r*4.;float s=texture2D(coat,(vec2(q*384.,r*328.)+clamp(w*vec2(380.,323.),vec2(.5),vec2(379.5,322.5)))/vec2(1536.,1312.)).r;return s*s*2.;}" +
     "void main(){vec3 c=pow(texture2D(base,v).rgb,vec3(2.2))*.62;vec2 w=clamp(v,vec2(.0014),vec2(.9986));" +
-    "float m=painted>.5?clamp((texture2D(coat,v*vec2(760.,646.)/vec2(1536.,1312.)).r-.03)/.94,0.,1.):0.;vec3 p=paint*m;if(m>0.)c+=p*gain(0.,w)*vec3(1.09,1.2,1.364);" +
+    "float m=painted>.5?clamp((texture2D(coat,v*vec2(760.,646.)/vec2(1536.,1312.)).r-.03)/.94,0.,1.):0.;vec3 p=paint*m;if(m>0.)c+=paint0*m*gain(0.,w)*vec3(1.09,1.2,1.364);" +
     "for(int i=0;i<9;i++){float k=float(i),r=floor(k/3.+.01);float s=texture2D(lamps,(w+vec2(k-r*3.,r))/3.).r;c+=s*s*1.6*light[i];if(m>0.)c+=p*gain(k+1.,w)*light[i];}" +
     "c=max(c,0.);if(rimmed>.5){vec2 x=v*vec2(760.,646.),a=x-box[0].xy,b=x-box[1].xy,u=vec2(-1.);" +
     "if(a.x>=0.&&a.y>=0.&&a.x<box[0].z&&a.y<box[0].w)u=a;else if(b.x>=0.&&b.y>=0.&&b.x<box[1].z&&b.y<box[1].w)u=b+vec2(box[0].z,0.);" +
@@ -44,10 +44,13 @@ var CAR = (function () {
   }
   // Where the car sits in its picture, 0-1 down.
   function place(view) { return GARAGE.find(function (c) { return c.id === view; }) || { roof: .29, floor: .72 }; }
+  function coatOf(view) { var c = GARAGE.find(function (g) { return g.id === view || g.back === view; }); return c && c.coat; }
   function linear(v) { return Math.pow(v / 255, 2.2); }
   // The pictures show the paint as graphite. A color is what it adds to that.
-  function tint(hex) {
-    return [[1, .07], [3, .073], [5, .08]].map(function (p) { return linear(parseInt(hex.substr(p[0], 2), 16)) - p[1]; });
+  // The few cars that are another color in their picture say which: coat, for
+  // the light that is always there (red, green, blue) and for the lamps.
+  function tint(hex, coat, lamps) {
+    return [.07, .073, .08].map(function (graphite, i) { return linear(parseInt(hex.substr(1 + i * 2, 2), 16)) - (coat ? (lamps ? coat[3] : coat[i]) : graphite); });
   }
 
   // One canvas. show(view) picks the car, draw(colors) lights it: one [r, g, b]
@@ -71,7 +74,7 @@ var CAR = (function () {
       gl.enableVertexAttribArray(0);
       gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
       at = {};
-      ["light", "crop", "paint", "painted", "rim", "rimmed", "box", "cell"].forEach(function (n) { at[n] = gl.getUniformLocation(p, n); });
+      ["light", "crop", "paint", "paint0", "painted", "rim", "rimmed", "box", "cell"].forEach(function (n) { at[n] = gl.getUniformLocation(p, n); });
       ["base", "lamps", "coat", "wheel"].forEach(function (n, i) {
         gl.uniform1i(gl.getUniformLocation(p, n), i);
         gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
@@ -125,7 +128,7 @@ var CAR = (function () {
       var part = ratio * box.height / box.width, mid = part < 1 ? Math.max(part / 2, Math.min(1 - part / 2, (place(have).roof + place(have).floor) / 2 + .005)) : .5;
       crop[0] = mid - part / 2; crop[1] = mid + part / 2;
       gl.uniform2fv(at.crop, crop); gl.uniform3fv(at.light, smooth);
-      gl.uniform1f(at.painted, coated && color ? 1 : 0); gl.uniform3fv(at.paint, coated && color ? tint(color) : [0, 0, 0]);
+      gl.uniform1f(at.painted, coated && color ? 1 : 0); [[at.paint0, 0], [at.paint, 1]].forEach(function (u) { gl.uniform3fv(u[0], coated && color ? tint(color, coatOf(have), u[1]) : [0, 0, 0]); });
       gl.uniform1f(at.rimmed, rimmed ? 1 : 0); if (rimmed) gl.uniform3fv(at.rim, [1, 3, 5].map(function (n) { return linear(parseInt(rimColor.substr(n, 2), 16)); }));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }

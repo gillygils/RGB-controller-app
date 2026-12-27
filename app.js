@@ -1048,7 +1048,7 @@
     img.loading = "lazy"; img.alt = ""; img.width = 104; img.height = 56; img.src = "car/small/" + c.id + ".jpg";
     text.appendChild(make("small", "", c.years));
     el.appendChild(img); el.appendChild(text);
-    el.addEventListener("click", function () { state.car = c.id; save(); renderCar(); renderRims(); });
+    el.addEventListener("click", function () { state.car = c.id; save(); renderCar(); renderPaint(); renderRims(); });
     document.getElementById("car-list").appendChild(el);
     g.items.push({ c: c, el: el });
   });
@@ -1073,7 +1073,8 @@
   carSearch.addEventListener("input", renderCar);
 
   // ── Its paint ──
-  var PAINTS = [["Graphite", ""], ["Black", "#0a0a0c"], ["White", "#eceded"], ["Silver", "#a9adb2"], ["Sand", "#a08c68"], ["Red", "#b8101a"], ["Burgundy", "#560a18"], ["Orange", "#e2570f"],
+  // "" is the car as it is in its picture: graphite, but for the few with a coat of their own in garage.js.
+  var GRAPHITE = "#4c4e52", PAINTS = [["Graphite", ""], ["Graphite", GRAPHITE], ["Black", "#0a0a0c"], ["White", "#eceded"], ["Silver", "#a9adb2"], ["Sand", "#a08c68"], ["Red", "#b8101a"], ["Burgundy", "#560a18"], ["Orange", "#e2570f"],
     ["Yellow", "#e8b40a"], ["Lime", "#86b81a"], ["Racing green", "#0f4a2a"], ["Turquoise", "#0f9c9a"], ["Sky blue", "#5a9ccc"], ["Blue", "#1648b8"], ["Navy", "#0c1c4a"], ["Purple", "#5a2a9a"], ["Pink", "#d84a86"]];
   var paintBox = document.getElementById("paints"), ownPaint = make("input");
   function usePaint(hex) {
@@ -1081,7 +1082,7 @@
   }
   PAINTS.forEach(function (p) {
     var el = make("button", "paint"), ball = make("i");
-    el.dataset.paint = p[1]; ball.style.backgroundColor = p[1] || "#4a4c52";
+    el.dataset.paint = p[1]; ball.style.backgroundColor = p[1] || GRAPHITE;
     el.appendChild(ball); el.appendChild(make("span", "", p[0]));
     el.addEventListener("click", function () { usePaint(p[1]); });
     paintBox.appendChild(el);
@@ -1094,14 +1095,17 @@
     paintBox.appendChild(el);
   })();
   function renderPaint() {
-    var known = false;
-    Object.keys(cars).forEach(function (k) { cars[k].paint(state.paint); });
+    var known = false, coat = myCar().coat, first = paintBox.firstChild, hex = !coat && state.paint === GRAPHITE ? "" : state.paint;
+    first.lastChild.textContent = coat ? "Original" : "Graphite";
+    first.firstChild.style.backgroundColor = coat ? "rgb(" + coat.slice(0, 3).map(function (v) { return Math.round(255 * Math.pow(Math.min(1, v * 2.2), 1 / 2.2)); }) + ")" : GRAPHITE;
+    first.nextSibling.classList.toggle("hidden", !coat);
+    Object.keys(cars).forEach(function (k) { cars[k].paint(hex); });
     paintBox.querySelectorAll("button").forEach(function (b) {
-      var on = b.dataset.paint === state.paint; known = known || on;
+      var on = b.dataset.paint === hex; known = known || on;
       b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
     });
     ownPaint.parentNode.classList.toggle("active", !known);
-    if (!known) ownPaint.value = state.paint;
+    if (!known) ownPaint.value = hex;
   }
   // ── Its rims ── (each 3D model is on Sketchfab under CC BY 4.0: key, name here, maker, name there, id there)
   var RIMS = [["mesh", "Mesh", "Lexyc16", "BBS LM", "93fbcf56ebab4be99f00b8b1246b6010"], ["lip", "Deep mesh", "TinoD2", "BBS RS16 Tuner Car Wheel", "4e50d45e5ff04d00927a50c150e088c1"],
