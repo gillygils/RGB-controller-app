@@ -1,16 +1,30 @@
 /* The car pictures. Each view is one normal picture of the car in the dark plus
  * one picture per light, packed 3 x 3 into a second file. Adding those up in the
  * colors that are playing lights the car for real: paint, floor and wall.
+ * A third picture (car/paint) says where the paint is and how much of each light
+ * it sends back, so the car can have any color without a picture for each one.
+ * Other rims come the same way (car/rims): just the wheels, for each lamp, with
+ * black rims and with what a rim color adds.
  * Who made the 3D models is in garage.js and under Credits in Settings. */
 var CAR = (function () {
   "use strict";
 
   // Views: row2, row3, row4 (the Golf), and the front (id) and back of every car in garage.js.
   var VERT = "attribute vec2 a;varying vec2 v;uniform vec2 crop;void main(){v=vec2(a.x*.5+.5,mix(crop.x,crop.y,.5-a.y*.5));gl_Position=vec4(a,0.,1.);}";
-  var FRAG = "precision highp float;varying vec2 v;uniform vec2 crop;uniform sampler2D base,lamps;uniform vec3 light[9];" +
+  var FRAG = "precision highp float;varying vec2 v;uniform vec2 crop;uniform sampler2D base,lamps,coat;uniform vec3 light[9],paint;uniform float painted;" +
+    "uniform sampler2D wheel;uniform vec4 box[2];uniform vec2 cell;uniform vec3 rim;uniform float rimmed;" +
+    // Square of a spot in the rim picture: cell q across and r down, of size z, at place w (0-1) in it.
+    "float spot(float q,float r,vec2 z,vec2 w){float s=texture2D(wheel,(vec2(q,r)*z+clamp(w*z,vec2(.5),z-.5))/(cell*vec2(3.,2.5))).r;return s*s*2.;}" +
+    // Light number i (0 is the light that is always there) in the paint picture.
+    "float gain(float i,vec2 w){float k=i<4.?i:i+4.,r=i<4.?floor(k/2.+.01):floor(k/4.+.01),q=i<4.?k-r*2.+2.:k-r*4.;float s=texture2D(coat,(vec2(q*384.,r*328.)+clamp(w*vec2(380.,323.),vec2(.5),vec2(379.5,322.5)))/vec2(1536.,1312.)).r;return s*s*2.;}" +
     "void main(){vec3 c=pow(texture2D(base,v).rgb,vec3(2.2))*.62;vec2 w=clamp(v,vec2(.0014),vec2(.9986));" +
-    "for(int i=0;i<9;i++){float k=float(i),r=floor(k/3.+.01);float s=texture2D(lamps,(w+vec2(k-r*3.,r))/3.).r;c+=s*s*1.6*light[i];}" +
-    "float m=max(c.r,max(c.g,c.b));c=mix(c,vec3(m),clamp((m-1.1)*.22,0.,.55));c=1.-exp(-c*1.25);" +
+    "float m=painted>.5?clamp((texture2D(coat,v*vec2(760.,646.)/vec2(1536.,1312.)).r-.03)/.94,0.,1.):0.;vec3 p=paint*m;if(m>0.)c+=p*gain(0.,w)*vec3(1.09,1.2,1.364);" +
+    "for(int i=0;i<9;i++){float k=float(i),r=floor(k/3.+.01);float s=texture2D(lamps,(w+vec2(k-r*3.,r))/3.).r;c+=s*s*1.6*light[i];if(m>0.)c+=p*gain(k+1.,w)*light[i];}" +
+    "c=max(c,0.);if(rimmed>.5){vec2 x=v*vec2(760.,646.),a=x-box[0].xy,b=x-box[1].xy,u=vec2(-1.);" +
+    "if(a.x>=0.&&a.y>=0.&&a.x<box[0].z&&a.y<box[0].w)u=a;else if(b.x>=0.&&b.y>=0.&&b.x<box[1].z&&b.y<box[1].w)u=b+vec2(box[0].z,0.);" +
+    "if(u.x>=0.){u/=cell;float o=clamp((texture2D(wheel,clamp(u*cell,vec2(.5),cell-.5)/(cell*vec2(3.,2.5))).r-.03)/.94,0.,1.);if(o>0.){" +
+    "vec3 g=(spot(1.,0.,cell,u)+rim*spot(2.,0.,cell,u))*vec3(.62,.68,.775);for(int i=0;i<9;i++){float n=float(i)*2.,r=floor(n/6.+.01),q=n-r*6.;g+=light[i]*(spot(q,r+2.,cell*.5,u)+rim*spot(q+1.,r+2.,cell*.5,u));}c=mix(c,g,o);}}}" +
+    "float t=max(c.r,max(c.g,c.b));c=mix(c,vec3(t),clamp((t-1.1)*.22,0.,.55));c=1.-exp(-c*1.25);" +
     // Fade into the black page on every side.
     "float y=(v.y-crop.x)/(crop.y-crop.x);c*=smoothstep(0.,.3,y)*smoothstep(1.,.8,y)*mix(.55,1.,smoothstep(0.,.14,v.x)*smoothstep(1.,.86,v.x));" +
     "gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}";
@@ -20,19 +34,26 @@ var CAR = (function () {
   }
   var loaded = {};
   var recent = [];                         // decoded pictures are big: keep the last few
-  function load(view) {
+  function load(view, coat, rims) {
     recent = [view].concat(recent.filter(function (v) { return v !== view; }));
-    recent.splice(8).forEach(function (v) { delete loaded[v]; });
-    return loaded[view] || (loaded[view] = Promise.all([picture(view), picture(view + "-lights")]).catch(function (e) { delete loaded[view]; throw e; }));
+    recent.splice(8).forEach(function (v) { delete loaded[v]; delete loaded[v + "+"]; Object.keys(loaded).forEach(function (k) { if (k.indexOf(v + "/") === 0) delete loaded[k]; }); });
+    var pics = loaded[view] || (loaded[view] = Promise.all([picture(view), picture(view + "-lights")]).catch(function (e) { delete loaded[view]; throw e; }));
+    function extra(key, file) { return loaded[key] || (loaded[key] = picture(file).catch(function () { delete loaded[key]; return null; })); }
+    return Promise.all([pics, coat ? extra(view + "+", "paint/" + view) : null, rims ? extra(view + "/" + rims, "rims/" + view + "-" + rims) : null])
+      .then(function (p) { return p[0].concat(p[1], p[2]); });
   }
   // Where the car sits in its picture, 0-1 down.
   function place(view) { return GARAGE.find(function (c) { return c.id === view; }) || { roof: .29, floor: .72 }; }
   function linear(v) { return Math.pow(v / 255, 2.2); }
+  // The pictures show the paint as graphite. A color is what it adds to that.
+  function tint(hex) {
+    return [[1, .07], [3, .073], [5, .08]].map(function (p) { return linear(parseInt(hex.substr(p[0], 2), 16)) - p[1]; });
+  }
 
   // One canvas. show(view) picks the car, draw(colors) lights it: one [r, g, b]
   // of 0-255 per light, and how bright the lights are, 0-1.
   function Car(canvas) {
-    var gl = null, at = {}, want = "", have = "", smooth = new Float32Array(27), out = new Float32Array(27), crop = [0, 1], ratio = 1;
+    var gl = null, at = {}, want = "", have = "", smooth = new Float32Array(27), out = new Float32Array(27), crop = [0, 1], ratio = 1, color = "", coated = false, rims = "", rimColor = "", rimmed = false;
 
     function setup() {
       gl = canvas.getContext("webgl", { alpha: false, antialias: false });
@@ -49,8 +70,9 @@ var CAR = (function () {
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
       gl.enableVertexAttribArray(0);
       gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-      at = { light: gl.getUniformLocation(p, "light"), crop: gl.getUniformLocation(p, "crop") };
-      ["base", "lamps"].forEach(function (n, i) {
+      at = {};
+      ["light", "crop", "paint", "painted", "rim", "rimmed", "box", "cell"].forEach(function (n) { at[n] = gl.getUniformLocation(p, n); });
+      ["base", "lamps", "coat", "wheel"].forEach(function (n, i) {
         gl.uniform1i(gl.getUniformLocation(p, n), i);
         gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
         [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]
@@ -59,13 +81,21 @@ var CAR = (function () {
     }
     // Phones take the graphics memory back from pages in the background.
     canvas.addEventListener("webglcontextlost", function (e) { e.preventDefault(); have = ""; gl = null; });
-    canvas.addEventListener("webglcontextrestored", function () { var v = want; want = ""; setup(); show(v); });
+    canvas.addEventListener("webglcontextrestored", function () { var v = want; want = ""; coated = rimmed = false; setup(); show(v); });
 
+    // The person's paint: "#rrggbb", or nothing for graphite.
+    function paint(hex) { if (!hex !== !color) want = ""; color = hex || ""; }
+
+    // Other rims, "" for the car's own, and their color, "" for as they come.
+    function wheels(style, hex) { var s = style || (hex ? "stock" : ""); if (s !== rims) want = ""; rims = s; rimColor = hex || "#c4c6ca"; }
+
+    var turn = 0;
     function show(view) {
       if (view === want) return;
       want = view;
-      load(view).then(function (pics) {
-        if (want !== view) return;
+      var mine = ++turn, spot = place(view).wheels, coat = !!color && view.indexOf("row") < 0;       // the line-ups stay graphite
+      load(view, coat, spot && rims && (rims !== "stock" || place(view).own) ? rims : "").then(function (pics) {
+        if (want !== view || mine !== turn) return;
         ratio = pics[0].width / pics[0].height;
         if (!gl && !canvas.dataset.plain) setup();
         if (!gl) {                               // no WebGL: the car, just not lit
@@ -73,7 +103,9 @@ var CAR = (function () {
           canvas.style.background = "url(car/" + view + ".jpg) center / cover";
           return;
         }
-        pics.forEach(function (p, i) { gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, p); });
+        pics.forEach(function (p, i) { if (!p) return; gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, p); });
+        coated = !!pics[2]; rimmed = !!pics[3];
+        if (rimmed) { gl.uniform4fv(at.box, spot); gl.uniform2f(at.cell, pics[3].width / 3, pics[3].height / 2.5); }
         have = view;
       }).catch(function () { setTimeout(function () { if (want === view) want = ""; }, 5000); });       // offline: try again later
     }
@@ -93,11 +125,13 @@ var CAR = (function () {
       var part = ratio * box.height / box.width, mid = part < 1 ? Math.max(part / 2, Math.min(1 - part / 2, (place(have).roof + place(have).floor) / 2 + .005)) : .5;
       crop[0] = mid - part / 2; crop[1] = mid + part / 2;
       gl.uniform2fv(at.crop, crop); gl.uniform3fv(at.light, smooth);
+      gl.uniform1f(at.painted, coated && color ? 1 : 0); gl.uniform3fv(at.paint, coated && color ? tint(color) : [0, 0, 0]);
+      gl.uniform1f(at.rimmed, rimmed ? 1 : 0); if (rimmed) gl.uniform3fv(at.rim, [1, 3, 5].map(function (n) { return linear(parseInt(rimColor.substr(n, 2), 16)); }));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     // How far down the canvas the roof of the front view is, 0-1.
     function roof() { return (place(want).roof - crop[0]) / (crop[1] - crop[0]); }
-    return { show: show, draw: draw, roof: roof };
+    return { show: show, paint: paint, wheels: wheels, draw: draw, roof: roof };
   }
   return { Car: Car, place: place };
 })();

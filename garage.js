@@ -5,7 +5,8 @@
  * or CC0 where it says cc0, its Free Standard license where at is "std",
  * or CC BY-SA 4.0 where at is "sa"; on BlenderKit where at is "bk".
  * On Blend Swap where at is "bs" (CC BY 4.0) or "bsa" (CC BY-SA 4.0). gone: no longer online.
- * was: the id of a car this one took the place of, so a saved pick moves over. */
+ * was: the id of a car this one took the place of, so a saved pick moves over.
+ * wheels: where the front and the rear wheel are in the picture (x, y, width, height). own: its own rims can take a color. */
 var GARAGE = [
   {"id": "abarth-500", "make": "Abarth", "name": "500", "years": "2008-2023", "roof": 0.224, "floor": 0.716, "by": "attix84work", "model": "Fiat 500 Abarth", "uid": "c14dac5368f94dc886dbdd78e0cd9644", "back": "abarth-500-rear"},
   {"id": "alfa-romeo-giulia-gt-105", "make": "Alfa Romeo", "name": "Giulia GT (105)", "years": "1963-1977", "roof": 0.305, "floor": 0.707, "by": "mmcworks", "model": "Alfa Romeo Giulia - 1965", "uid": "ee5f8e442fc443b284d35c917671d144", "back": "alfa-romeo-giulia-gt-105-rear"},
@@ -145,7 +146,7 @@ var GARAGE = [
   {"id": "volkswagen-beetle", "make": "Volkswagen", "name": "Beetle", "years": "1938-2003", "roof": 0.261, "floor": 0.702, "by": "LucasPresoto", "model": "VW Beetle", "uid": "3d29ae085bc34e848fde037f42ef6d7b", "back": "volkswagen-beetle-rear"},
   {"id": "volkswagen-golf-gti-mk1", "make": "Volkswagen", "name": "Golf GTI (Mk1)", "years": "1976-1983", "roof": 0.28, "floor": 0.693, "by": "Nozich", "model": "Volkswagen Golf Mk1 GTI 1.6 (1976)", "uid": "cf7574440ab9462f94fe50a491c884f0", "back": "volkswagen-golf-gti-mk1-rear", "cc0": 1},
   {"id": "volkswagen-golf-gti-mk2", "make": "Volkswagen", "name": "Golf GTI (Mk2)", "years": "1983-1992", "roof": 0.252, "floor": 0.704, "by": "Teofels", "model": "VW Golf 2", "uid": "c9f47e2e291241d2a490adab1d1ca921", "back": "volkswagen-golf-gti-mk2-rear"},
-  {"id": "front", "make": "Volkswagen", "name": "Golf R32 (Mk4)", "years": "2002-2004", "roof": 0.29, "floor": 0.72, "by": "nickbroad", "model": "Golf R32", "uid": "8171332b39be45e896a7fdf3c3e66354", "back": "rear"},
+  {"id": "front", "make": "Volkswagen", "name": "Golf R32 (Mk4)", "years": "2002-2004", "roof": 0.29, "floor": 0.72, "by": "nickbroad", "model": "Golf R32", "uid": "8171332b39be45e896a7fdf3c3e66354", "back": "rear", "wheels": [347, 328, 135, 138, 89, 310, 94, 105], "own": 1},
   {"id": "volkswagen-jetta-bora-mk4", "make": "Volkswagen", "name": "Jetta / Bora (Mk4)", "years": "1998-2005", "roof": 0.271, "floor": 0.688, "by": "lazercar", "model": "Volkwagen Jetta", "uid": "171e82763aa34b9bb7b8c97ab8f85b61", "back": "volkswagen-jetta-bora-mk4-rear", "at": "sa", "note": "picture shared under the same license"},
   {"id": "volkswagen-passat-b5", "make": "Volkswagen", "name": "Passat (B5)", "years": "1996-2005", "roof": 0.291, "floor": 0.676, "by": "I3D", "model": "Volkswagen Passat", "uid": "480c0793f02b43d78b0d0c4a0eb6acb6", "back": "volkswagen-passat-b5-rear"},
   {"id": "volkswagen-polo-gti-6r", "make": "Volkswagen", "name": "Polo R WRC", "years": "2013-2017", "roof": 0.271, "floor": 0.706, "by": "NDesigns", "model": "Polo Volkswagen WRC Edition", "uid": "36e056ed543b425c9e3c08a7376dfce3", "back": "volkswagen-polo-gti-6r-rear"},

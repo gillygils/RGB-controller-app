@@ -281,6 +281,19 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bo
 .car-stage { position: sticky; z-index: 5; top: calc(var(--bar) - 8px); margin: 6px calc(var(--gutter) * -1) 0; background: #000; }
 .car-stage .car { height: clamp(150px, 27vh, 230px); }
 .car-stage::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: 12px; background: linear-gradient(#000, transparent); pointer-events: none; }
+.car-stage .tabs { margin: 0; padding: 2px var(--gutter) 0; }
+.paints { display: grid; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); gap: 16px 8px; margin: 14px 0 10px; }
+.paint { display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 84px; text-align: center; font-size: .8125rem; line-height: 1.15; color: var(--muted); cursor: pointer; }
+.paint i, .paint input { flex: none; width: 52px; height: 52px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); }
+.paint i { background-image: radial-gradient(circle at 36% 26%, rgba(255, 255, 255, .5), rgba(255, 255, 255, .08) 34%, transparent 56%), radial-gradient(circle at 62% 84%, rgba(0, 0, 0, .5), transparent 62%) !important; }
+.paint i.rim { width: 64px; height: 64px; margin: -6px; background-color: #000; background-image: url(car/rims/styles.jpg) !important; background-size: auto 100%; box-shadow: none; }
+.paint i.rim.own { width: 52px; height: 52px; margin: 0; background: conic-gradient(#d8dade, #6a6c72, #d8dade, #6a6c72, #d8dade) !important; }
+.paint.active i.rim { outline-offset: -3px; }
+.paints.dim { opacity: .35; }
+.paints button:disabled, .paints input:disabled { cursor: default; }
+.paint input { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .28); }
+.paint.active { color: #fff; font-weight: 600; }
+.paint.active i, .paint.active input { outline: 2.5px solid #fff; outline-offset: 3px; }
 .car-search { -webkit-appearance: none; appearance: none; width: 100%; height: 48px; margin-top: 10px; padding: 0 18px; border: 0; border-radius: 24px; background: var(--surface); }
 .car-search::placeholder { color: var(--muted); }
 .car-item { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 72px; scroll-margin: 330px 0 90px; }
