@@ -669,7 +669,7 @@ function fakePorts(ids) {
       await ph.fill("#car-search", "audi r8"); assert(await ph.locator(".car-item:not(.hidden)").count() === 2); await ph.fill("#car-search", "zzz"); assert(await ph.isVisible("#car-empty")); await ph.fill("#car-search", "rx-7 fd");
       await ph.click(".car-item:not(.hidden)"); await ph.click("#car-back"); assert(/RX-7 \(FD\)/.test(await ph.textContent("#car-name")));
       // Its paint and rims: also remembered. A bike has no rims to change.
-      await ph.click("#car-btn"); await ph.click("[data-part=paint]"); await ph.click("[data-paint='#b8101a']"); await ph.click("[data-part=rims]"); await ph.click("[data-rims=mesh]"); await ph.click("[data-rim-color='#c08a2c']");
+      await ph.click("#car-btn"); await ph.click("[data-part=paint]"); await ph.click("[data-paint='#b8101a']"); await ph.click("[data-part=rims]"); await ph.click("[data-rims=mesh]"); await ph.click("#rim-colors [data-color='#c08a2c']");
       const picked = () => ph.evaluate(() => ["#paints", "#rim-styles", "#rim-colors"].map(b => [...document.querySelectorAll(b + " .active")].map(e => e.textContent).join()));
       assert.deepStrictEqual(await picked(), ["Red", "Mesh", "Gold"]);
       await ph.reload(); assert(/RX-7 \(FD\)/.test(await ph.textContent("#car-name")), "remembered"); assert.deepStrictEqual(await picked(), ["Red", "Mesh", "Gold"], "remembered");

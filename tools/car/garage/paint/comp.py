@@ -20,11 +20,15 @@ def up(g,m):                                            # half-size gain -> full
     for r in (1,2,4,8,16):
         ga=bx(a.astype("f8"),r);gb=bx(b.astype("f8"),r);k=b<1e-3;a=np.where(k,ga,a);b=np.where(k,gb,b)
     f=np.where(w>0,f,a/np.maximum(b,1e-6));return np.asarray(Image.fromarray(f.astype("f")).resize((m.shape[1],m.shape[0]),Image.BICUBIC)).clip(0)
+COAT=None
 def car(key,id,side,cols,lights):
-    z=np.load(f"out/{key}_{side}.npz");M=z["mask"];G=[up(g.astype("f"),M) for g in z["gain"]];m=(M/255.)[...,None]
+    if os.path.exists(A+f"paint/{id}.jpg"):             # what the app itself reads
+        a=np.asarray(Image.open(A+f"paint/{id}.jpg").convert("L")).astype("f")/255.;M=np.clip((a[:646,:760]-.03)/.94,0,1);m=M[...,None]
+        G=[np.asarray(Image.fromarray((a[r*328:r*328+323,c*384:c*384+380]).astype("f")).resize((760,646),Image.BILINEAR))**2*2 for c,r in [(2,0),(3,0),(2,1),(3,1),(0,2),(1,2),(2,2),(3,2),(0,3),(1,3)]]
+    else: z=np.load(f"out/{key}_{side}.npz");M=z["mask"];G=[up(g.astype("f"),M) for g in z["gain"]];m=(M/255.)[...,None]
     b=(np.asarray(Image.open(A+id+".jpg").convert("RGB"))/255.)**2.2*.62;at=np.asarray(Image.open(A+id+"-lights.jpg").convert("L"))/255.;H,W=b.shape[:2];O=[]
     for c in cols:
-        d=0 if c is None else lin(srgb(c))-C0;x=b+m*d*G[0][...,None]*.62*T0*KB
+        d=0 if c is None else lin(srgb(c))-(C0 if COAT is None else COAT[3]);d0=0 if c is None else lin(srgb(c))-(C0 if COAT is None else np.array(COAT[:3]));x=b+m*d0*G[0][...,None]*.62*T0*KB
         for i,l in enumerate(lights):
             if i+1>=len(G): break
             r,q=divmod(i,3);s=at[r*H:r*H+H,q*W:q*W+W]**2*1.6;x=x+s[...,None]*l+m*d*G[i+1][...,None]*l

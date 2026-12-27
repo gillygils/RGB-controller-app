@@ -8,16 +8,19 @@ bl=lambda a,r:np.asarray(Image.fromarray((np.clip(a,0,1)*255).astype("uint8")).f
 D=[d for d in json.load(open(S+"data.json")) if d["k"]=="golf" or os.path.exists(F+f"out/{d['k']}_n3.png") or os.path.exists(F+f"out/{d['k']}_a9.png")];roof={l.split()[1]:l.split()[2:4] for l in open(F+"roof.txt")}
 slug=lambda d:re.sub(r"[^a-z0-9]+","-",((d["make"]+" " if d["make"]!="Bikes" else "")+d["name"]).lower()).strip("-")
 def rd(p): return np.asarray(Image.open(p).convert("RGB").resize((760,646),3))/255.
+sys.path.insert(0,'/tmp/claude-0/s/462911085653/scratchpad/paint');import spots
 PATCH={"r_z32d":[(322,242,400,274)],"s_e34":[(365,242,403,280)],"s_r81":[(295,310,465,379)],"s_c992a":[(288,272,474,298)],"s_c993b":[(270,258,500,302)],"s_octavia":[(358,211,403,250)],"s_sierra":[(536,250,592,278)],"5":[(361,265,399,303)],"1":[(369,289,393,310)],"141":[(348,236,403,282)],"56":[(342,273,415,294)],"42":[(350,216,415,276),(182,226,246,244)]}      # lettering and badge marks on the back: filled from both sides
 def rb(n,j):
     a=rd(f"{F}out/{n}_b{j}.png").copy()
     for x0,y0,x1,y1 in PATCH.get(n,[]): t=np.linspace(0,1,x1-x0)[None,:,None];a[y0:y1,x0:x1]=a[y0:y1,x0-3:x0].mean(1)[:,None]*(1-t)+a[y0:y1,x1:x1+3].mean(1)[:,None]*t
+    for b in spots.CAR["back"].get(n,[]): a=spots.fill(a,b)
     return a
 def one(d):
     n=d["k"];full=os.path.exists(f"{F}out/{n}_a9.png")
     if n=="golf": base=rd(A+"car/front.jpg");at=np.asarray(Image.open(A+"car/front-lights.jpg").convert("L"))/255.;P=[at[r*646:r*646+646,c*760:c*760+760]**2*1.6 for r in range(3) for c in range(3)]
     elif full: base=rd(f"{F}out/{n}_a0.png");P=[lin(rd(f"{F}out/{n}_a{j}.png")).max(2) for j in range(1,10)]
     else: base=rd(f"{F}out/{n}_n0.png");P=[lin(rd(f"{F}out/{n}_n{j}.png")).max(2)/3 for j in (1,1,1,2,2,2,3,3,3)]
+    for b in spots.CAR["front"].get(n,[]): base=spots.fill(base,b);P=[spots.fill(g,b) for g in P]
     id="front" if n=="golf" else d.get("id") or slug(d)
     if n!="golf":
         at=np.zeros((646*3,760*3))

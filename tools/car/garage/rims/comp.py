@@ -1,5 +1,5 @@
 # comp.py out.jpg key:id:style:rimcolour:paint ...
-import sys,numpy as np;sys.path.insert(0,"/tmp/claude-0/s/462911085653/scratchpad/paint");import os;os.environ.setdefault("KB","2.2")
+import sys,numpy as np,org;sys.path.insert(0,"/tmp/claude-0/s/462911085653/scratchpad/paint");import os;os.environ.setdefault("KB","2.2")
 from PIL import Image,ImageDraw
 import importlib.util as iu;P=iu.spec_from_file_location("pc","/tmp/claude-0/s/462911085653/scratchpad/paint/comp.py");pc=iu.module_from_spec(P);P.loader.exec_module(pc)
 A="/home/user/RGB-controller-app/car/";T0=np.array((.8,.88,1));L=[(.35,.10,.9)]*3+[(.12,.35,1)]*3+[(.9,.15,.45)]*3;L=[np.array(l)*.8 for l in L]
@@ -11,7 +11,7 @@ def one(key,id,sty,rc,pt,front="front"):
         z=np.load(f"/tmp/claude-0/s/462911085653/scratchpad/paint/out/{key}_front.npz");M=z["mask"];d=pc.lin(pc.srgb(pt))-pc.C0;m=(M/255.)[...,None]
         for i,g in enumerate(z["gain"]): x=x+m*d*pc.up(g.astype("f"),M)[...,None]*(.62*T0*2.2 if i==0 else L[i-1])
     if sty:
-        z=np.load(f"out/{key}.npz");x0,y0,x1,y1=z["org"];c=pc.lin(pc.srgb(rc));K=z[sty+"_K"].astype("f");G=z[sty+"_G"].astype("f");w=0
+        z=np.load(f"out/{key}.npz");(x0,y0,x1,y1),_=org.org(z["org"],z["mask"].shape);c=pc.lin(pc.srgb(rc));K=z[sty+"_K"].astype("f");G=z[sty+"_G"].astype("f");w=0
         for i in range(len(K)): w=w+(K[i][...,None]+c*G[i][...,None])*(.62*T0 if i==0 else L[i-1])
         a=(z["mask"]/255.)[...,None];x=x.copy();x[y0:y1,x0:x1]=x[y0:y1,x0:x1]*(1-a)+w*a
     return tone(x)

@@ -2,12 +2,13 @@
 # One gray picture per style. Top row, full size: where the wheels show, what they look like with black rims, what a unit
 # of rim colour adds. Below, half size: the same two for each of the nine lamps. All but the first as sqrt(v / 2).
 import sys,json,re,os,numpy as np
+import org
 from PIL import Image
 A="/home/user/RGB-controller-app/car/";S="/tmp/claude-0/s/462911085653/scratchpad/";os.makedirs(A+"rims",exist_ok=True)
 slug=lambda d:re.sub(r"[^a-z0-9]+","-",((d["make"]+" " if d["make"]!="Bikes" else "")+d["name"]).lower()).strip("-")
 r8=lambda x:-(-int(x)//16)*16
 def one(k,id):
-    z=np.load(f"{S}rims/out/{k}.npz");x0,y0,x1,y1=z["org"];M=z["mask"];B=[[max(b[0],x0),max(b[1],y0),min(b[2],x1),min(b[3],y1)] for b in z["box"]];wa,wb=B[0][2]-B[0][0],B[1][2]-B[1][0];h=max(b[3]-b[1] for b in B);cw,ch=r8(wa+wb),r8(h)
+    z=np.load(f"{S}rims/out/{k}.npz");M=z["mask"];(x0,y0,x1,y1),ok=org.org(z["org"],M.shape);assert ok,k;B=[[max(b[0],x0),max(b[1],y0),min(b[2],x1),min(b[3],y1)] for b in z["box"]];wa,wb=B[0][2]-B[0][0],B[1][2]-B[1][0];h=max(b[3]-b[1] for b in B);cw,ch=r8(wa+wb),r8(h)
     def cell(a):
         c=np.zeros((ch,cw),"f")
         for b,o in zip(B,(0,wa)): p=a[b[1]-y0:b[3]-y0,b[0]-x0:b[2]-x0];c[:p.shape[0],o:o+p.shape[1]]=p
