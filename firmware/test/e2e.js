@@ -550,8 +550,8 @@ function fakePorts(ids) {
       const h = await board(), ctx = await browser.newContext(devices["Pixel 7"]), st = await open(ctx, "phone scenes", "/editor/", h, [2]);
       const cdp = await ctx.newCDPSession(st), touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
       const s = (f, a) => st.evaluate(f, a), dot = i => st.evaluate(i => { const l = Studio.S.leds[i], r = document.getElementById("main-canvas").getBoundingClientRect(), q = Studio.worldToScreen(l.x, l.y); return [q.x + r.x, q.y + r.y]; }, i);
-      // The board makes room when a panel opens, so wait until it holds still.
-      const still = async () => { let was = ""; await until("the LEDs hold still", async () => { const now = (await dot(0)).join(), ok = now === was; was = now; if (!ok) await sleep(80); return ok; }); };
+      // The board makes room in the next picture the browser draws after a panel opens. Under load that takes a while.
+      const still = () => st.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0)))));
       const sweep = async (i, j) => { await sleep(100); await still(); const a = await dot(i), b = await dot(j); await touch("touchStart", [a]); for (let k = 1; k <= 8; k++) await touch("touchMove", [[a[0] + (b[0] - a[0]) * k / 8, a[1] + (b[1] - a[1]) * k / 8]]); await touch("touchEnd", []); };
       await st.setInputFiles("#file-input", file({ ...project, blocks: [] })); await until("opened", () => s(() => Object.keys(Studio.S.leds).length === 12));
       // The list open, LEDs touched: only those get the scene.
@@ -582,17 +582,17 @@ function fakePorts(ids) {
       const only = async () => { const l = (await h.dump()).leds, at = i => l[11 - i]; return [0, 1, 2, 3, 4].every(i => at(i) !== "000000") && [6, 7, 8].every(i => at(i) === "00ff00") && [5, 9, 10, 11].every(i => at(i) === "000000"); };
       await until("live", only); await st.tap("#btn-send"); await until("saved", async () => /^Saved/.test(await st.textContent("#p-toast"))); await sleep(200); await until("saved copy", only); await st.tap("#p-toast");
 
-      // Hold for three seconds: it comes loose, and the trash takes it. Undo brings it back.
+      // Hold for a second: it comes loose, and the trash takes it. Undo brings it back.
       const t = await st.locator("#timeline-canvas").boundingBox(), row = i => [t.x + 120, t.y + 28 + 54 * i + 27], blocks = () => s(() => Studio.S.blocks.map(b => b.name).join());
       const had = await blocks(); assert.strictEqual(had, "Solid Green,Rainbow Wave");
-      await touch("touchStart", [row(1)]); await sleep(1500); assert(!(await st.isVisible("#p-trash")), "not yet"); await until("lifted", () => st.isVisible("#p-trash"), 3000);
+      await touch("touchStart", [row(1)]); await sleep(300); assert(!(await st.isVisible("#p-trash")), "not yet"); await until("lifted", () => st.isVisible("#p-trash"), 3000);
       const bin = await st.locator("#p-trash").boundingBox(), over = [bin.x + bin.width / 2, bin.y + 30];
       await touch("touchMove", [[200, t.y + 60]]); assert(/Drag here/.test(await st.textContent("#p-trash"))); if (shots) await st.screenshot({ path: shots + "/studio-trash.png" });
       await touch("touchMove", [over]); assert(/Let go/.test(await st.textContent("#p-trash"))); await touch("touchEnd", []);
       assert.strictEqual(await blocks(), "Solid Green"); assert(!(await st.isVisible("#p-trash")) && !(await st.isVisible("#p-ghost"))); await st.tap("#p-toast"); await st.tap("#btn-undo"); assert.strictEqual(await blocks(), had);
       // Let go anywhere else and it stays. A shorter hold does nothing at all.
       await touch("touchStart", [row(1)]); await until("lifted again", () => st.isVisible("#p-trash"), 4500); await touch("touchMove", [[200, t.y - 60]]); await touch("touchEnd", []); assert.strictEqual(await blocks(), had); assert(!(await st.isVisible("#p-trash")));
-      await touch("touchStart", [row(0)]); await sleep(1200); await touch("touchEnd", []); assert.strictEqual(await blocks(), had); assert(!(await st.isVisible("#p-sheet")));
+      await touch("touchStart", [row(0)]); await sleep(600); await touch("touchEnd", []); assert.strictEqual(await blocks(), had); assert(!(await st.isVisible("#p-sheet")));
       // On a computer: drag a scene in at a time.
       const desk = await open(await browser.newContext({ viewport: { width: 1360, height: 820 } }), "desk scenes", "/editor/"); await desk.setInputFiles("#file-input", file(project)); await until("desk", () => desk.isVisible("#library"));
       const tl = await desk.locator("#timeline-canvas").boundingBox(); await desk.dragAndDrop("[data-scene-name=Police]", "#timeline-canvas", { targetPosition: { x: 120 + (tl.width - 150) / 2, y: 45 } });

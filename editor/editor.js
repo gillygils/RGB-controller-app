@@ -1562,7 +1562,7 @@
       c.save(); c.clip();
       if (held && !held.up && held.b === b) {       // fills up while held
         c.fillStyle = "rgba(255,107,107,.45)";
-        c.fillRect(x0, by, bw * Math.max(0, (performance.now() - held.t0 - 350) / (HOLD - 350)), bh);
+        c.fillRect(x0, by, bw * Math.max(0, (performance.now() - held.t0 - FILL_AFTER) / (HOLD - FILL_AFTER)), bh);
       }
       // its LEDs, as many as there are pixels for
       var strip = stripOf(b, chain), sw = bw - inset * 2, n = Math.min(strip.length, Math.max(1, Math.floor(sw / 2)));
@@ -1806,7 +1806,7 @@
   // else a drag scrolls and a tap selects. Two fingers zoom.
   var tlTouch = null;
   // Holding a block still for this long lifts it off the timeline, to drag to the trash.
-  var HOLD = 3000, held = null;        // held: {b, t0, up}
+  var HOLD = 1000, FILL_AFTER = 150, held = null;        // held: {b, t0, up}
   function holdStart(b) {
     var me = held = { b: b, t0: performance.now(), up: false };
     (function wait() {
@@ -1841,7 +1841,7 @@
       var gone = h.up && e.type === "pointerup" && hooks.carry(e.clientX, e.clientY);
       holdEnd();
       if (gone) { deleteBlock(S.blocks.indexOf(h.b)); hooks.say("Deleted \u201c" + h.b.name + "\u201d. Undo brings it back."); }
-      if (h.up || performance.now() - h.t0 > 700) return;      // a long press is not a tap
+      if (h.up || performance.now() - h.t0 > 450) return;      // a long press is not a tap
     }
     if (!t || t.moved) return;
     if (!t.hit) { S.activeBlock = -1; renderBlockProps(); setPlayhead(tlTime(t.px)); hooks.refresh(); }
