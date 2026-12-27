@@ -666,6 +666,7 @@ function fakePorts(ids) {
       await ph.click("[data-tab=settings]"); assert(/Golf/.test(await ph.textContent("#car-name")));
       await ph.click("#car-btn"); assert.strictEqual(await ph.locator(".car-item.active").getAttribute("data-car"), "front");
       assert.deepStrictEqual(await ph.evaluate(async () => { const bad = []; for (const c of GARAGE) await Promise.all([c.id, c.id + "-lights", "small/" + c.id, "paint/" + c.id].concat(c.back ? [c.back, c.back + "-lights", "paint/" + c.back] : [], c.wheels ? [...document.querySelectorAll("#rim-styles [data-rims]")].map(b => b.dataset.rims || c.own && "stock").filter(Boolean).map(r => "rims/" + c.id + "-" + r) : []).map(async f => { if (!(await fetch("car/" + f + ".jpg", { method: "HEAD" })).ok) bad.push(f); })); return bad; }), [], "every car has its pictures, its paint and its rims");
+      assert.deepStrictEqual(await ph.evaluate(() => GARAGE.filter(c => !c.wheels !== (c.make === "Bikes")).map(c => c.id)), [], "every car can change its rims, bikes cannot");
       await ph.fill("#car-search", "audi r8"); assert(await ph.locator(".car-item:not(.hidden)").count() === 2); await ph.fill("#car-search", "zzz"); assert(await ph.isVisible("#car-empty")); await ph.fill("#car-search", "rx-7 fd");
       await ph.click(".car-item:not(.hidden)"); await ph.click("#car-back"); assert(/RX-7 \(FD\)/.test(await ph.textContent("#car-name")));
       // Its paint and rims: also remembered. A bike has no rims to change.

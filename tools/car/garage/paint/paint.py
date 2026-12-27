@@ -48,9 +48,15 @@ def blend(t,b,f):                                      # the paint's own metal a
         i=b.inputs[k_];m=t.nodes.new("ShaderNodeMix");m.data_type="FLOAT";t.links.new(f,m.inputs[0]);m.inputs[2].default_value=i.default_value;m.inputs[3].default_value=v_
         if i.links: t.links.new(i.links[0].from_socket,m.inputs[2])
         t.links.new(m.outputs[0],i)
+def CAPS(n,info):                                      # mirror caps that share their material with the rims: paint of their own
+    if PRE+n!="130" or "MirrorCap" in info["paint"]: return
+    o=bpy.data.objects["Body_mirror_low_Rim_Group_0"];o.data=o.data.copy();m=bpy.data.materials["Rim_Group"].copy();m.name="MirrorCap"
+    for i,q in enumerate(o.data.materials): o.data.materials[i]=m
+    info["paint"]=list(info["paint"])+["MirrorCap"]
 def GRAPH(n,info):                                     # repaint in graphite, so that this car starts like all the others
+    CAPS(n,info)
     for nm in info["paint"]:
-        m=bpy.data.materials[nm];b=bsdf(m);t=m.node_tree;i=b.inputs["Base Color"];src=i.links[0].from_socket;f=light(t,src) if n in ("42","121") else near(nm,m,t,i)[0]
+        m=bpy.data.materials[nm];b=bsdf(m);t=m.node_tree;i=b.inputs["Base Color"];src=i.links[0].from_socket;f=light(t,src) if n in ("42","121") or nm=="MirrorCap" else near(nm,m,t,i)[0]
         if n=="42": f=notyre(t,f)
         q=t.nodes.new("ShaderNodeMix");q.data_type="RGBA";t.links.new(f,q.inputs[0]);t.links.new(src,q.inputs[6]);q.inputs[7].default_value=(.07,.073,.08,1);t.links.new(q.outputs[2],i);blend(t,b,f);print("GRAPHITE",n,nm,flush=True)
 def outside(t,f,boxes):
@@ -68,6 +74,7 @@ def outside(t,f,boxes):
         f=M("MULTIPLY",f,M("SUBTRACT",1.,q))
     return f
 def GAIN(n,info,count,act,base):
+    CAPS(n,info)
     import bpy,numpy as np
     D=bpy.data;S=bpy.context.scene;R=S.render;t0=time.time();names=set(MAT.get(PRE+n) or info["paint"]);dk=[q[0] for q in fx.get("dark",[])];names|=set(dk)|({m.name for m in D.materials if (b:=bsdf(m)) and not b.inputs["Base Color"].links and max(abs(x-y) for x,y in zip(b.inputs["Base Color"].default_value,(.07,.073,.08)))<.002} if PRE+n!="s_mt07" else set());tex=[];FAC={}
     for nm in names:
@@ -77,7 +84,7 @@ def GAIN(n,info,count,act,base):
         if i.links:                                   # colour from a picture: only where it is the paint
             src=i.links[0].from_socket
             if nm in dk: f,why=match(t,src,(.07,.073,.08),.05,.11),"graphite"
-            elif n in ("42","121") and not PRE: f,why=light(t,src),"light"
+            elif (n in ("42","121") or nm=="MirrorCap") and not PRE: f,why=light(t,src),"light"
             elif PRE+n in REF: f,why=match(t,src,*REF[PRE+n]),"given"
             else: f,why=near(nm,m,t,i)
             if f is None: t.links.remove(i.links[0]);i.default_value=(0,.5,.5,1);tex.append((nm,why+" all of it"));continue

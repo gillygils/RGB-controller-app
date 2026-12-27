@@ -7,13 +7,14 @@ from PIL import Image
 A="/home/user/RGB-controller-app/car/";S="/tmp/claude-0/s/462911085653/scratchpad/";os.makedirs(A+"rims",exist_ok=True)
 slug=lambda d:re.sub(r"[^a-z0-9]+","-",((d["make"]+" " if d["make"]!="Bikes" else "")+d["name"]).lower()).strip("-")
 r8=lambda x:-(-int(x)//16)*16
+DROP={"n3_q50","s_passat","s_g82"}                    # their own rims cannot be coloured on their own (a flat lid, or only half of the rim)
 def one(k,id):
     z=np.load(f"{S}rims/out/{k}.npz");M=z["mask"];(x0,y0,x1,y1),ok=org.org(z["org"],M.shape);assert ok,k;B=[[max(b[0],x0),max(b[1],y0),min(b[2],x1),min(b[3],y1)] for b in z["box"]];wa,wb=B[0][2]-B[0][0],B[1][2]-B[1][0];h=max(b[3]-b[1] for b in B);cw,ch=r8(wa+wb),r8(h)
     def cell(a):
         c=np.zeros((ch,cw),"f")
         for b,o in zip(B,(0,wa)): p=a[b[1]-y0:b[3]-y0,b[0]-x0:b[2]-x0];c[:p.shape[0],o:o+p.shape[1]]=p
         return c
-    half=lambda a:np.asarray(Image.fromarray(a.astype("f")).resize((cw//2,ch//2),Image.BOX));sq=lambda a:np.sqrt(np.clip(a/2,0,1))*255;tot=0;st=[f[:-2] for f in z.files if f.endswith("_K")];m=cell(M.astype("f"))
+    half=lambda a:np.asarray(Image.fromarray(a.astype("f")).resize((cw//2,ch//2),Image.BOX));sq=lambda a:np.sqrt(np.clip(a/2,0,1))*255;tot=0;st=[f[:-2] for f in z.files if f.endswith("_K") and not(f=="stock_K" and k in DROP)];m=cell(M.astype("f"))
     for s in st:
         K,G=z[s+"_K"].astype("f"),z[s+"_G"].astype("f");a=np.zeros((ch*5//2,cw*3),"f");a[:ch,:cw]=m;a[:ch,cw:2*cw]=sq(cell(K[0]));a[:ch,2*cw:]=sq(cell(G[0]))
         for i in range(1,len(K)):

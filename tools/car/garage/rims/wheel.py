@@ -11,13 +11,14 @@ def find(floor=.099,say=print):
         m=ob.data.materials[ob.data.polygons[ix].material_index] if ob.data.materials and ob.data.polygons[ix].material_index<len(ob.data.materials) else None
         return ob.name,m.name if m else "",p
     ys=np.arange(-2.7,2.7,.012);out=[]
-    low=[(y,ray(float(y),floor+.035)) for y in ys];on=[y for y,h in low if h]
-    if not on: return []
-    gr=[[on[0]]]
-    for a,b in zip(on[:-1],on[1:]):
-        if b-a>.15: gr.append([])
-        gr[-1].append(b)
-    gr=[g for g in gr if g and g[-1]-g[0]>.08]
+    for up in (.035,.06,.085):                          # a car that sits nose up has a wheel just off the floor
+        low=[(y,ray(float(y),floor+up)) for y in ys];on=[y for y,h in low if h];gr=[on[:1]]
+        for a,b in zip(on[:-1],on[1:]):
+            if b-a>.15: gr.append([])
+            gr[-1].append(b)
+        gr=[g for g in gr if g and g[-1]-g[0]>.08]
+        if len(gr)>1: break
+    if not gr: return []
     mats={}
     for y,h in low:
         if h: mats[h[1]]=mats.get(h[1],0)+1
@@ -31,7 +32,7 @@ def find(floor=.099,say=print):
             if not near.any(): continue
             ix=np.empty(len(o.data.polygons),"i");o.data.polygons.foreach_get("material_index",ix);ls=np.empty(len(o.data.polygons),"i");o.data.polygons.foreach_get("loop_start",ls);lt=np.empty(len(o.data.polygons),"i");o.data.polygons.foreach_get("loop_total",lt);lv=np.empty(len(o.data.loops),"i");o.data.loops.foreach_get("vertex_index",lv)
             ok=np.isin(ix,[i for i,q in enumerate(nm) if q in tm]);use=np.zeros(len(P),bool);rep=np.repeat(ok,lt);use[lv[:len(rep)][rep]]=True;pts.append(P[use&near])
-        top=max(len(p) for p in pts);P=np.concatenate([p for p in pts if len(p)>.03*top])     # not the odd corner of some other part
+        top=max(len(p) for p in pts);P=np.concatenate([p for p in pts if len(p)>(.6 if KEY in ALONE else .03)*top])     # not the odd corner of some other part
         if tm&body(ray,ys):                             # the tyre has the same material as the body: take the circle from the part that stands on the floor
             Q=P[(P[:,2]<floor+.13)&(abs(P[:,1]-yc)<.36)];Q=Q[Q[:,0]<Q[:,0].min()+.34];rr=[]
             for h in np.arange(.03,.13,.01):
@@ -73,7 +74,9 @@ def ray_dir(S,dg,o,d):
     if not ok: return None
     m=ob.data.materials[ob.data.polygons[ix].material_index] if ob.data.materials and ob.data.polygons[ix].material_index<len(ob.data.materials) else None
     return ob.name,m.name if m else "",p
-KEY="";SIZE={"r_tt1":.80,"n3_ttrs":.87,"s_fgt":.78,"s_gnx":.81,"s_octavia":.855}                                 # set by hand where the tyre and the rim cannot be told apart
+ALONE={"205","75"}                                           # trim near the wheel has the material of the tyre
+PUSH={"205":.012,"42":.007,"s_s197":.009}                         # a rough tyre: the rim stands out a little, or the edge looks bitten
+KEY="";SIZE={"67":.765,"130":.82,"42":.875,"s_s197":.82,"205":.70,"s_evo6":.845,"n5_rs7":.80,"r_tt1":.80,"n3_ttrs":.87,"s_fgt":.78,"s_gnx":.81,"s_octavia":.855}                                 # set by hand where the tyre and the rim cannot be told apart
 LIB="/tmp/claude-0/s/462911085653/scratchpad/rims/rims.blend"
 def tidy(W):                                            # the two wheels agree on size; a tyre that shares its material with the rim has no edge to find
     ok=[w for w in W if .25<w["R"]<.42];
@@ -101,7 +104,7 @@ def tidy(W):                                            # the two wheels agree o
     for w in W:
         if KEY in SIZE:
             w["rin"]=round(w["R"]*SIZE[KEY],4);a=Vector(w["a"]);C=Vector(w["c"]);u=Vector((-a.y,a.x,0));z=Vector((0,0,1));d=[(h[2]-C).dot(a) for t in np.arange(0,2*math.pi,.3) for q in (1.02,1.05) if (h:=ray_dir(S,dg,C+a*1.2+(u*math.cos(t)+z*math.sin(t))*w["rin"]*q,-a))]
-            if d: w["out"]=float(np.median(d))-.004
+            if d: w["out"]=float(np.median(d))-.004+PUSH.get(KEY,0)
             continue
         if not sure(w):                                 # then the rim sits flush with the side of the tyre
             w["rin"]=round(w["R"]*.74,4);w["guess"]=1;a=Vector(w["a"]);C=Vector(w["c"]);u=Vector((-a.y,a.x,0));z=Vector((0,0,1));d=[]
