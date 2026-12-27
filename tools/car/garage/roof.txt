@@ -310,3 +310,6 @@ ROOF b2_e92 0.3 0.685
 ROOF b2_b1m 0.296 0.695
 ROOF b2_prel 0.318 0.68
 ROOF b2_focus 0.253 0.693
+ROOF b3_cobalt 0.301 0.678
+ROOF b3_fiesta 0.24 0.698
+ROOF b3_jcw 0.257 0.71

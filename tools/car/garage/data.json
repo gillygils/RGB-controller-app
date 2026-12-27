@@ -424,6 +424,17 @@
 "lic": "CC Attribution"
 },
 {
+"k": "b3_cobalt",
+"make": "Chevrolet",
+"name": "Cobalt Coupe",
+"years": "2005-2010",
+"by": "londonleistone",
+"model": "Chevy Cobalt LT",
+"uid": "21551",
+"lic": "bs",
+"id": "chevrolet-cobalt-coupe"
+},
+{
 "k": "123",
 "make": "Chevrolet",
 "name": "Corvette (C6)",
@@ -559,6 +570,18 @@
 "uid": "120e5cf0-b862-4cc9-a6da-337c0c60a36f",
 "lic": "bk",
 "id": "ford-f-150-13th-gen"
+},
+{
+"k": "b3_fiesta",
+"make": "Ford",
+"name": "Fiesta (Mk6)",
+"years": "2008-2013",
+"by": "orbistertius",
+"model": "Ford Fiesta KD",
+"uid": "9315",
+"lic": "bsa",
+"id": "ford-fiesta-mk6",
+"note": "picture shared under the same license"
 },
 {
 "k": "b2_focus",
@@ -950,6 +973,17 @@
 "lic": "by",
 "id": "mini-cooper-s-r53",
 "gone": 1
+},
+{
+"k": "b3_jcw",
+"make": "Mini",
+"name": "Coupe John Cooper Works (R58)",
+"years": "2011-2015",
+"by": "MrChimp2313",
+"model": "John Cooper Works Mini",
+"uid": "10318",
+"lic": "bs",
+"id": "mini-coupe-john-cooper-works-r58"
 },
 {
 "k": "n3_gto",
