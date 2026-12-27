@@ -32,6 +32,14 @@ def find(floor=.099,say=print):
             ix=np.empty(len(o.data.polygons),"i");o.data.polygons.foreach_get("material_index",ix);ls=np.empty(len(o.data.polygons),"i");o.data.polygons.foreach_get("loop_start",ls);lt=np.empty(len(o.data.polygons),"i");o.data.polygons.foreach_get("loop_total",lt);lv=np.empty(len(o.data.loops),"i");o.data.loops.foreach_get("vertex_index",lv)
             ok=np.isin(ix,[i for i,q in enumerate(nm) if q in tm]);use=np.zeros(len(P),bool);rep=np.repeat(ok,lt);use[lv[:len(rep)][rep]]=True;pts.append(P[use&near])
         P=np.concatenate(pts)
+        if tm&body(ray,ys):                             # the tyre has the same material as the body: take the circle from the part that stands on the floor
+            Q=P[(P[:,2]<floor+.13)&(abs(P[:,1]-yc)<.36)];Q=Q[Q[:,0]<Q[:,0].min()+.34];rr=[]
+            for h in np.arange(.03,.13,.01):
+                q=Q[(abs(Q[:,2]-floor-h)<.012)];
+                if len(q)>3: c_=q[:,1].max()-q[:,1].min();rr.append((h,c_*c_/4+h*h,(q[:,1].max()+q[:,1].min())/2))
+            if len(rr)>4:                               # width at height h: (w/2)^2 + h^2 = 2 zc h + R^2 - zc^2
+                k1,k0=np.polyfit([r[0] for r in rr],[r[1] for r in rr],1);zc0=k1/2;R0=math.sqrt(max(0,k0+zc0*zc0));y0=float(np.median([r[2] for r in rr]))
+                if .27<R0<.40 and zc0>.24: P=P[(np.hypot(P[:,1]-y0,P[:,2]-floor-zc0)<R0*1.012)&(P[:,0]<Q[:,0].min()+.34)];say("SHARED",round(y0,3),"R",round(R0,3),"height",round(zc0,3),len(P))
         # a tyre stands on the floor: keep what is on one circle with the lowest point
         z1=P[:,2].max();R=(z1-floor)/2
         for _ in range(4):
@@ -53,6 +61,13 @@ def find(floor=.099,say=print):
         ri=float(np.median(rin)) if len(rin)>12 else 0
         out.append(dict(c=C.tolist(),a=a.tolist(),R=round(float(R),4),W=round(float(W),4),rin=round(ri,4),out=round(float(np.median(off)),4) if off else round(W/2,4),tyre=sorted(tm),steer=round(math.degrees(math.atan2(a[1],-a[0])),1)))
     return out
+def body(ray,ys):                                       # materials along the side at door height
+    n={}
+    for z in (.62,.75,.88):
+        for y in ys[::6]:
+            h=ray(float(y),z)
+            if h: n[h[1]]=n.get(h[1],0)+1
+    k=sum(n.values()) or 1;return {m for m,c in n.items() if c>.3*k}
 def ray_dir(S,dg,o,d):
     ok,p,nn,ix,ob,_=S.ray_cast(dg,o,d,distance=2.)
     if not ok: return None

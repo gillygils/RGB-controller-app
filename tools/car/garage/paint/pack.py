@@ -7,6 +7,7 @@ from comp import up,bx
 import spots
 A="/home/user/RGB-controller-app/car/";S="/tmp/claude-0/s/462911085653/scratchpad/";os.makedirs(A+"paint",exist_ok=True)
 slug=lambda d:re.sub(r"[^a-z0-9]+","-",((d["make"]+" " if d["make"]!="Bikes" else "")+d["name"]).lower()).strip("-")
+SCALE={"130":1.48}                                     # its own white sends back more than was measured
 CELL=[(2,0),(3,0),(2,1),(3,1),(0,2),(1,2),(2,2),(3,2),(0,3),(1,3)]
 def one(k,id,side):
     f=f"{S}paint/out/{k}_{side}.npz"
@@ -15,7 +16,7 @@ def one(k,id,side):
     for b in B: M=spots.fill(M,b).round().clip(0,255).astype("uint8")
     a=np.zeros((1312,1536),"f");m=np.pad(M,((0,10),(0,8)),mode="edge");a[:656,:768]=m
     for g,(c,r) in zip(z["gain"],CELL):
-        u=up(g.astype("f"),M)
+        u=up(g.astype("f"),M)*SCALE.get(k,1)
         for b in B: u=spots.fill(u,b)
         h=np.asarray(Image.fromarray(u.astype("f")).resize((380,323),Image.BOX));h=np.pad(h,((0,5),(0,4)),mode="edge")
         a[r*328:r*328+328,c*384:c*384+384]=np.sqrt(np.clip(h/2,0,1))*255

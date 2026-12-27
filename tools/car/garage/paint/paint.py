@@ -26,9 +26,9 @@ def match(t,src,lin,a_,b_):                             # 1 where the colour is 
     import numpy as np
     N=t.nodes.new;K=t.links.new;gm=N("ShaderNodeGamma");gm.inputs[1].default_value=1/2.2;K(src,gm.inputs[0]);v=N("ShaderNodeVectorMath");v.operation="DISTANCE";K(gm.outputs[0],v.inputs[0]);v.inputs[1].default_value=tuple(float(x)**(1/2.2) for x in np.maximum(lin,0));r=N("ShaderNodeMapRange");K(v.outputs["Value"],r.inputs["Value"]);r.inputs["From Min"].default_value=a_;r.inputs["From Max"].default_value=b_;r.inputs["To Min"].default_value=1;r.inputs["To Max"].default_value=0
     return r.outputs[0]
-REF={"r_cvpi":((.0063,.0063,.0066),.16,.2)};MAT={"s_mt07":["metal_blue"],"s_s197":["Carpaint_Flakes_Ruby","Carpaint_Flakes_Ruby.001"]}
+REF={"r_cvpi":((.0078,.0078,.008),.22,.28),"s_mus67":((.006,.006,.006),.15,.21),"s_gnx":((.056,.06,.084),.2,.3)};MAT={"s_mt07":["metal_blue"],"s_s197":["Carpaint_Flakes_Ruby","Carpaint_Flakes_Ruby.001"]}
 # not paint, though it has the same colour: windows and the like, as x0,x1,y0,y1,z0,z1 and, if given, only faces that look that way (-1: ahead)
-EXCL={"r_char69":[(-.62,.62,-1.3,1.9,1.05,1.36),(-1.2,-.6,-.75,.95,1.09,1.34),(.6,1.2,-.75,.95,1.09,1.34),(-.95,.95,-3,-2.2,.55,.87,-1)]};OWNLOOK=("121","130","42","s_brz")
+EXCL={"r_char69":[(-.62,.62,-1.3,1.9,1.05,1.36),(-1.2,-.6,-.75,.95,1.09,1.34),(.6,1.2,-.75,.95,1.09,1.34),(-.95,.95,-3,-2.2,.55,.87,-1),(-.3,.3,2.2,3,.2,.7)]};OWNLOOK=("s_brz",);NEWBASE=("121","130","42")      # these three were white: their pictures are made again in graphite
 def notyre(t,f):                                       # tyres that share their picture with the body: not paint
     import bpy;sys.path.insert(0,"/tmp/claude-0/s/462911085653/scratchpad/rims/");import wheel
     hid=[o for o in bpy.data.objects if o.type=="MESH" and max(o.dimensions)>15]
@@ -37,8 +37,22 @@ def notyre(t,f):                                       # tyres that share their 
     for o in hid: o.hide_set(False)
     N=t.nodes.new;K=t.links.new;g=N("ShaderNodeNewGeometry")
     for w in W:
-        print("WHEEL",[round(x,2) for x in w["c"]],round(w["R"],3));m=N("ShaderNodeVectorMath");m.operation="MULTIPLY_ADD";K(g.outputs["Position"],m.inputs[0]);m.inputs[1].default_value=(0,1,1);m.inputs[2].default_value=(0,-w["c"][1],-w["c"][2]);l=N("ShaderNodeVectorMath");l.operation="LENGTH";K(m.outputs[0],l.inputs[0]);q=N("ShaderNodeMath");q.operation="GREATER_THAN";K(l.outputs["Value"],q.inputs[0]);q.inputs[1].default_value=w["R"]*1.02;p=N("ShaderNodeMath");p.operation="MULTIPLY";K(f,p.inputs[0]);K(q.outputs[0],p.inputs[1]);f=p.outputs[0]
+        print("WHEEL",[round(x,2) for x in w["c"]],round(w["R"],3));m=N("ShaderNodeVectorMath");m.operation="MULTIPLY_ADD";K(g.outputs["Position"],m.inputs[0]);m.inputs[1].default_value=(0,1,1);m.inputs[2].default_value=(0,-w["c"][1],-w["c"][2]);l=N("ShaderNodeVectorMath");l.operation="LENGTH";K(m.outputs[0],l.inputs[0]);q=N("ShaderNodeMath");q.operation="GREATER_THAN";K(l.outputs["Value"],q.inputs[0]);q.inputs[1].default_value=w["R"]*1.06;p=N("ShaderNodeMath");p.operation="MULTIPLY";K(f,p.inputs[0]);K(q.outputs[0],p.inputs[1]);f=p.outputs[0]
     return f
+def light(t,src):                                      # 1 where the colour is bright and has next to no hue
+    N=t.nodes.new;K=t.links.new;h=N("ShaderNodeSeparateColor");h.mode="HSV";K(src,h.inputs[0]);q=[]
+    for ch,a,b in ((2,.09,.16),(1,.34,.24)): r=N("ShaderNodeMapRange");K(h.outputs[ch],r.inputs["Value"]);r.inputs["From Min"].default_value=a;r.inputs["From Max"].default_value=b;q.append(r.outputs[0])
+    m=N("ShaderNodeMath");m.operation="MULTIPLY";K(q[0],m.inputs[0]);K(q[1],m.inputs[1]);return m.outputs[0]
+def blend(t,b,f):                                      # the paint's own metal and gloss, only where the paint is
+    for k_,v_ in (("Metallic",.5),("Roughness",.32)):
+        i=b.inputs[k_];m=t.nodes.new("ShaderNodeMix");m.data_type="FLOAT";t.links.new(f,m.inputs[0]);m.inputs[2].default_value=i.default_value;m.inputs[3].default_value=v_
+        if i.links: t.links.new(i.links[0].from_socket,m.inputs[2])
+        t.links.new(m.outputs[0],i)
+def GRAPH(n,info):                                     # repaint in graphite, so that this car starts like all the others
+    for nm in info["paint"]:
+        m=bpy.data.materials[nm];b=bsdf(m);t=m.node_tree;i=b.inputs["Base Color"];src=i.links[0].from_socket;f=light(t,src) if n=="42" else near(nm,m,t,i)[0]
+        if n=="42": f=notyre(t,f)
+        q=t.nodes.new("ShaderNodeMix");q.data_type="RGBA";t.links.new(f,q.inputs[0]);t.links.new(src,q.inputs[6]);q.inputs[7].default_value=(.07,.073,.08,1);t.links.new(q.outputs[2],i);blend(t,b,f);print("GRAPHITE",n,nm,flush=True)
 def outside(t,f,boxes):
     N=t.nodes.new;K=t.links.new;g=N("ShaderNodeNewGeometry");sp=N("ShaderNodeSeparateXYZ");K(g.outputs["Position"],sp.inputs[0]);no=N("ShaderNodeSeparateXYZ");K(g.outputs["Normal"],no.inputs[0])
     def M(op,a,b):
@@ -63,12 +77,14 @@ def GAIN(n,info,count,act,base):
         if i.links:                                   # colour from a picture: only where it is the paint
             src=i.links[0].from_socket
             if nm in dk: f,why=match(t,src,(.07,.073,.08),.05,.11),"graphite"
+            elif n=="42" and not PRE: f,why=light(t,src),"light"
             elif PRE+n in REF: f,why=match(t,src,*REF[PRE+n]),"given"
             else: f,why=near(nm,m,t,i)
             if f is None: t.links.remove(i.links[0]);i.default_value=(0,.5,.5,1);tex.append((nm,why+" all of it"));continue
-            if PRE+n=="r_char69": f=notyre(t,f)
+            if PRE+n in ("r_char69","42"): f=notyre(t,f)
             if PRE+n in EXCL: f=outside(t,f,EXCL[PRE+n])
-            if PRE+n not in OWNLOOK:
+            if PRE+n in NEWBASE: blend(t,b,f)
+            elif PRE+n not in OWNLOOK:
                 for k_,v_ in (("Metallic",.5),("Roughness",.32)):
                     for l in list(b.inputs[k_].links): t.links.remove(l)
                     b.inputs[k_].default_value=v_
@@ -98,7 +114,13 @@ def GAIN(n,info,count,act,base):
     R.resolution_x,R.resolution_y=W,H;S.cycles.use_denoising=False;S.cycles.samples=32;S.cycles.use_adaptive_sampling=False;S.cycles.max_bounces=0
     M=shot(f"{TMP}{PRE}{n}{side}m.exr",W,H)[...,0]
     np.savez_compressed(f"{HERE}out/{PRE}{n}_{side}.npz",mask=(np.clip(M,0,1)*255).astype("uint8"),gain=G.astype("f2"));print("PAINT",PRE+n,side,"cover",round(float(M.mean()),3),"tex",tex,round(time.time()-t0),"s",flush=True)
-if side=="bike":
+if side in ("basefront","baseback"):
+    os.environ["OUT"]="out2";os.makedirs("out2",exist_ok=True)
+    if side=="basefront":
+        src=open("studio.py").read();a="        for j,on in enumerate([base]+P):\n            for o in sum(P,base)";assert src.count(a)==1;src=src.replace(a,"        GRAPH(n,info)\n"+a);sys.argv=["studio.py","night","28","760","646"]+KEYS;exec(compile(src,"studio.py","exec"))
+    else:
+        src=open("rear.py").read().replace("out/{n}_","out2/{n}_");a="    for j in range(9):\n        k=j-1\n";assert src.count(a)==1;src=src.replace(a,"    GRAPH(n,info)\n"+a);sys.argv=["rear.py","full","28","760","646"]+KEYS;exec(compile(src,"rear.py","exec"))
+elif side=="bike":
     side="front";src=open("studio.py").read();p_="    ";a="\n"+p_+"for j,on in enumerate([base]+P):\n"+p_+"    for o in sum(P,base): o.hide_render=o not in on\n";assert a in src
     src=src.replace(a,"\n"+p_+"L_=[base]+P\n"+p_+"def act_(j):\n"+p_+"    for o in sum(P,base): o.hide_render=o not in L_[j]\n"+p_+"GAIN(n,info,len(L_),act_,base);sys.exit()\n"+a[1:],1)
     sys.argv=["studio.py","bike"]+KEYS+["8","760","646"];exec(compile(src,"studio.py","exec"))

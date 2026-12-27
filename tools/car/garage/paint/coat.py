@@ -1,7 +1,7 @@
 # coat.py : cars whose picture isn't graphite: what their own colour sends back, so that another paint can replace it. -> coat.json
 import json,re,os,numpy as np
 from PIL import Image
-import comp
+import comp,pack
 from comp import up
 S="/tmp/claude-0/s/462911085653/scratchpad/";slug=lambda d:re.sub(r"[^a-z0-9]+","-",((d["make"]+" " if d["make"]!="Bikes" else "")+d["name"]).lower()).strip("-")
 ID={d["k"]:d.get("id") or slug(d) for d in json.load(open(S+"garage/data.json"))}
@@ -15,6 +15,6 @@ for k,c in OWN.items():
         r,q=divmod(i,3);s=at[r*H:r*H+H,q*W:q*W+W]**2*1.6;mm=(M>250)&(G[i+1]>max(.02,np.percentile(G[i+1][M>250],85)))
         if mm.sum()>200: L.append(float(np.percentile((s/G[i+1])[mm],30)))
     print(k,"measured",np.round(B,3),"lamps",np.round(L,2),"known",c)
-    if c is None: J[k]=[round(x/2.2,4) for x in B]+[round(float(np.median(L)),4)]
+    if c is None: q=pack.SCALE.get(k,1);J[k]=[round(x/2.2/q,4) for x in B]+[round(max(B)/q*1.5,4)]           # the lamps' pictures have a soft glow on top: half as much again
     else: J[k]=[round(x/2.2,4) for x in c]+[max(c)]
 json.dump(J,open("coat.json","w"));print(J)
