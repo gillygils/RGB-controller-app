@@ -5,7 +5,7 @@ import comp,pack
 from comp import up
 S="/tmp/claude-0/s/462911085653/scratchpad/";slug=lambda d:re.sub(r"[^a-z0-9]+","-",((d["make"]+" " if d["make"]!="Bikes" else "")+d["name"]).lower()).strip("-")
 ID={d["k"]:d.get("id") or slug(d) for d in json.load(open(S+"garage/data.json"))}
-OWN={"1":(.0031,.0072,.0245),"121":None,"130":None,"42":None,"133":(.002,.002,.002),"r_char69":(.018,.015,.022),"r_cvpi":(.02,.02,.02),"s_mus67":(.004,.004,.004),"s_gnx":(.006,.006,.012),"s_mt07":(.012,.03,.3),"s_s197":(.143,.141,.141)}
+OWN={"1":(.0031,.0072,.0245),"133":(.002,.002,.002),"r_char69":(.018,.015,.022),"r_cvpi":(.02,.02,.02),"s_mus67":(.004,.004,.004),"s_gnx":(.006,.006,.012),"s_mt07":(.012,.03,.3),"s_s197":(.143,.141,.141)}
 J={}
 for k,c in OWN.items():
     if not os.path.exists(f"out/{k}_front.npz"): print("waiting for",k);continue

@@ -50,7 +50,7 @@ def blend(t,b,f):                                      # the paint's own metal a
         t.links.new(m.outputs[0],i)
 def GRAPH(n,info):                                     # repaint in graphite, so that this car starts like all the others
     for nm in info["paint"]:
-        m=bpy.data.materials[nm];b=bsdf(m);t=m.node_tree;i=b.inputs["Base Color"];src=i.links[0].from_socket;f=light(t,src) if n=="42" else near(nm,m,t,i)[0]
+        m=bpy.data.materials[nm];b=bsdf(m);t=m.node_tree;i=b.inputs["Base Color"];src=i.links[0].from_socket;f=light(t,src) if n in ("42","121") else near(nm,m,t,i)[0]
         if n=="42": f=notyre(t,f)
         q=t.nodes.new("ShaderNodeMix");q.data_type="RGBA";t.links.new(f,q.inputs[0]);t.links.new(src,q.inputs[6]);q.inputs[7].default_value=(.07,.073,.08,1);t.links.new(q.outputs[2],i);blend(t,b,f);print("GRAPHITE",n,nm,flush=True)
 def outside(t,f,boxes):
@@ -77,7 +77,7 @@ def GAIN(n,info,count,act,base):
         if i.links:                                   # colour from a picture: only where it is the paint
             src=i.links[0].from_socket
             if nm in dk: f,why=match(t,src,(.07,.073,.08),.05,.11),"graphite"
-            elif n=="42" and not PRE: f,why=light(t,src),"light"
+            elif n in ("42","121") and not PRE: f,why=light(t,src),"light"
             elif PRE+n in REF: f,why=match(t,src,*REF[PRE+n]),"given"
             else: f,why=near(nm,m,t,i)
             if f is None: t.links.remove(i.links[0]);i.default_value=(0,.5,.5,1);tex.append((nm,why+" all of it"));continue
