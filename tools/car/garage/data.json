@@ -595,6 +595,17 @@
 "id": "ford-focus-mk3"
 },
 {
+"k": "gx64",
+"make": "Ford",
+"name": "Galaxie 500",
+"years": "1964",
+"model": "1964 Galaxie 500 sheet metal 2 dr fastback",
+"by": "Russell C.",
+"uid": "efcc515b19c30afc2cdeee0aab49cc12",
+"lic": "3w",
+"note": "made to the real car's width, with new lamp glass"
+},
+{
 "k": "s_fgt",
 "make": "Ford",
 "name": "GT (2nd gen)",
@@ -610,7 +621,7 @@
 "make": "Ford",
 "name": "Mustang Fastback",
 "years": "1967-1968",
-"model": "1967 Ford Mustang Fastback - 4096px²",
+"model": "1967 Ford Mustang Fastback - 4096px\u00b2",
 "by": "Mark Peters",
 "uid": "02933292f4d64a52a9bec5923e24b0af",
 "lic": "by",
@@ -633,7 +644,7 @@
 "name": "Mustang GT (S550)",
 "years": "2015-2023",
 "model": "Ford Mustang GT (ready for rigging)",
-"by": "Paweł Wałasiewicz",
+"by": "Pawe\u0142 Wa\u0142asiewicz",
 "uid": "45bea0b6-dfb0-49ea-ad7d-04bd6f612755",
 "lic": "bk",
 "id": "ford-mustang-gt-s550"

@@ -3,7 +3,7 @@
  * back: the picture of its back, for the Driving page.
  * by, model, uid: who made the 3D model, for the Credits page. On Sketchfab under CC BY 4.0,
  * or CC0 where it says cc0, its Free Standard license where at is "std",
- * or CC BY-SA 4.0 where at is "sa"; on BlenderKit where at is "bk".
+ * or CC BY-SA 4.0 where at is "sa"; on BlenderKit where at is "bk", on 3D Warehouse where at is "3w".
  * On Blend Swap where at is "bs" (CC BY 4.0) or "bsa" (CC BY-SA 4.0). gone: no longer online.
  * was: the id of a car this one took the place of, so a saved pick moves over.
  * wheels: where the front and the rear wheel are in the picture (x, y, width, height). own: its own rims can take a color.
@@ -67,6 +67,7 @@ var GARAGE = [
   {"id": "ford-f-150-13th-gen", "make": "Ford", "name": "F-150 Raptor (14th gen)", "years": "2021-2026", "roof": 0.245, "floor": 0.651, "by": "AmJViZ", "model": "Ford Raptor 2020", "uid": "120e5cf0-b862-4cc9-a6da-337c0c60a36f", "back": "ford-f-150-13th-gen-rear", "at": "bk", "wheels": [404, 289, 129, 137, 123, 279, 86, 104], "own": 1},
   {"id": "ford-fiesta-mk6", "make": "Ford", "name": "Fiesta (Mk6)", "years": "2008-2013", "roof": 0.24, "floor": 0.698, "by": "orbistertius", "model": "Ford Fiesta KD", "uid": "9315", "back": "ford-fiesta-mk6-rear", "at": "bsa", "note": "picture shared under the same license", "wheels": [375, 314, 95, 140, 101, 299, 88, 108], "own": 1},
   {"id": "ford-focus-mk3", "make": "Ford", "name": "Focus (Mk3)", "years": "2011-2018", "roof": 0.253, "floor": 0.693, "by": "Ruff", "model": "Ford Focus", "uid": "13780", "back": "ford-focus-mk3-rear", "at": "bs", "wheels": [348, 297, 137, 155, 80, 285, 90, 117], "own": 1},
+  {"id": "ford-galaxie-500", "make": "Ford", "name": "Galaxie 500", "years": "1964", "roof": 0.308, "floor": 0.659, "by": "Russell C.", "model": "1964 Galaxie 500 sheet metal 2 dr fastback", "uid": "efcc515b19c30afc2cdeee0aab49cc12", "back": "ford-galaxie-500-rear", "at": "3w", "note": "made to the real car's width, with new lamp glass", "wheels": [418, 310, 112, 120, 160, 296, 77, 94], "own": 1},
   {"id": "ford-gt", "make": "Ford", "name": "GT (2nd gen)", "years": "2017-2022", "roof": 0.381, "floor": 0.678, "by": "nikhil123ghorpade", "model": "Ford GT", "uid": "088be55d7d01465394350e989dd0e03c", "back": "ford-gt-rear", "wheels": [350, 299, 146, 144, 101, 285, 105, 113]},
   {"id": "ford-mustang-fastback", "make": "Ford", "name": "Mustang Fastback", "years": "1967-1968", "roof": 0.321, "floor": 0.678, "by": "Mark Peters", "model": "1967 Ford Mustang Fastback - 4096px²", "uid": "02933292f4d64a52a9bec5923e24b0af", "back": "ford-mustang-fastback-rear", "coat": [0.0018, 0.0018, 0.0018, 0.004], "wheels": [386, 309, 121, 133, 127, 295, 83, 103]},
   {"id": "ford-mustang-gt-s197", "make": "Ford", "name": "Mustang (S197)", "years": "2005-2009", "roof": 0.305, "floor": 0.679, "by": "Ricy", "model": "2005 Ford Mustang V6", "uid": "5f7acd5223b848afaca38a324eb256af", "back": "ford-mustang-gt-s197-rear", "coat": [0.065, 0.0641, 0.0641, 0.143], "wheels": [375, 302, 135, 140, 119, 291, 94, 107], "own": 1},

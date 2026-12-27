@@ -1256,9 +1256,9 @@
     function link(text, url) { var a = make("a", "", text); a.href = url; a.target = "_blank"; a.rel = "noopener"; box.appendChild(a); }
     box.appendChild(make("b", "", carTitle(c)));
     if (c.uid) {
-      box.appendChild(make("span", "", "\u201c" + c.model + "\u201d by " + c.by + ", on " + (c.at === "bk" ? "BlenderKit" : blendSwap ? "Blend Swap" : "Sketchfab") + (c.note ? ", " + c.note : "") + (c.face ? ". Headlight boards by " + c.face.by : ""))); box.appendChild(make("br"));
-      if (!c.gone) link("View the original", (c.at === "bk" ? "https://www.blenderkit.com/asset-gallery-detail/" : blendSwap ? "https://blendswap.com/blend/" : "https://sketchfab.com/3d-models/") + c.uid);
-      if (c.at === "bk") link("BlenderKit license", "https://www.blenderkit.com/docs/licenses/"); else if (c.at === "std") link("Sketchfab license", "https://sketchfab.com/licenses"); else if (c.at === "sa" || c.at === "bsa") link("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"); else if (c.cc0) link("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"); else link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/");
+      box.appendChild(make("span", "", "\u201c" + c.model + "\u201d by " + c.by + ", on " + (c.at === "bk" ? "BlenderKit" : c.at === "3w" ? "3D Warehouse" : blendSwap ? "Blend Swap" : "Sketchfab") + (c.note ? ", " + c.note : "") + (c.face ? ". Headlight boards by " + c.face.by : ""))); box.appendChild(make("br"));
+      if (!c.gone) link("View the original", (c.at === "bk" ? "https://www.blenderkit.com/asset-gallery-detail/" : c.at === "3w" ? "https://3dwarehouse.sketchup.com/model/" : blendSwap ? "https://blendswap.com/blend/" : "https://sketchfab.com/3d-models/") + c.uid);
+      if (c.at === "bk") link("BlenderKit license", "https://www.blenderkit.com/docs/licenses/"); else if (c.at === "3w") link("3D Warehouse license", "https://3dwarehouse.sketchup.com/tos/"); else if (c.at === "std") link("Sketchfab license", "https://sketchfab.com/licenses"); else if (c.at === "sa" || c.at === "bsa") link("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"); else if (c.cc0) link("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"); else link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/");
     } else box.appendChild(make("span", "", "Modeled for this app by " + c.by));
     document.getElementById("car-credits").appendChild(box);
   });

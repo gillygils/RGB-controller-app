@@ -23,7 +23,7 @@ def find(floor=.099,say=print):
     for y,h in low:
         if h: mats[h[1]]=mats.get(h[1],0)+1
     for g in (gr[0],gr[-1]) if len(gr)>1 else gr:
-        yc=(g[0]+g[-1])/2;tm={h[1] for y,h in low if h and g[0]<=y<=g[-1]};pts=[]
+        yc=(g[0]+g[-1])/2;tm={h[1] for y,h in low if h and g[0]<=y<=g[-1]}|({"whitewall"} if "whitewall" in bpy.data.materials else set());pts=[]
         for o in bpy.data.objects:
             if o.type!="MESH" or not len(o.data.polygons) or o.hide_render: continue
             nm=[m.name if m else "" for m in o.data.materials]
@@ -129,6 +129,7 @@ def strip(W):                                           # take out everything in
             kill|=sp&(cr<w["rin"]*.95)&(mx<np.where(ty,w["rin"]*1.004,w["R"]*.97))                          # lids that reach a little further out
             kill|=sp&~ty&(mx<w["R"]*1.02)&(np.maximum.reduceat(ax[lv],ls)-np.minimum.reduceat(ax[lv],ls)<.01)&(lt<5)&(np.maximum.reduceat(ax[lv],ls)>-.02)&(cr<w["rin"]*1.1)     # flat lids as wide as the tyre
             kill|=sp&(mx<w["R"]*1.02)&(np.maximum.reduceat(ax[lv],ls)-np.minimum.reduceat(ax[lv],ls)<.003)&(cr<w["rin"]*.95)
+        if KEY=="gx64": kill&=~np.isin(ix,[i for i,q in enumerate(nm) if q=="paint"])      # its fender hangs over the rear wheel
         if kill.any():
             n+=int(kill.sum());bm=bmesh.new();bm.from_mesh(o.data);bm.faces.ensure_lookup_table();bmesh.ops.delete(bm,geom=[bm.faces[i] for i in np.nonzero(kill)[0]],context="FACES");bm.to_mesh(o.data);bm.free();o.data.update()
     return n
