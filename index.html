@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>RGB Controller</title>
-<link rel="stylesheet" href="style.css?v=bdaae30e">
+<link rel="stylesheet" href="style.css?v=b7e08b81">
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -187,7 +187,7 @@
         </div>
 
         <h2>About</h2>
-        <div class="row">App version<span class="value" id="app-build">3adab7</span></div>
+        <div class="row">App version<span class="value" id="app-build">a269a9</span></div>
         <div class="row">Firmware<span class="value" id="firmware-ver">--</span></div>
         <div class="row">Controller<span class="value" id="hw-name">--</span></div>
         <button class="row" id="credits-btn">Credits<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -200,7 +200,7 @@
         <button class="back" id="car-back"><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Settings</button>
         <h1>Your car</h1>
         <div class="car-stage"><canvas class="car" id="car-preview" role="img" aria-label="The car you chose, lit by what is playing"></canvas>
-          <div class="tabs" id="car-parts" role="group" aria-label="What to change"><button class="active" aria-pressed="true" data-part="car">Car</button><button aria-pressed="false" data-part="paint">Paint</button><button aria-pressed="false" data-part="rims">Rims</button></div></div>
+          <div class="tabs" id="car-parts" role="group" aria-label="What to change"><button class="active" aria-pressed="true" data-part="car">Car</button><button aria-pressed="false" data-part="paint">Paint</button><button aria-pressed="false" data-part="rims">Rims</button><button class="hidden" aria-pressed="false" data-part="lights">Lights</button></div></div>
         <div id="part-car">
         <input type="search" id="car-search" class="car-search" placeholder="Search make or model" aria-label="Search cars" autocomplete="off">
         <div id="car-list"></div>
@@ -216,6 +216,10 @@
           <h2>Rim color</h2>
           <div class="paints" id="rim-colors" role="group" aria-label="Rim color"></div>
           <p class="hint" id="rim-note"></p>
+        </div>
+        <div id="part-lights" class="hidden">
+          <div id="lights-list" role="group" aria-label="Where your lights are"></div>
+          <p class="hint">Pick where the lights are on yours. Scenes and Driving show them there.</p>
         </div>
       </div>
     </section>
@@ -320,8 +324,8 @@
 <script src="effects.js?v=5d7e1040"></script>
 <script src="looks.js?v=4eb38445"></script>
 <script src="controller.js?v=4535fc09"></script>
-<script src="garage.js?v=757e7972"></script>
-<script src="car.js?v=06ca1b3a"></script>
-<script src="app.js?v=05e1e027"></script>
+<script src="garage.js?v=d7fb3dce"></script>
+<script src="car.js?v=296171bb"></script>
+<script src="app.js?v=17ddc4ac"></script>
 </body>
 </html>

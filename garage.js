@@ -7,7 +7,8 @@
  * On Blend Swap where at is "bs" (CC BY 4.0) or "bsa" (CC BY-SA 4.0). gone: no longer online.
  * was: the id of a car this one took the place of, so a saved pick moves over.
  * wheels: where the front and the rear wheel are in the picture (x, y, width, height). own: its own rims can take a color.
- * coat: only where the picture isn't graphite: what the car's own paint sends back of the steady light (red, green, blue) and of the lamps. */
+ * coat: only where the picture isn't graphite: what the car's own paint sends back of the steady light (red, green, blue) and of the lamps.
+ * face: its headlight up close, for lights built into it: the picture, where it sits in it, how many LEDs from left to right, and who made the boards. */
 var GARAGE = [
   {"id": "abarth-500", "make": "Abarth", "name": "500", "years": "2008-2023", "roof": 0.224, "floor": 0.716, "by": "attix84work", "model": "Fiat 500 Abarth", "uid": "c14dac5368f94dc886dbdd78e0cd9644", "back": "abarth-500-rear", "wheels": [342, 312, 139, 154, 84, 297, 94, 117], "own": 1},
   {"id": "alfa-romeo-giulia-gt-105", "make": "Alfa Romeo", "name": "Giulia GT (105)", "years": "1963-1977", "roof": 0.305, "floor": 0.707, "by": "mmcworks", "model": "Alfa Romeo Giulia - 1965", "uid": "ee5f8e442fc443b284d35c917671d144", "back": "alfa-romeo-giulia-gt-105-rear", "wheels": [391, 325, 132, 135, 126, 307, 91, 104], "own": 1},
@@ -154,5 +155,5 @@ var GARAGE = [
   {"id": "volvo-240", "make": "Volvo", "name": "240", "years": "1974-1993", "roof": 0.3, "floor": 0.672, "by": "robinmikart", "model": "Volvo 240 styled sedan car downloadable", "uid": "66697669831b47cea7874fc8c4544e74", "back": "volvo-240-rear", "wheels": [399, 314, 112, 123, 151, 300, 78, 97], "own": 1},
   {"id": "volvo-850", "make": "Volvo", "name": "850", "years": "1991-1997", "roof": 0.29, "floor": 0.677, "by": "marksform", "model": "Volvo 850 BTCC (1995, Saloon)", "uid": "06514b837a664db3be7260df12832d22", "back": "volvo-850-rear", "wheels": [365, 310, 135, 131, 123, 297, 89, 101], "own": 1},
   {"id": "three-cylinder-naked-bike", "make": "Bikes", "name": "Three-cylinder naked bike", "years": "In the style of the 2014 to 2016 Yamaha MT-09", "roof": 0.165, "floor": 0.82, "by": "jamie3d", "model": "Three Cylinder Naked Street Bike", "uid": "0897a975845647919728095d117a6255", "back": "three-cylinder-naked-bike-rear"},
-  {"id": "yamaha-mt-07", "make": "Bikes", "name": "Yamaha MT-07", "years": "2021-2024", "roof": 0.164, "floor": 0.82, "by": "Nell_A4", "model": "Motorcycle Yamaha - MT 07 2024", "uid": "5dc9fd1a7d81449e853c12f4f8858972", "back": "yamaha-mt-07-rear", "coat": [0.0055, 0.0136, 0.1364, 0.3]}
+  {"id": "yamaha-mt-07", "make": "Bikes", "name": "Yamaha MT-07", "years": "2021-2024", "roof": 0.164, "floor": 0.82, "by": "Nell_A4", "model": "Motorcycle Yamaha - MT 07 2024", "uid": "5dc9fd1a7d81449e853c12f4f8858972", "back": "yamaha-mt-07-rear", "coat": [0.0055, 0.0136, 0.1364, 0.3], "face": {"id": "yamaha-mt-07-front", "roof": 0.05, "floor": 0.7, "leds": 8, "by": "Gils Custom"}}
 ];

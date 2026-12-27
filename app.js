@@ -14,6 +14,7 @@
       paint: "",           // its color, "#rrggbb"; empty is graphite, as in the pictures
       rims: "",            // the style, from RIMS below; empty is the car's own
       rimColor: "",        // "#rrggbb"; empty is as the rims come
+      lightsAt: "",        // "under": underglow, also on a bike that can show its headlights
       power: true,
       brightness: 80,
       speed: 5,
@@ -1022,6 +1023,9 @@
     if (!state.power) return function () { return OFF; };
     if (look) return function (i, n) { return look.draw(i, n, Math.floor(clock), level); };
     if (playingAnim || conn && conn.state.live) return function () { return [120, 120, 125]; };     // a Studio animation: its colors are not known here
+    return daytime(now);
+  }
+  function daytime(now) {
     if (state.drlStyle === "off") return function () { return OFF; };
     var drl = times(rgb(state.drlColor), state.drlStyle === "breathing" ? .62 + .38 * Math.sin(now / 1000 * Math.PI) : 1);
     return function () { return drl; };
@@ -1032,7 +1036,23 @@
       : state.blinkerStyle === "chase" ? Math.abs(p - phase) < .2 : p <= phase / .7;
     return on ? rgb(state.blinkerColor) : OFF;
   }
+  // The boards in a headlight, seen from the front: every LED on its own, from left to right.
+  function headlights(now) {
+    var n = myFace().leds, all = conn ? conn.outputs.filter(function (o) { return o.leds; }) : [], list = [], i, t, blinks;
+    // An output with the daytime job keeps that light while a scene plays on the rest.
+    var at = all.some(function (o) { return o.jobs & 8; }) && state.power && state.drlStyle !== "off" ? daytime(now) : myLight(now);
+    if (tab === "driving") {
+      // One tap of the blinker, then the light that was there. Without jobs all lights brake, so these too.
+      blinks = (state.oneTouchBlinker ? state.blinkerCycles : 3) * BLINK; t = (now - demoAt) % (blinks + 3300);
+      if (t < blinks) at = function (i) { return blinkerAt((i < n / 2 ? n / 2 - i - .5 : i - n / 2 + .5) / (n / 2), t); };
+      else if (all.length && !all.some(function (o) { return o.jobs & 7; }) && t > blinks + 700 && t < blinks + 2600)
+        at = function () { return state.brakeFlash && t - blinks < 1000 && Math.floor((t - blinks - 700) / 50) % 2 ? OFF : rgb(state.brakeColor); };
+    }
+    for (i = 0; i < n; i++) list.push(at(i, n));
+    return list;
+  }
   function lights(now) {
+    if (tab !== "friends" && myFace()) return headlights(now);
     var at = myLight(now), list = [], i, k;
     if (tab === "scenes" || tab === "car") {
       for (i = 0; i < 9; i++) list.push(mean([0, 1, 2, 3].map(function (k) { return at(i * 4 + k, 36); })));
@@ -1063,19 +1083,21 @@
     var level = state.brightness ? .25 + state.brightness / 100 * .95 : 0;
     if (tab === "friends" && !together) {
       // On my own: just my car.
-      car.show(myCar().id);
-      var at = myLight(now), mine = [];
-      for (var i = 0; i < 9; i++) mine.push(at(i, 9));
+      car.show((myFace() || myCar()).id);
+      var at = myLight(now), mine = myFace() ? headlights(now) : [];
+      for (var i = 0; i < 9 && !myFace(); i++) mine.push(at(i, 9));
       car.draw(mine, level);
       return;
     }
-    car.show(tab === "scenes" || tab === "car" ? myCar().id : tab === "driving" ? myCar().back || "rear" : "row" + Math.min(4, 1 + group.mates.length));
+    car.show(tab !== "friends" && myFace() ? myFace().id : tab === "scenes" || tab === "car" ? myCar().id : tab === "driving" ? myCar().back || "rear" : "row" + Math.min(4, 1 + group.mates.length));
     car.draw(lights(now), tab === "driving" ? 1 : level);
   }
   (function frame() { requestAnimationFrame(frame); if (performance.now() - clockAt > 30) drawCar(); })();
 
   // ── Your car ──
   function myCar() { return GARAGE.find(function (c) { return c.id === state.car || c.was && c.was === state.car; }) || GARAGE.find(function (c) { return c.id === "front"; }); }
+  // Its headlight view, for bikes that have one, unless the lights are under it.
+  function myFace() { var c = myCar(); return c.face && state.lightsAt !== "under" ? c.face : null; }
   function carTitle(c) { return (c.make === "Bikes" ? "" : c.make + " ") + c.name; }
   function make(tag, cls, text) { var el = document.createElement(tag); if (cls) el.className = cls; if (text) el.textContent = text; return el; }
   var carSearch = document.getElementById("car-search"), carGroups = [];
@@ -1090,7 +1112,7 @@
     img.loading = "lazy"; img.alt = ""; img.width = 104; img.height = 56; img.src = "car/small/" + c.id + ".jpg";
     text.appendChild(make("small", "", c.years));
     el.appendChild(img); el.appendChild(text);
-    el.addEventListener("click", function () { state.car = c.id; save(); renderCar(); renderPaint(); renderRims(); });
+    el.addEventListener("click", function () { state.car = c.id; save(); renderCar(); renderPaint(); renderRims(); renderLights(); });
     document.getElementById("car-list").appendChild(el);
     g.items.push({ c: c, el: el });
   });
@@ -1191,6 +1213,27 @@
     document.querySelector("[data-part=rims]").classList.toggle("hidden", !car.wheels);
     if (!car.wheels && !document.getElementById("part-rims").classList.contains("hidden")) document.querySelector("[data-part=car]").click();
   }
+  // ── Where its lights are ── (only for vehicles with a face in garage.js)
+  var lightsList = document.getElementById("lights-list");
+  [["", "Headlights"], ["under", "Underglow"]].forEach(function (l) {
+    var el = make("button", "light-item"), img = make("img"), text = make("span", "", l[1]);
+    el.dataset.lights = l[0]; img.alt = ""; img.width = 104; img.height = 56; text.appendChild(make("small"));
+    el.appendChild(img); el.appendChild(text); lightsList.appendChild(el);
+    el.addEventListener("click", function () { state.lightsAt = l[0]; save(); renderLights(); });
+  });
+  function renderLights() {
+    var c = myCar(), at = c.face ? state.lightsAt : "under";
+    lightsList.querySelectorAll("button").forEach(function (b) {
+      var on = b.dataset.lights === at;
+      b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+      if (!c.face) return;
+      b.querySelector("img").src = "car/small/" + (b.dataset.lights ? c.id : c.face.id) + ".jpg";
+      b.querySelector("small").textContent = b.dataset.lights ? "Light strips below" : c.face.leds / 2 + " LEDs each side, boards by " + c.face.by;
+    });
+    carRear.setAttribute("aria-label", myFace() ? "The front of your bike, showing how the blinkers will look" : "The back of your car, showing how the blinkers and brake light will look");
+    document.querySelector("[data-part=lights]").classList.toggle("hidden", !c.face);
+    if (!c.face && !document.getElementById("part-lights").classList.contains("hidden")) document.querySelector("[data-part=car]").click();
+  }
   document.getElementById("car-parts").addEventListener("click", function (e) {
     var b = e.target.closest("[data-part]"); if (!b) return;
     this.querySelectorAll("button").forEach(function (x) {
@@ -1206,7 +1249,7 @@
     function link(text, url) { var a = make("a", "", text); a.href = url; a.target = "_blank"; a.rel = "noopener"; box.appendChild(a); }
     box.appendChild(make("b", "", carTitle(c)));
     if (c.uid) {
-      box.appendChild(make("span", "", "\u201c" + c.model + "\u201d by " + c.by + ", on " + (c.at === "bk" ? "BlenderKit" : blendSwap ? "Blend Swap" : "Sketchfab") + (c.note ? ", " + c.note : ""))); box.appendChild(make("br"));
+      box.appendChild(make("span", "", "\u201c" + c.model + "\u201d by " + c.by + ", on " + (c.at === "bk" ? "BlenderKit" : blendSwap ? "Blend Swap" : "Sketchfab") + (c.note ? ", " + c.note : "") + (c.face ? ". Headlight boards by " + c.face.by : ""))); box.appendChild(make("br"));
       if (!c.gone) link("View the original", (c.at === "bk" ? "https://www.blenderkit.com/asset-gallery-detail/" : blendSwap ? "https://blendswap.com/blend/" : "https://sketchfab.com/3d-models/") + c.uid);
       if (c.at === "bk") link("BlenderKit license", "https://www.blenderkit.com/docs/licenses/"); else if (c.at === "std") link("Sketchfab license", "https://sketchfab.com/licenses"); else if (c.at === "sa" || c.at === "bsa") link("CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"); else if (c.cc0) link("CC0", "https://creativecommons.org/publicdomain/zero/1.0/"); else link("CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/");
     } else box.appendChild(make("span", "", "Modeled for this app by " + c.by));
@@ -1218,7 +1261,7 @@
     oursBox.appendChild(make("span", "", "Modeled from scratch for this app, from published measurements and reference photos: " + ours.join(", ") + "."));
     document.getElementById("car-credits").insertBefore(oursBox, document.getElementById("car-credits").firstChild);
   }
-  renderCar(); renderPaint(); renderRims();
+  renderCar(); renderPaint(); renderRims(); renderLights();
 
   // ── Scenes: the car stays in view ──
   // The top of the page is fixed. The first bit of scrolling makes it shorter

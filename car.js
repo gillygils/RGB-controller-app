@@ -9,7 +9,8 @@
 var CAR = (function () {
   "use strict";
 
-  // Views: row2, row3, row4 (the Golf), and the front (id) and back of every car in garage.js.
+  // Views: row2, row3, row4 (the Golf), and the front (id) and back of every car in garage.js,
+  // and for some bikes the face: the headlight up close, where each light is one LED in it.
   var VERT = "attribute vec2 a;varying vec2 v;uniform vec2 crop;void main(){v=vec2(a.x*.5+.5,mix(crop.x,crop.y,.5-a.y*.5));gl_Position=vec4(a,0.,1.);}";
   var FRAG = "precision highp float;varying vec2 v;uniform vec2 crop;uniform sampler2D base,lamps,coat;uniform vec3 light[9],paint,paint0;uniform float painted;" +
     "uniform sampler2D wheel;uniform vec4 box[2];uniform vec2 cell;uniform vec3 rim;uniform float rimmed;" +
@@ -43,8 +44,8 @@ var CAR = (function () {
       .then(function (p) { return p[0].concat(p[1], p[2]); });
   }
   // Where the car sits in its picture, 0-1 down.
-  function place(view) { return GARAGE.find(function (c) { return c.id === view; }) || { roof: .29, floor: .72 }; }
-  function coatOf(view) { var c = GARAGE.find(function (g) { return g.id === view || g.back === view; }); return c && c.coat; }
+  function place(view) { var c = GARAGE.find(function (g) { return g.id === view || g.face && g.face.id === view; }); return c ? c.id === view ? c : c.face : { roof: .29, floor: .72 }; }
+  function coatOf(view) { var c = GARAGE.find(function (g) { return g.id === view || g.back === view || g.face && g.face.id === view; }); return c && c.coat; }
   function linear(v) { return Math.pow(v / 255, 2.2); }
   // The pictures show the paint as graphite. A color is what it adds to that.
   // The few cars that are another color in their picture say which: coat, for
