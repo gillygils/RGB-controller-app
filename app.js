@@ -909,6 +909,8 @@
   var JOBS = [[1, "left blinker"], [2, "right blinker"], [4, "brake"], [16, "reverse"], [8, "daytime light"], [32, "underglow or accent"]];
   function newJobs() { return !!conn && !!(conn.info.jobs & 32); }
   function givenJobs() { return !conn || newJobs() ? 63 : 7; }
+  // Red and white LEDs together for the brakes: for an RGBW brake light behind a red lens, on firmware 1.10 and up.
+  function canBoost(o, jobs) { return !!conn.info.boost && o.type === "rgbw" && !!(jobs & 4); }
   function jobsOf(o) { return newJobs() && o.jobs === 8 ? ["DRL only"] : JOBS.filter(function (j) { return o.jobs & j[0]; }).map(function (j) { return j[1]; }); }
 
   function renderOutputs() {
@@ -919,7 +921,7 @@
       var row = document.createElement("button"), main = document.createElement("div"), sub = document.createElement("small");
       row.className = "row"; row.dataset.output = n;
       main.textContent = (n + 1) + (o.name ? "  " + outName(n) : "");
-      sub.textContent = !o.leds ? "Not used" : [o.leds + " LEDs", TYPES[o.type], sideName(o.side)].concat(jobsOf(o)).filter(Boolean).join(", ");
+      sub.textContent = !o.leds ? "Not used" : [o.leds + " LEDs", TYPES[o.type], sideName(o.side)].concat(jobsOf(o), o.boost && canBoost(o, o.jobs) ? "brake boost" : "").filter(Boolean).join(", ");
       main.appendChild(sub); row.appendChild(main);
       row.insertAdjacentHTML("beforeend", '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>');
       row.addEventListener("click", function () { output = n; renderOutput(); showTab("output"); });
@@ -949,6 +951,7 @@
     [].forEach.call(sideEl.options, function (x) { if (x.value !== "none") x.textContent = sideName(x.value); });
     flipEl.value = o.flip ? "1" : "0";
     document.getElementById("job-reverse").classList.toggle("hidden", !(conn.info.jobs & 16));
+    document.getElementById("boost-row").classList.toggle("hidden", !canBoost(o, o.jobs)); document.getElementById("boost").checked = !!o.boost;
     document.querySelectorAll("[data-job]").forEach(function (el) { el.checked = !!(o.jobs & Number(el.dataset.job)); });
     document.querySelectorAll(".job-new").forEach(function (el) { el.classList.toggle("hidden", !newJobs()); });
     document.getElementById("job-drl").checked = o.jobs === 8;
@@ -971,6 +974,7 @@
       setOutput({ jobs: !el.checked ? jobs & ~bit : bit === 32 ? 32 : (jobs | bit) & ~32 });
     });
   });
+  document.getElementById("boost").addEventListener("change", function () { setOutput({ boost: this.checked }); });
   document.getElementById("job-drl").addEventListener("change", function () { setOutput({ jobs: this.checked ? 8 : 0 }); });
   document.getElementById("show-mode").addEventListener("change", function () { send("set", { show: this.checked }); });
   document.getElementById("joins-btn").addEventListener("click", function () { showTab("settings"); document.getElementById("show-part").scrollIntoView(); window.scrollBy(0, -70); });
@@ -1109,7 +1113,7 @@
     if (s.step === "find") {
       if (s.put) trying(null);
       s.put = false;
-      if (s.spot !== s.had || s.fresh || s.drl !== s.hadDrl) conn.setOutput(s.n, Object.assign({ name: spotName(s.spot), side: s.spot.side, jobs: jobsAt() & conn.info.jobs }, conn.info.spots ? { spot: along(s.spot.id) } : {}));
+      if (s.spot !== s.had || s.fresh || s.drl !== s.hadDrl) conn.setOutput(s.n, Object.assign({ name: spotName(s.spot), side: s.spot.side, jobs: jobsAt() & conn.info.jobs }, conn.info.boost && !(jobsAt() & 4) ? { boost: false } : {}, conn.info.spots ? { spot: along(s.spot.id) } : {}));
       if (s.fresh) return step("count");
     }
     if (s.step === "count") return step("colors");
@@ -1182,6 +1186,7 @@
     if (s.step === "count") {
       if (document.activeElement !== setupLeds) setupLeds.value = s.leds;
       setupType.value = o.type;
+      document.getElementById("setup-boost-row").classList.toggle("hidden", !canBoost(o, jobsAt())); document.getElementById("setup-boost").checked = !!o.boost;
     }
     if (s.step === "way") document.querySelectorAll("[data-way]").forEach(function (b, i) {
       b.textContent = "From " + endName(s.spot.side, i).replace(" side", "") + " to " + endName(s.spot.side, 1 - i).replace(" side", "");
@@ -1222,7 +1227,8 @@
   }
   document.querySelectorAll("[data-add]").forEach(function (b) { b.addEventListener("click", function () { if (conn && setup) { setupLeds.blur(); setupCount(setup.leds + Number(b.dataset.add)); } }); });
   setupLeds.addEventListener("change", function () { if (conn && setup) { setupLeds.blur(); setupCount(parseInt(setupLeds.value, 10)); } });
-  setupType.addEventListener("change", function () { if (conn && setup) conn.setOutput(setup.n, { type: setupType.value }); });
+  setupType.addEventListener("change", function () { if (conn && setup) { conn.setOutput(setup.n, { type: setupType.value }); renderSetup(); } });
+  document.getElementById("setup-boost").addEventListener("change", function () { if (conn && setup) conn.setOutput(setup.n, { boost: this.checked }); });
   document.querySelectorAll("[data-see]").forEach(function (b) { b.addEventListener("click", function () { if (conn && setup) saw(b.dataset.see); }); });
   document.querySelectorAll("[data-way]").forEach(function (b, i) { b.addEventListener("click", function () { if (setup) { setup.way = i; renderSetup(); } }); });
 

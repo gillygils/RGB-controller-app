@@ -289,13 +289,13 @@ function fakePorts(ids) {
       // Connector 1 still has its first 120 LEDs, so it counts as new: where, how many, which colors, which way.
       await until("1 blinks alone", () => blinks(0, 120)); assert(await ph.isDisabled("#setup-next"));
       await ph.click("[data-spot=tail-l]"); assert.strictEqual(await ph.textContent("#setup-title"), "Driver taillight"); await ph.click("#setup-next");
-      await ph.fill("#setup-leds", "11"); await ph.press("#setup-leds", "Enter"); await ph.click("[data-add='1']"); await until("12 white", async () => { const l = await leds(); return l.length === 12 && all(l, "ffffff"); });
+      assert(!(await ph.isVisible("#setup-boost-row"))); await ph.selectOption("#setup-type", "rgbw"); assert(await ph.isVisible("#setup-boost-row")); await ph.selectOption("#setup-type", "rgb"); await ph.fill("#setup-leds", "11"); await ph.press("#setup-leds", "Enter"); await ph.click("[data-add='1']"); await until("12 white", async () => { const l = await leds(); return l.length === 12 && all(l, "ffffff"); });
       await ph.click("#setup-next"); await until("red", async () => all(await leds(), "ff0000")); await ph.click("[data-see=G]"); await until("green", async () => all(await leds(), "00ff00")); await ph.click("[data-see=R]");
       await until("a light runs", async () => { const l = await leds(); return l.includes("000000") && l.some(x => x !== "000000"); }); await ph.click("[data-way='1']"); await ph.click("#setup-next");
       // Connector 2 is not in use: it gets LEDs to blink, and none again when nothing is there.
       await until("2 blinks alone", () => blinks(12, 42)); assert.strictEqual(await step(), "Connector 2 of 8"); await ph.click("#setup-no");
       await until("3 blinks alone", () => blinks(12, 42)); assert.strictEqual(await step(), "Connector 3 of 8");
-      await ph.click("[data-spot=under]"); await ph.click("#setup-next"); await ph.click("#setup-next"); await ph.click("#setup-no"); await ph.selectOption("#setup-type", "rgbw"); await ph.click("#setup-next"); await ph.click("[data-see=R]"); await ph.click("[data-see=G]");
+      await ph.click("[data-spot=under]"); await ph.click("#setup-next"); await ph.selectOption("#setup-type", "rgbw"); assert(!(await ph.isVisible("#setup-boost-row")), "no brakes, no boost"); await ph.selectOption("#setup-type", "rgb"); await ph.click("#setup-next"); await ph.click("#setup-no"); await ph.selectOption("#setup-type", "rgbw"); await ph.click("#setup-next"); await ph.click("[data-see=R]"); await ph.click("[data-see=G]");
       await until("4 blinks", () => blinks(42, 72));
       if (shots) { await ph.click("[data-spot=head-r]"); await sleep(300); await ph.screenshot({ path: shots + "/phone-setup.png" }); }
       // Leaving halfway: 4 is empty again, and the scene is back.
@@ -412,6 +412,10 @@ function fakePorts(ids) {
       // The taillight has a brightness of its own.
       await ph.click("[data-tab=driving]"); await ph.click("[data-tail=on]"); const red = async () => parseInt((await part()).tail[0].slice(0, 2), 16); await until("tail is on", async () => await red() > 40); const half = await red();
       await ph.evaluate(() => { const e = document.getElementById("tail-level"); e.value = 20; e.dispatchEvent(new Event("input", { bubbles: true })); }); await until("dimmer", async () => { const v = await red(); return v > 0 && v < half * .7; }); await until("20 percent", async () => h.last.driving.tail.level === 20);
+      // Brake boost: only offered for an RGBW brake light. Off until someone says there is a red lens.
+      await ph.click("[data-tab=settings]"); await ph.click("[data-output='0']"); assert(!(await ph.isVisible("#boost-row"))); await ph.selectOption("#led-type", "rgbw"); assert(await ph.isVisible("#boost-row") && !(await ph.isChecked("#boost")));
+      await ph.click(".toggle:has(#boost)"); await ph.click("#output-back"); assert(/brake boost/.test(await row(0))); await until("boost is on the controller", async () => await ph.evaluate(async () => { const r = await (await StudioHost.connect()).request("out.list"); return r.items[0].boost === true; }));
+      await ph.click("[data-output='1']"); assert(!(await ph.isVisible("#boost-row"))); await ph.click("#output-back");
       // An underglow can't be a signal: giving it one takes the label away.
       await ph.click("[data-tab=settings]"); await ph.click("[data-output='1']"); await ph.click(".toggle:has([data-job='4'])"); assert(!(await ph.isChecked("[data-job='32']")) && await ph.isChecked("[data-job='4']"));
       if (shots) await ph.screenshot({ path: shots + "/phone-jobs.png" });

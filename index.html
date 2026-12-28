@@ -246,7 +246,7 @@
         </div>
 
         <h2>About</h2>
-        <div class="row">App version<span class="value" id="app-build">ae5a6c</span></div>
+        <div class="row">App version<span class="value" id="app-build">b1e60d</span></div>
         <div class="row">Firmware<span class="value" id="firmware-ver">--</span></div>
         <div class="row">Controller<span class="value" id="hw-name">--</span></div>
         <button class="row" id="credits-btn">Credits<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -301,6 +301,7 @@
         <div data-step="count">
           <div class="setup-count"><button data-add="-10">&minus;10</button><button data-add="-1">&minus;1</button><input type="number" id="setup-leds" inputmode="numeric" min="1" max="800" aria-label="Number of LEDs"><button data-add="1">+1</button><button data-add="10">+10</button></div>
           <div class="row"><label for="setup-type">LED type</label><select id="setup-type"></select></div>
+          <div class="row hidden" id="setup-boost-row"><div>Red lens: brake boost<small>Red and white light up together for brighter brakes. Only behind a red lens: through a clear one the brake looks pink, and it has to be red. Draws about twice the current</small></div><label class="toggle"><input type="checkbox" id="setup-boost" aria-label="Red lens: brake boost"><span class="toggle-track"></span></label></div>
         </div>
         <div class="setup-colors" data-step="colors"><button data-see="R"><i style="background:#ff2a2a"></i>Red</button><button data-see="G"><i style="background:#25e05a"></i>Green</button><button data-see="B"><i style="background:#3a6bff"></i>Blue</button></div>
         <div class="setup-ways" data-step="way"><button class="btn" data-way="0"></button><button class="btn" data-way="1"></button></div>
@@ -347,6 +348,7 @@
             <div class="row"><div>Left blinker</div><label class="toggle"><input type="checkbox" data-job="1" aria-label="Left blinker"><span class="toggle-track"></span></label></div>
             <div class="row"><div>Right blinker<small>With both on, each half blinks its own way</small></div><label class="toggle"><input type="checkbox" data-job="2" aria-label="Right blinker"><span class="toggle-track"></span></label></div>
             <div class="row"><div>Brake light</div><label class="toggle"><input type="checkbox" data-job="4" aria-label="Brake light"><span class="toggle-track"></span></label></div>
+            <div class="row hidden" id="boost-row"><div>Red lens: brake boost<small>Only behind a red lens: through a clear one the brake looks pink, and it has to be red. Draws about twice the current</small></div><label class="toggle"><input type="checkbox" id="boost" aria-label="Red lens: brake boost"><span class="toggle-track"></span></label></div>
             <div class="row" id="job-reverse"><div>Reverse light<small>White while you're in reverse</small></div><label class="toggle"><input type="checkbox" data-job="16" aria-label="Reverse light"><span class="toggle-track"></span></label></div>
             <div class="row"><div>Daytime light<small>Stays on while scenes play on the rest</small></div><label class="toggle"><input type="checkbox" data-job="8" aria-label="Daytime light"><span class="toggle-track"></span></label></div>
             <div class="row job-new"><div>DRL only<small>A daytime light that never blinks, like on off-road cars. It joins friends' shows</small></div><label class="toggle"><input type="checkbox" id="job-drl" aria-label="DRL only"><span class="toggle-track"></span></label></div>
@@ -414,6 +416,6 @@
 <script src="controller.js?v=fdfd7124"></script>
 <script src="garage.js?v=946fc19a"></script>
 <script src="car.js?v=0c97e8c3"></script>
-<script src="app.js?v=dfe2214b"></script>
+<script src="app.js?v=a8aa2c98"></script>
 </body>
 </html>
