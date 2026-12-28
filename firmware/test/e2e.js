@@ -235,6 +235,8 @@ function fakePorts(ids) {
       const h = await board(), ph = await open(await browser.newContext(devices["Pixel 7"]), "phone out", "/", h, [2]);
       await ph.click("[data-tab=settings]"); await ph.click("[data-connect=BLE]"); await until("connected", async () => (await ph.textContent("#conn-device")) === "OCC-RGB-TEST");
       assert.strictEqual(await ph.locator("[data-output]").count(), 8);
+      h.rx(0, JSON.stringify({ id: 1, cmd: "set", brightness: 100 }) + "\n");      // signals are always at 100: easier to compare
+      h.rx(0, JSON.stringify({ id: 1, cmd: "config", maxMa: 60000 }) + "\n");       // or the rest makes room for the brake
       const setup = async (n, leds, name, side, jobs, flip) => {
         await ph.click(`[data-output="${n}"]`); await ph.fill("#led-count", String(leds)); await ph.press("#led-count", "Enter");
         await ph.fill("#out-name", name); await ph.press("#out-name", "Enter"); await ph.selectOption("#out-side", side);
@@ -390,6 +392,32 @@ function fakePorts(ids) {
       await h.end();
     },
 
+    async "show mode: friends change only the lights made for it, unless you're parked"() {
+      const h = await board(), ph = await open(await browser.newContext(devices["Pixel 7"]), "phone show", "/", h, [2]);
+      await ph.click("[data-tab=settings]"); await ph.click("[data-connect=BLE]"); await until("connected", async () => (await ph.textContent("#conn-device")) === "OCC-RGB-TEST"); assert(await ph.isVisible("#show-part"));
+      await ph.evaluate(async () => { const c = await StudioHost.connect(); [{ leds: 10, side: "rear", jobs: 5, name: "Driver taillight" }, { leds: 10, side: "left", jobs: 0, name: "Driver underglow" }, { leds: 4, side: "front", jobs: 9 }].forEach((o, n) => c.setOutput(n, o)); c.latest("set", { brightness: 100 }); c.latest("config", { maxMa: 60000 }); });
+      await until("outputs set", async () => (await h.dump()).leds.length === 24);
+      const part = async () => { const l = (await h.dump()).leds; return { tail: l.slice(0, 10), glow: l.slice(10, 20), head: l.slice(20) }; }, all = (l, x) => l.every(v => v === x), blue = "0000ff", off = "000000", row = n => ph.textContent(`[data-output='${n}']`);
+      await ph.click("[data-tab=scenes]"); await ph.click("[data-cat=Solid]"); await ph.click('[data-scene="Solid Blue"]'); await until("all blue on my own", async () => all((await h.dump()).leds, blue));
+      // In sync nothing is labelled yet, so nothing takes part, and the app says why.
+      await ph.click("[data-tab=friends]"); await ph.click(".toggle:has(#friend-sync)"); await ph.click("#share-code-btn"); await until("nobody takes part", async () => await ph.isVisible("#joins-note") && all((await h.dump()).leds, off));
+      await ph.click("#joins-btn"); assert(await ph.isVisible("#show-mode ~ .toggle-track"));
+      await ph.click("[data-output='1']"); await ph.click(".toggle:has([data-job='32'])"); await ph.click("#output-back"); await ph.click("[data-output='2']"); await ph.click(".toggle:has(#job-drl)"); assert(!(await ph.isChecked("[data-job='1']"))); await ph.click("#output-back"); assert(/underglow or accent/.test(await row(1)) && /DRL only/.test(await row(2)));
+      await until("only the lights for looks", async () => { const x = await part(); return all(x.glow, blue) && all(x.head, blue) && all(x.tail, off); }); await ph.click("[data-tab=friends]"); await until("no more note", async () => !(await ph.isVisible("#joins-note")));
+      // Parked: everything plays, and the brake still goes over it.
+      await ph.click("[data-tab=settings]"); await ph.click(".toggle:has(#show-mode)"); await until("everything plays", async () => all((await h.dump()).leds, blue)); h.car(0, 0, 1); await until("brakes go over it", async () => { const x = await part(); return all(x.tail, "ff0000") && all(x.glow, blue); }); h.car(0, 0, 0);
+      await ph.click(".toggle:has(#show-mode)"); await until("back on the road", async () => all((await part()).tail, off));
+      // Signals are always at full brightness, whatever the slider says.
+      await ph.evaluate(async () => { (await StudioHost.connect()).latest("set", { brightness: 40 }); }); h.car(0, 0, 1); await until("dim show, full brakes", async () => { const x = await part(); return all(x.tail, "ff0000") && x.glow.every(v => /^0000[1-9a]/.test(v)); }); h.car(0, 0, 0);
+      // The taillight has a brightness of its own.
+      await ph.click("[data-tab=driving]"); await ph.click("[data-tail=on]"); const red = async () => parseInt((await part()).tail[0].slice(0, 2), 16); await until("tail is on", async () => await red() > 40); const half = await red();
+      await ph.evaluate(() => { const e = document.getElementById("tail-level"); e.value = 20; e.dispatchEvent(new Event("input", { bubbles: true })); }); await until("dimmer", async () => { const v = await red(); return v > 0 && v < half * .7; }); await until("20 percent", async () => h.last.driving.tail.level === 20);
+      // An underglow can't be a signal: giving it one takes the label away.
+      await ph.click("[data-tab=settings]"); await ph.click("[data-output='1']"); await ph.click(".toggle:has([data-job='4'])"); assert(!(await ph.isChecked("[data-job='32']")) && await ph.isChecked("[data-job='4']"));
+      if (shots) await ph.screenshot({ path: shots + "/phone-jobs.png" });
+      await h.end();
+    },
+
     async "two bikes side by side, each with its own phone"() {
       const hs = [await board(0xA1), await board(0xB2)], ph = [];
       hs[0].onSync = p => hs[1].cmd("Y " + p); hs[1].onSync = p => hs[0].cmd("Y " + p);
@@ -406,6 +434,8 @@ function fakePorts(ids) {
       await ph[0].click("[data-mode='1']"); await ph[0].click('[data-group="Knight Rider"]');
       await until("friend's phone follows", async () => await ph[1].locator('[data-group="Knight Rider"].active').count() && await ph[1].locator(".mode-item.active[data-mode='1']").count());
       if (shots) { await ph[0].screenshot({ path: shots + "/phone-friends.png" }); await ph[0].locator("#mode-list").scrollIntoViewIfNeeded(); await ph[0].evaluate(() => document.getElementById("mode-list").scrollIntoView()); await sleep(300); await ph[0].screenshot({ path: shots + "/phone-friends2.png" }); }
+      // With friends only lights for looks play along: these are underglow.
+      for (const h of hs) for (let n = 0; n < 4; n++) h.rx(0, JSON.stringify({ id: 1, cmd: "out.set", n, jobs: 32 }) + "\n");
       // The light leaves one bike and enters the other, back and forth.
       let hand = 0, was = null; const lit = l => l.some(x => parseInt(x.slice(0, 2), 16) > 200);
       await until("bounces between them", async () => { const [a, b] = await Promise.all(hs.map(h => h.dump())); const now = lit(a.leds) && !lit(b.leds) ? 0 : lit(b.leds) && !lit(a.leds) ? 1 : was; if (was !== null && now !== was) hand++; was = now; return hand >= 4; }, 9000);
@@ -674,7 +704,9 @@ function fakePorts(ids) {
       const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 } }); let st = await open(ctx, "studio picture", "/editor/");
       // 400 x 200: red left half, blue right half.
       const photo = Buffer.from(await st.evaluate(() => { const c = document.createElement("canvas"); c.width = 400; c.height = 200; const x = c.getContext("2d"); x.fillStyle = "#f00"; x.fillRect(0, 0, 200, 200); x.fillStyle = "#00f"; x.fillRect(200, 0, 200, 200); return c.toDataURL("image/png").split(",")[1]; }), "base64");
-      const add = (sel = "#pic-file") => st.setInputFiles(sel, { name: "board.png", mimeType: "image/png", buffer: photo }), key = () => st.evaluate(() => Picture.key()), pos = async () => JSON.parse(await key()).slice(1);
+      const add = (sel = "#pic-file") => st.setInputFiles(sel, { name: "board.png", mimeType: "image/png", buffer: photo }), key = () => st.evaluate(() => Picture.key()), pos = async () => { await step(); return JSON.parse(await key()).slice(1); };
+      // The Studio notes an undo step just after the click that made it. Let that happen before the next change.
+      const step = () => st.evaluate(() => new Promise(done => setTimeout(done, 0)));
       const at = (x, y) => st.evaluate(([x, y]) => { const s = Studio.worldToScreen(x, y), c = document.getElementById("main-canvas"), r = c.width / c.getBoundingClientRect().width; return [...c.getContext("2d").getImageData(Math.round(s.x * r), Math.round(s.y * r), 1, 1).data.slice(0, 3)]; }, [x, y]);
       const where = (x, y) => st.evaluate(([x, y]) => { const s = Studio.worldToScreen(x, y), r = document.getElementById("main-canvas").getBoundingClientRect(); return [s.x + r.x, s.y + r.y]; }, [x, y]);
       const drag = async (a, b) => { await st.mouse.move(...a); await st.mouse.down(); await st.mouse.move((a[0] + b[0]) / 2, (a[1] + b[1]) / 2); await st.mouse.move(...b); await st.mouse.up(); };

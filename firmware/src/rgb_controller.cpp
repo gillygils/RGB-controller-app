@@ -25,6 +25,8 @@ static const char* SIDE_NAMES[]    = { "none", "front", "right", "rear", "left" 
 static Settings S;
 static const char* devName = "";
 static CRGB leds[MAX_LEDS];
+static uint8_t level[MAX_LEDS];      // brightness of each, see SIGNAL_LEVEL
+static uint8_t frameLevel = 0;       // the highest of them: the brightness of the whole frame
 
 struct LineBuf { char data[RX_LINE_MAX]; size_t len; bool skip; };
 static LineBuf rx[LINK_COUNT];
@@ -65,6 +67,7 @@ static_assert(offsetof(Settings, power) == SETTINGS_1_1_SIZE, "older saved setti
 static_assert(offsetof(Settings, out) == SETTINGS_1_5_SIZE, "older saved settings would be misread");
 static_assert(offsetof(Settings, car) == SETTINGS_1_7_SIZE, "older saved settings would be misread");
 static_assert(offsetof(Settings, brakeStyle) == SETTINGS_1_8_SIZE, "older saved settings would be misread");
+static_assert(offsetof(Settings, tailLevel) == SETTINGS_1_9_SIZE, "older saved settings would be misread");
 
 // ------------------------------------------------------------- helpers
 static void toHex(CRGB c, char* out) { snprintf(out, 8, "#%02x%02x%02x", c.r, c.g, c.b); }
@@ -254,6 +257,8 @@ static void sanitize() {
     if (d.blinkerStyle >= BLINKER_COUNT) d.blinkerStyle = BLINKER_SEQUENTIAL;
     d.blinkerCycles = constrain(d.blinkerCycles, 1, 10);
     if (S.brakeStyle >= BRAKE_COUNT) S.brakeStyle = BRAKE_FLASH;
+    S.tailLevel = constrain(S.tailLevel, 10, 80);
+    S.home = constrain(S.home, 0, 100);
     if (S.tailStyle >= TAIL_COUNT) S.tailStyle = TAIL_OFF;
 }
 
@@ -284,6 +289,7 @@ static void writeState(JsonObject o) {
     o["brightness"] = S.brightness;
     o["speed"] = S.speed;
     o["power"] = S.power;
+    o["show"] = S.show;
     o["anim"] = (const char*)S.anim;
     o["look"] = nullptr;
     if (S.look.name[0]) {
@@ -309,6 +315,7 @@ static void writeState(JsonObject o) {
     y["flip"] = S.groupFlip;
     y["convoy"] = S.convoy;
     y["placed"] = outputsPlaced();
+    y["joins"] = S.syncOn && S.syncCode ? mainCount() : 0;      // LEDs that play what the group plays
     y["car"] = (const char*)S.car;
     y["lead"] = lead;
     char name[16];
@@ -343,6 +350,7 @@ static void writeState(JsonObject o) {
     d["brake"]["color"] = "#ff0000";
     d["brake"]["mine"] = signalName(SIGNAL_BRAKE);
     d["tail"]["style"] = TAIL_NAMES[S.tailStyle];
+    d["tail"]["level"] = S.tailLevel;
     d["tail"]["mine"] = signalName(SIGNAL_TAIL);
 }
 
@@ -351,14 +359,19 @@ static void writeState(JsonObject o) {
 static const char* cmdSet(JsonDocument& in, uint32_t now) {
     bool theirs = leader() != nullptr;
     if (theirs && (in["brightness"].is<int>() || in["speed"].is<int>())) return locked();
-    if (in["brightness"].is<int>()) S.brightness = constrain(in["brightness"].as<int>(), 0, 100);
+    if (in["show"].is<bool>() && in["show"].as<bool>() != S.show) {
+        S.show = in["show"];
+        outputsBuild(S);
+    }
+    if (in["brightness"].is<int>()) S.home = S.brightness = constrain(in["brightness"].as<int>(), 0, 100);
     if (in["speed"].is<int>()) S.speed = constrain(in["speed"].as<int>(), 1, 10);
     if (in["power"].is<bool>()) {
         S.power = in["power"];
         if (!S.power) live = false;
     }
     // Our own lights can always go off. Back on, we join what the leader plays.
-    if (theirs) syncRev = 0; else syncRev++;
+    if (theirs) syncRev = 0;
+    else if (!in["brightness"].isNull() || !in["speed"].isNull() || !in["power"].isNull()) syncRev++;
     changed(now);
     return nullptr;
 }
@@ -438,6 +451,7 @@ static const char* cmdDriving(JsonDocument& in, uint32_t now) {
         else if (S.brakeStyle == BRAKE_FLASH) S.brakeStyle = BRAKE_SOLID;
     }
     parseName(in["tail"]["style"], TAIL_NAMES, TAIL_COUNT, *(TailStyle*)&S.tailStyle);
+    S.tailLevel = in["tail"]["level"] | S.tailLevel;
     const char* back = in["back"]["style"] | "";
     if (*back) S.back = !strcmp(back, "custom");
     sanitize();
@@ -605,7 +619,9 @@ static const char* cmdSync(JsonDocument& in, uint32_t now) {
         syncRev = 0;     // join whatever the group is already doing
         memset((void*)mates, 0, sizeof(mates));
         lead = false;
+        if (!on) S.brightness = S.home;      // our own again
         syncEnable(S.syncOn);
+        outputsBuild(S);     // with friends, not every light plays along
     }
     if (in["car"].is<const char*>()) {
         const char* car = in["car"];
@@ -730,6 +746,12 @@ void controllerBegin(uint32_t now, const char* deviceName) {
         S.rev = 3;
         saveDue = true; changedAt = now;
     }
+    if (S.rev < 4) {         // our own brightness, apart from the one shared with friends
+        S.home = S.brightness;
+        S.rev = 4;
+        saveDue = true; changedAt = now;
+    }
+    S.show = false;          // nobody should drive off with it still on
     sanitize();
     signalsBegin();
     if (S.anim[0]) {
@@ -951,6 +973,8 @@ void controllerTick(uint32_t now, const DriveInputs& inputs) {
 void controllerDraw(uint32_t now) {
     uint16_t n = S.leds;
     advanceClock(now);
+    for (uint8_t o = 0; o < OUTPUTS; o++)
+        memset(level + outputsFirst(o), live ? max(S.brightness, (uint8_t)10) : outputJoins(S, o) && !outputHasDrl(S, o) ? S.brightness : S.home, S.out[o].leds);
 
     if (!S.power) {
         fill_solid(leds, n, CRGB(0, 0, 0));
@@ -959,7 +983,10 @@ void controllerDraw(uint32_t now) {
     } else if (!drivingStartup(now, leds, n, S.driving)) {
         CRGB drl = drivingDrl(S.driving);
         if (anim) animRender(anim, animLen, (now - animStart) % animInfo.duration, leds, n);
-        else if (S.look.name[0]) drawLook();
+        else if (S.look.name[0]) {
+            fill_solid(leds, n, CRGB(0, 0, 0));
+            drawLook();
+        }
         else {
             // Nothing playing: the daytime light, on its own outputs if it has any.
             bool some = false;
@@ -967,16 +994,27 @@ void controllerDraw(uint32_t now) {
             fill_solid(leds, n, some ? CRGB(0, 0, 0) : drl);
         }
         drawOwn(drl);
-        drivingTail(now, leds, n, S);
+        drivingTail(now, leds, level, n, S);
         drivingBack(now, leds, n, S);
     }
     if (findOut >= 0) {
         if (now - findAt > 3000) findOut = -1;
         else fill_solid(leds + outputsFirst(findOut), S.out[findOut].leds, (now - findAt) / 200 % 2 ? CRGB(0, 0, 0) : CRGB(255, 255, 255));
     }
-    drivingSignals(now, leds, n, S);   // the car's signals always win
+    drivingSignals(now, leds, level, n, S);   // the car's signals always win
+
+    // The strips have one brightness, so the LEDs that need less are dimmed here.
+    bool needed = false;
+    frameLevel = 0;
+    for (uint16_t i = 0; i < n; i++) { frameLevel = max(frameLevel, (uint8_t)(level[i] & 127)); needed |= level[i] >= 128; }
+    for (uint16_t i = 0; i < n; i++) {
+        uint8_t k = level[i] & 127;
+        if (k == frameLevel) continue;
+        for (uint8_t c = 0; c < 3; c++) leds[i][c] = ((uint16_t)leds[i][c] * k + frameLevel / 2) / frameLevel;
+    }
+    if (needed) outputsShare(S, leds, level, frameLevel);
 }
 
 CRGB* controllerLeds() { return leds; }
 const Settings& controllerSettings() { return S; }
-uint8_t controllerBrightness() { return live && S.brightness < 10 ? 10 : S.brightness; }
+uint8_t controllerBrightness() { return frameLevel; }

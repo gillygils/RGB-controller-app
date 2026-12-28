@@ -355,9 +355,9 @@ var RGB = (function () {
       var outs = [];
       for (var i = 0; i < 8; i++) outs.push({ leds: i ? 0 : 120, type: "rgb", order: "GRB", side: "none", flip: false, jobs: 0, name: "", spot: 128 });
       return { anims: {}, outs: outs, state: {
-        power: true, brightness: 80, speed: 5, look: null, anim: "", live: false, leds: 120, maxMa: 500, maxMa12: 500, outRev: 1,
-        sync: { on: false, code: 0, pos: 1, mode: 0, flip: false, convoy: false, placed: false, car: "", lead: false, leader: "", mates: [] },
-        driving: { startup: "sequential", startupMine: "", back: { style: "off", mine: "" }, tail: { style: "off", mine: "" }, drl: { style: "off", color: "#ffffff" },
+        power: true, show: false, brightness: 80, speed: 5, look: null, anim: "", live: false, leds: 120, maxMa: 500, maxMa12: 500, outRev: 1,
+        sync: { on: false, code: 0, pos: 1, mode: 0, flip: false, convoy: false, placed: false, joins: 0, car: "", lead: false, leader: "", mates: [] },
+        driving: { startup: "sequential", startupMine: "", back: { style: "off", mine: "" }, tail: { style: "off", level: 50, mine: "" }, drl: { style: "off", color: "#ffffff" },
           blinker: { style: "sequential", oneTouch: true, cycles: 3, color: "#ff8800", rear: "amber", mine: "" },
           brake: { style: "flash", flash: true, color: "#ff0000", mine: "" } } } };
     }
@@ -382,10 +382,10 @@ var RGB = (function () {
       function fail(e) { out.ok = false; out.err = e; dirty = false; }
       switch (m.cmd) {
         case "hello":
-          Object.assign(out, { name: "Demo controller", fw: "demo", proto: 2, anim: 3, looks: LOOKS.COUNT, outputs: 8, jobs: 31, cars: true, signals: true, spots: true, maxSignal: 8192, maxLeds: 800, maxAnim: 49152, packet: 512, state: s });
+          Object.assign(out, { name: "Demo controller", fw: "demo", proto: 2, anim: 3, looks: LOOKS.COUNT, outputs: 8, jobs: 63, cars: true, signals: true, spots: true, maxSignal: 8192, maxLeds: 800, maxAnim: 49152, packet: 512, state: s });
           dirty = false; break;
         case "set":
-          ["brightness", "speed", "power"].forEach(function (k) { if (k in m) s[k] = m[k]; });
+          ["brightness", "speed", "power", "show"].forEach(function (k) { if (k in m) s[k] = m[k]; });
           if (!s.power) live = false;
           break;
         case "look":
@@ -433,6 +433,8 @@ var RGB = (function () {
         case "live.stop": live = false; break;
         default: fail("Unknown command");
       }
+      // With friends only underglow and lights that are nothing but a daytime light play along.
+      s.sync.joins = !s.sync.on || !s.sync.code ? 0 : db.outs.reduce(function (n, o) { return n + (s.show || o.jobs & 40 && !(o.jobs & 23) ? o.leds : 0); }, 0);
       if (dirty) localStorage.setItem(KEY, JSON.stringify(db));
       reply(out);
       if (dirty) push(db);

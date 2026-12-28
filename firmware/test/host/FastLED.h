@@ -5,6 +5,7 @@ struct CRGB {
     uint8_t r = 0, g = 0, b = 0;
     CRGB() {}
     CRGB(uint8_t r, uint8_t g, uint8_t b) : r(r), g(g), b(b) {}
+    uint8_t& operator[](uint8_t i) { return i == 0 ? r : i == 1 ? g : b; }
     CRGB& nscale8(uint8_t s) { r = r * (s + 1) >> 8; g = g * (s + 1) >> 8; b = b * (s + 1) >> 8; return *this; }
 };
 inline CRGB hueColor(uint8_t h, uint8_t v) {
