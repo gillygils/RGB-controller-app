@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="style.css?v=eb3c4267">
+<link rel="stylesheet" href="style.css?v=8ff44314">
 <link rel="stylesheet" href="phone.css?v=209e50ba">
 <link rel="preload" href="../fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 </head>
@@ -193,6 +193,25 @@
             <label class="row">Snap to grid <input type="checkbox" id="snap-grid"></label>
             <label class="row">Grid spacing <input type="number" id="snap-size" value="20" min="5" max="100" step="5"></label>
 
+            <h2>Picture</h2>
+            <div id="pic-add">
+              <p class="prop-hint">Add a photo of your board or light and place the dots right on its LEDs. Take it straight from the front. It stays in the Studio: the app and the controller never get it.</p>
+              <label class="tool-btn full">Add a picture<input type="file" id="pic-file" accept="image/*" hidden></label>
+            </div>
+            <div id="pic-on" class="hidden">
+              <label class="row">Show picture <input type="checkbox" id="pic-show" checked></label>
+              <label class="row">Strength <input type="range" id="pic-strength" min="10" max="100" value="70"></label>
+              <label class="row"><span>Move the picture<small>Drag it into place, or a corner to resize</small></span><input type="checkbox" id="pic-move"></label>
+              <div id="pic-place" class="hidden">
+                <label class="row">Size <input type="range" id="pic-size" min="-60" max="60" step="0.5" value="0"></label>
+                <label class="row">Turn <span class="value"><input type="range" id="pic-turn" min="-180" max="180" step="0.5" value="0"><span id="pic-turn-val"></span></span></label>
+              </div>
+              <div class="btn-row">
+                <label class="tool-btn small">Replace<input type="file" id="pic-file2" accept="image/*" hidden></label>
+                <button class="text-btn danger" id="pic-remove">Remove</button>
+              </div>
+            </div>
+
             <h2>Boards</h2>
             <p class="prop-hint">Start from a board that is already drawn.</p>
             <button class="tool-btn full" data-board="gils-fang-84">Gils Fang (84 LEDs)</button>
@@ -245,6 +264,7 @@
             <h2>Check</h2>
             <p class="prop-hint">Click a dot and its real LED lights up. If every one is off by the same amount, shift them all.</p>
             <label class="row">Show addresses <input type="checkbox" id="show-addresses" checked></label>
+            <label class="row hidden" id="pic-map-row">Show picture <input type="checkbox" id="pic-map-show" checked></label>
             <div class="row">Shift all
               <div class="value">
                 <button class="tl-btn step" id="btn-shift-down" title="Shift all by one down" aria-label="Shift all down by one">&minus;</button>
@@ -404,7 +424,8 @@
 <script src="../looks.js?v=4eb38445"></script>
 <script src="../controller.js?v=1d495ae2"></script>
 <script src="video.js?v=990bff57"></script>
-<script src="editor.js?v=b858433e"></script>
+<script src="picture.js?v=b5599175"></script>
+<script src="editor.js?v=41eecf49"></script>
 <script src="phone.js?v=60515cef"></script>
 </body>
 </html>

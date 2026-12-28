@@ -311,6 +311,13 @@
     var w = view.w, h = view.h;
     mainCtx.clearRect(0, 0, w, h);
 
+    if (Picture.visible()) {
+      mainCtx.save();
+      mainCtx.scale(S.zoom, S.zoom); mainCtx.translate(-S.viewX, -S.viewY);
+      Picture.draw(mainCtx, S.zoom);
+      mainCtx.restore();
+    }
+
     // dot grid background
     if (S.mode === "layout" && S.snapGrid) {
       mainCtx.fillStyle = "#34353a";
@@ -351,7 +358,7 @@
       mainCtx.restore();
     }
 
-    if (!Object.keys(S.leds).length && !S.phone) {
+    if (!Object.keys(S.leds).length && !S.phone && !Picture.visible()) {
       mainCtx.fillStyle = "#a9abb2"; mainCtx.font = "500 15px " + FONT; mainCtx.textAlign = "center";
       mainCtx.fillText(S.mode === "layout" ? "Choose Add and click here to place LEDs, or start from a board on the right." : "No LEDs yet. Place them in Layout first.", w / 2, h / 2);
       mainCtx.textAlign = "start";
@@ -388,11 +395,13 @@
       mainCtx.fillStyle = c;
       mainCtx.beginPath();
       mainCtx.arc(sp.x, sp.y, r, 0, Math.PI * 2);
+      if (Picture.visible() && c !== "#ffffff") mainCtx.globalAlpha = 0.5;       // the LED in the photo stays in sight
       mainCtx.fill();
+      mainCtx.globalAlpha = 1;
       mainCtx.shadowBlur = 0;
 
       // border
-      mainCtx.strokeStyle = c === "#000000" || c === "#17181b" ? "rgba(255,255,255,.34)" : "rgba(255,255,255,.14)";
+      mainCtx.strokeStyle = Picture.visible() ? "rgba(255,255,255,.9)" : c === "#000000" || c === "#17181b" ? "rgba(255,255,255,.34)" : "rgba(255,255,255,.14)";
       mainCtx.lineWidth = 1;
       mainCtx.stroke();
       // Selected: a white ring with a gap, so it also shows around a white LED.
@@ -548,6 +557,11 @@
     if (e.button !== 0) return;
 
     var sc = canvasXY(e);
+    if (Picture.moving()) {
+      Picture.grab(screenToWorld(sc.x, sc.y), S.zoom);
+      S.dragging = true; S.dragMode = "picture";
+      return;
+    }
     var hit = ledAtScreen(sc.x, sc.y);
 
     if (S.mode === "layout") {
@@ -676,6 +690,7 @@
     var sc = canvasXY(e);
 
     if (S.dragMode === "touch") touchMove(sc);
+    else if (S.dragMode === "picture") { Picture.drag(screenToWorld(sc.x, sc.y)); render(); }
     else if (S.dragMode === "pan") {
       var dx = sc.x - S.dragStart.x;
       var dy = sc.y - S.dragStart.y;
@@ -703,6 +718,7 @@
 
   function letGo() {
     if (S.dragMode === "touch") { S.dragging = false; S.dragMode = null; touchUp(); }
+    if (S.dragMode === "picture") Picture.drop();
     if (S.dragMode === "boxSelect" && S.boxStart && S.boxEnd) {
       var x1 = Math.min(S.boxStart.x, S.boxEnd.x);
       var y1 = Math.min(S.boxStart.y, S.boxEnd.y);
@@ -768,6 +784,7 @@
   toolBtns.forEach(function (btn) {
     btn.addEventListener("click", function () {
       S.tool = btn.dataset.tool;
+      Picture.done();
       S.lineStart = null;
       toolBtns.forEach(function (b) { b.classList.toggle("active", b === btn); });
       mainCanvas.style.cursor = S.tool === "select" ? "" : "crosshair";
@@ -1964,6 +1981,7 @@
     ask("Start a new, empty project? Export this one first if you want to keep it.", "Start new", function () {
     S.leds = {}; S.nextId = 0; S.selected = {}; S.zones = []; S.activeZone = -1;
     S.blocks = []; S.activeBlock = -1; S.nextBlock = 1; S.playhead = 0; pause();
+    Picture.set(null);
     animName.value = "My animation";
     closePop();
     countLeds(); updateSelCount(); refreshAnim();
@@ -2033,6 +2051,9 @@
 
   function loadProject(data) {
     S.zoomed = false; hooks.view();
+    var spots = function (list) { return JSON.stringify(list.map(function (l) { return [l.id, Math.round(l.x), Math.round(l.y)]; }).sort(function (a, b) { return a[0] - b[0]; })); };
+    var same = spots(Object.keys(S.leds).map(function (k) { return S.leds[k]; })) === spots(data.layout && data.layout.leds || []);
+    if (!same) Picture.set(null);         // the photo belongs to the layout that was open
     S.leds = {}; S.nextId = 0;
     if (data.layout) {
       if (data.layout.nodeRadius) S.nodeR = data.layout.nodeRadius;
@@ -2088,6 +2109,7 @@
       // what the steps are compared by
       place: JSON.stringify([S.nodeR, list.map(function (l) { return [l.id, l.x, l.y]; })]),
       wire: JSON.stringify([S.zones, list.map(function (l) { return [l.id, l.address, l.zone]; })]),
+      pic: Picture.get(), picKey: Picture.key(),
       anim: JSON.stringify([S.duration, S.loop, animName.value, S.blocks.map(function (b) { return Object.assign({}, b, { video: b.video && videoId(b.video) }); })]),
       // where you were, not a change by itself
       activeBlock: S.activeBlock, activeZone: S.activeZone, scan: S.scanning ? S.scanAddr : -1
@@ -2095,13 +2117,13 @@
   }
   function checkpoint() {
     if (!now || S.dragging || wheelDragging) return;
-    var s = snapshot(), same = s.place === now.place && s.wire === now.wire && s.anim === now.anim;
+    var s = snapshot(), same = s.place === now.place && s.picKey === now.picKey && s.wire === now.wire && s.anim === now.anim;
     if (!same) {
       past.push(now); if (past.length > 100) past.shift();
       future = [];
     }
     now = s;
-    if (!same) { save(); historyButtons(); }
+    if (!same) { save(); Picture.store(); historyButtons(); }
   }
   function historyButtons() { undoBtn.disabled = !past.length; redoBtn.disabled = !future.length; }
   function save() {
@@ -2127,14 +2149,16 @@
     Object.keys(S.selected).forEach(function (id) { if (!S.leds[id]) delete S.selected[id]; });
     S.lineStart = null; S.probe = -1;
     // Go where the change can be seen.
+    Picture.set(s.pic);
     var moved = s.place !== was.place, wired = s.wire !== was.wire, animated = s.anim !== was.anim;
+    if (s.picKey !== was.picKey && !moved && !wired && !animated && S.mode !== "layout") setMode("layout");
     if (animated && !moved && !wired && S.mode !== "animate") setMode("animate");
     else if (wired && !moved && !animated && S.mode !== "map") setMode("map");
     if (scanning && S.mode === "map" && s.scan >= 0) scanTo(s.scan);     // take back a wrong click while scanning
     countLeds(); updateSelCount(); renderZoneList(); refreshAnim();
     if (popOpen()) { if (selectedIds().length) readPop(); else closePop(); }
     now.scan = S.scanning ? S.scanAddr : -1;
-    save(); historyButtons();
+    save(); Picture.store(); historyButtons();
   }
   function undo() { step(past, future); }
   function redo() { step(future, past); }
@@ -2163,17 +2187,24 @@
       notice("Your last project could not be reopened.");
     }
     now = snapshot();
+    // The picture takes a moment to load. Having it back is not a step to undo.
+    Picture.reopen(function () {
+      past.concat(future, now).forEach(function (s) { s.pic = Picture.get(); s.picKey = Picture.key(); });
+      if (S.mode !== "animate") fitView();
+      render();
+    });
   }
 
   function fitView() {
-    var ids = Object.keys(S.leds);
-    if (ids.length === 0) return;
+    var ids = Object.keys(S.leds), photo = Picture.visible() ? Picture.corners() : [];
+    if (ids.length + photo.length === 0) return;
     var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     ids.forEach(function (id) {
       var l = S.leds[id];
       if (l.x < minX) minX = l.x; if (l.x > maxX) maxX = l.x;
       if (l.y < minY) minY = l.y; if (l.y > maxY) maxY = l.y;
     });
+    photo.forEach(function (p) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); });
     var pad = S.nodeR * (S.phone ? 2 : 4);
     var cw = view.w, ch = view.h;
     var rangeX = (maxX - minX) + pad * 2;
@@ -2581,7 +2612,7 @@
     if (e.key === "l" || e.key === "L") { document.getElementById("tool-line").click(); }
     if (e.key === "c" && !e.ctrlKey && !e.metaKey) { document.getElementById("tool-arc").click(); }
     if (e.key === "f" && !e.ctrlKey && !e.metaKey) { fitView(); render(); }
-    if (e.key === "Escape") { S.lineStart = null; closePop(); render(); }
+    if (e.key === "Escape") { S.lineStart = null; Picture.done(); closePop(); render(); }
     if (S.mode === "animate") {
       if (e.key === "=" || e.key === "+") setTLZoom(TL.zoom * 1.5);
       if (e.key === "-" || e.key === "_") setTLZoom(TL.zoom / 1.5);
@@ -2614,6 +2645,17 @@
     nodeR: function () { return S.nodeR; },
     zoom: function () { return S.zoom; },
     chosen: function () { var ids = selectedIds(); closePop(); S.playing && document.getElementById("btn-play").click(); return ids.length ? ids : Object.keys(S.leds).map(Number); }
+  });
+  Picture.init({
+    canvas: mainCanvas, render: render, tell: tell, mode: function () { return S.mode; },
+    // The area the LEDs cover, or null.
+    box: function () {
+      var l = Object.keys(S.leds).map(function (k) { return S.leds[k]; });
+      if (!l.length) return null;
+      var xs = l.map(function (o) { return o.x; }), ys = l.map(function (o) { return o.y; }), x = Math.min.apply(null, xs), y = Math.min.apply(null, ys);
+      return { x: x, y: y, w: Math.max(S.nodeR * 4, Math.max.apply(null, xs) - x), h: Math.max(S.nodeR * 4, Math.max.apply(null, ys) - y) };
+    },
+    changed: function (fit) { if (fit) fitView(); render(); checkpoint(); }
   });
   document.querySelectorAll("[data-board]").forEach(function (b) {
     b.addEventListener("click", async function () {

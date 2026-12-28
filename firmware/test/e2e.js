@@ -556,6 +556,40 @@ function fakePorts(ids) {
       await st.close(); await h.end();
     },
 
+    async "picture to lay the LEDs out on: line up, keep, never in the file or the app"() {
+      const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 } }); let st = await open(ctx, "studio picture", "/editor/");
+      // 400 x 200: red left half, blue right half.
+      const photo = Buffer.from(await st.evaluate(() => { const c = document.createElement("canvas"); c.width = 400; c.height = 200; const x = c.getContext("2d"); x.fillStyle = "#f00"; x.fillRect(0, 0, 200, 200); x.fillStyle = "#00f"; x.fillRect(200, 0, 200, 200); return c.toDataURL("image/png").split(",")[1]; }), "base64");
+      const add = (sel = "#pic-file") => st.setInputFiles(sel, { name: "board.png", mimeType: "image/png", buffer: photo }), key = () => st.evaluate(() => Picture.key()), pos = async () => JSON.parse(await key()).slice(1);
+      const at = (x, y) => st.evaluate(([x, y]) => { const s = Studio.worldToScreen(x, y), c = document.getElementById("main-canvas"), r = c.width / c.getBoundingClientRect().width; return [...c.getContext("2d").getImageData(Math.round(s.x * r), Math.round(s.y * r), 1, 1).data.slice(0, 3)]; }, [x, y]);
+      const where = (x, y) => st.evaluate(([x, y]) => { const s = Studio.worldToScreen(x, y), r = document.getElementById("main-canvas").getBoundingClientRect(); return [s.x + r.x, s.y + r.y]; }, [x, y]);
+      const drag = async (a, b) => { await st.mouse.move(...a); await st.mouse.down(); await st.mouse.move((a[0] + b[0]) / 2, (a[1] + b[1]) / 2); await st.mouse.move(...b); await st.mouse.up(); };
+      // Without LEDs yet: it fills the view, and dots go right onto it.
+      await add(); await until("picture", key); assert(!(await st.isChecked("#pic-move"))); assert((await at(-200, 0))[0] > 100 && (await at(200, 0))[2] > 100);
+      await st.click("#tool-add"); await st.mouse.click(...await where(-200, 0)); await st.mouse.click(...await where(200, 0)); assert.strictEqual(await st.textContent("#led-count"), "2 LEDs");
+      // Move it: drag, corner, turn. Dots stay where they are. Each is one undo.
+      await st.click("#tool-select"); await st.check("#pic-move"); const p0 = await pos(), leds = await st.evaluate(() => JSON.stringify(Studio.S.leds));
+      await drag(await where(0, 50), await where(60, 80)); const p1 = await pos(); assert(Math.abs(p1[0] - p0[0] - 60) < 3 && Math.abs(p1[1] - p0[1] - 30) < 3, String(p1));
+      const c = await st.evaluate(() => Picture.corners()[0]); await drag(await where(c.x, c.y), await where(p1[0] + (c.x - p1[0]) * 0.8, p1[1] + (c.y - p1[1]) * 0.8)); const p2 = await pos(); assert(Math.abs(p2[2] / p1[2] - 0.8) < 0.03, String(p2));
+      await st.evaluate(() => { const t = document.getElementById("pic-turn"); t.value = 90; t.dispatchEvent(new Event("input", { bubbles: true })); t.dispatchEvent(new Event("change", { bubbles: true })); }); await sleep(50); assert.strictEqual((await pos())[3], 90);
+      assert((await at(p2[0], p2[1] - 40))[0] > 100, "turned: red is on top"); assert.strictEqual(await st.evaluate(() => JSON.stringify(Studio.S.leds)), leds);
+      for (const want of [p2, p1, p0]) { await st.keyboard.press("Control+z"); assert.deepStrictEqual(await pos(), want); } for (let i = 0; i < 3; i++) await st.keyboard.press("Control+Shift+z"); assert.strictEqual((await pos())[3], 90);
+      // Picking a tool ends moving. Hide and show; Map shows it too, Animate never does.
+      await st.click("#tool-select"); assert(!(await st.isChecked("#pic-move"))); const [px, py] = [p2[0], p2[1] - 40], dark = async () => (await at(px, py)).every(v => v < 20);
+      await st.uncheck("#pic-show"); assert(await dark()); await st.click("[data-mode=map]"); assert(await dark()); await st.check("#pic-map-show"); assert(!(await dark())); await st.click("[data-mode=animate]"); assert(await dark(), "not while animating");
+      // The file for the app has the LEDs and nothing of the picture.
+      const [d] = await Promise.all([st.waitForEvent("download"), st.click("#btn-export")]), text = fs.readFileSync(await d.path(), "utf8"), made = JSON.parse(text); assert.deepStrictEqual(Object.keys(made.layout), ["nodeRadius", "leds"]); assert(!/picture|image|base64/i.test(text) && text.length < 2000);
+      // Still there next time, where it was. Not something to undo.
+      const kept = await pos(); await sleep(300); await st.close(); st = await open(ctx, "studio picture again", "/editor/"); await until("picture is back", key); assert.deepStrictEqual(await pos(), kept); assert(await st.isDisabled("#btn-undo"));
+      // The same layout opened from its file keeps it, another one doesn't, and undo brings it back.
+      await st.setInputFiles("#file-input", file(made)); await sleep(200); assert.deepStrictEqual(await pos(), kept);
+      await st.setInputFiles("#file-input", file(project)); await until("12 LEDs", async () => /12 LEDs/.test(await st.textContent("#led-count"))); assert.strictEqual(await key(), ""); await st.click("#btn-undo"); assert.deepStrictEqual(await pos(), kept); await st.click("#btn-redo");
+      // Onto LEDs that are already there: it covers them, ready to be lined up.
+      await st.click("[data-mode=layout]"); await add(); await until("picture", key); assert(await st.isChecked("#pic-move")); assert(await st.evaluate(() => { const c = Picture.corners(); return Object.values(Studio.S.leds).every(l => l.x > c[0].x && l.x < c[2].x && l.y > c[0].y && l.y < c[2].y); }));
+      await st.click("#pic-remove"); assert.strictEqual(await key(), ""); assert(await st.isVisible("#pic-add")); await sleep(300); await st.close(); st = await open(ctx, "studio picture gone", "/editor/"); await sleep(400); assert.strictEqual(await key(), "", "removed for good");
+      assert.deepStrictEqual(st.alerts, []); await st.click("[data-mode=layout]"); await st.setInputFiles("#pic-file", { name: "x.png", mimeType: "image/png", buffer: Buffer.from("no") }); await until("explained", () => /can't open that picture/.test(st.alerts.join()));
+    },
+
     async "scenes on chosen LEDs, and hold a block to throw it away"() {
       const h = await board(), ctx = await browser.newContext(devices["Pixel 7"]), st = await open(ctx, "phone scenes", "/editor/", h, [2]);
       const cdp = await ctx.newCDPSession(st), touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
