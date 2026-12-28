@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>RGB Controller</title>
-<link rel="stylesheet" href="style.css?v=47119971">
+<link rel="stylesheet" href="style.css?v=3bd847ce">
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -159,6 +159,14 @@
         <p class="hint" id="friends-hint">Line up next to each other and share one light show.</p>
         <p class="hint hidden" id="group-old">Update the controller's firmware to line up with friends.</p>
 
+        <div id="pretend-part">
+          <div class="row"><div>Friend demo<small>Pretend friends, to see how it looks</small></div><label class="toggle"><input type="checkbox" id="pretend-on" aria-label="Friend demo"><span class="toggle-track"></span></label></div>
+          <div id="pretend-more" class="hidden">
+            <div id="pretend-list"></div>
+            <div class="btn-row"><button class="btn" id="pretend-add">Add a friend</button></div>
+          </div>
+        </div>
+
         <div id="group-panel" class="hidden">
           <p class="hint" id="lineup-note"></p>
           <div class="mode-list" id="mode-list"></div>
@@ -173,7 +181,7 @@
               <button id="spot-more" aria-label="Move right">+</button>
             </div>
           </div>
-          <div class="row"><div>Flip my direction<small>Turn on if the light runs the wrong way on yours</small></div><label class="toggle"><input type="checkbox" id="group-flip" aria-label="Flip my direction"><span class="toggle-track"></span></label></div>
+          <div class="row" id="flip-row"><div>Flip my direction<small>Turn on if the light runs the wrong way on yours</small></div><label class="toggle"><input type="checkbox" id="group-flip" aria-label="Flip my direction"><span class="toggle-track"></span></label></div>
           <div class="row" id="lead-row"><div>Only I can change the lights<small id="lead-text"></small></div><label class="toggle"><input type="checkbox" id="group-lead" aria-label="Only I can change the lights"><span class="toggle-track"></span></label></div>
         </div>
 
@@ -230,7 +238,7 @@
         </div>
 
         <h2>About</h2>
-        <div class="row">App version<span class="value" id="app-build">fc6544</span></div>
+        <div class="row">App version<span class="value" id="app-build">16a2c0</span></div>
         <div class="row">Firmware<span class="value" id="firmware-ver">--</span></div>
         <div class="row">Controller<span class="value" id="hw-name">--</span></div>
         <button class="row" id="credits-btn">Credits<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -240,15 +248,16 @@
     <!-- ===== YOUR CAR, opened from Settings ===== -->
     <section class="tab-content plain" id="tab-car">
       <div class="page">
-        <button class="back" id="car-back"><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Settings</button>
-        <h1>Your car</h1>
+        <button class="back" id="car-back"><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span id="car-from">Settings</span></button>
+        <h1 id="car-title">Your car</h1>
+        <div class="row friend-row hidden" id="friend-row"><label for="friend-name">Name</label><input type="text" id="friend-name" maxlength="16" autocomplete="off"><button class="btn btn-sm btn-danger" id="friend-remove">Remove</button></div>
         <div class="car-stage"><canvas class="car" id="car-preview" role="img" aria-label="The car you chose, lit by what is playing"></canvas>
           <div class="tabs" id="car-parts" role="group" aria-label="What to change"><button class="active" aria-pressed="true" data-part="car">Car</button><button aria-pressed="false" data-part="paint">Paint</button><button aria-pressed="false" data-part="rims">Rims</button><button class="hidden" aria-pressed="false" data-part="lights">Lights</button></div></div>
         <div id="part-car">
         <input type="search" id="car-search" class="car-search" placeholder="Search make or model" aria-label="Search cars" autocomplete="off">
         <div id="car-list"></div>
         <p class="hint hidden" id="car-empty">No car matches that yet.</p>
-        <p class="hint">Your car shows on Scenes and Driving, and to friends you sync with.</p>
+        <p class="hint" id="car-hint">Your car shows on Scenes and Driving, and to friends you sync with.</p>
         </div>
         <div id="part-paint" class="hidden">
           <div class="paints" id="paints" role="group" aria-label="Paint color"></div>
@@ -394,6 +403,6 @@
 <script src="controller.js?v=3acba446"></script>
 <script src="garage.js?v=27fad69b"></script>
 <script src="car.js?v=be65bfea"></script>
-<script src="app.js?v=5eaf0e56"></script>
+<script src="app.js?v=bd28bb43"></script>
 </body>
 </html>

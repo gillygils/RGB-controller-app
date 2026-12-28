@@ -280,8 +280,8 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bo
 .targets .chip { min-height: 44px; }
 .chip.own::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 9px 4px; border-radius: 50%; background: currentColor; }
 #output-list .row:first-child { border-top: 0; }
-#out-name { width: 190px; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--surface); text-align: right; font-weight: 600; }
-#out-name::placeholder { color: #6d6f76; font-weight: 400; }
+#out-name, #friend-name { width: 190px; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--surface); text-align: right; font-weight: 600; }
+#out-name::placeholder, #friend-name::placeholder { color: #6d6f76; font-weight: 400; }
 #formation { margin: 0; gap: 16px; }
 
 /* ── Your car ── */
@@ -394,3 +394,9 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bo
 #tab-pick .hint { padding-bottom: 4px; }
 .pick-speed-row { display: block; }
 .pick-speed-row .value { float: right; }
+
+/* ── Friend demo ── */
+#pretend-part { margin-top: 10px; }
+#pretend-list .car-item { border-top: 1px solid var(--line); min-height: 70px; }
+#pretend-list .chevron { margin-left: auto; }
+.friend-row #friend-name { flex: 1; min-width: 0; width: 0; }
