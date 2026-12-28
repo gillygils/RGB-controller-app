@@ -1,6 +1,7 @@
 /* Custom blinkers, brakes and taillights: what one looks like at any moment, and the version a controller plays.
  * A design is a project from the Studio, with every LED in its place. Only how bright an LED is counts. Its color is
  * not used: signals are amber or red, whatever was painted. The startup is the exception, it keeps its own colors.
+ * And white is, on a brake light with boost: there it means the white LED helps the red one.
  * u is how far along the animation is, 0-1. Sides: 0 is the car's left, 1 its right.
  */
 var SIGNALS = (function () {
@@ -32,6 +33,8 @@ var SIGNALS = (function () {
       leds.forEach(function (l, i) { var c = colorAt(blocks, l.id, t); full.set(c, i * 3); row[i] = Math.max(c[0], c[1], c[2]); });
       d.lit.push(row); d.rgb.push(full);
     }
+    // Does it say itself which LEDs to boost? White ones are boosted then, and red ones are not. Without any white, all are.
+    d.white = d.rgb.some(function (r) { for (var i = 0; i < r.length; i += 3) { var hi = Math.max(r[i], r[i + 1], r[i + 2]); if (hi > 100 && Math.min(r[i], r[i + 1], r[i + 2]) > hi * .85) return true; } return false; });
     // Two lights in one picture leave a gap in the middle, clearly wider than between their LEDs.
     var s = d.x.slice().sort(function (a, b) { return a - b; }), gap = 0, mid = .5;
     for (var k = 1; k < s.length; k++) if (s[k] - s[k - 1] > gap && (s[k] + s[k - 1]) / 2 > .3 && (s[k] + s[k - 1]) / 2 < .7) { gap = s[k] - s[k - 1]; mid = (s[k] + s[k - 1]) / 2; }
@@ -89,9 +92,16 @@ var SIGNALS = (function () {
     var from = kind === "brake" ? m.d.first : 0;
     return from + Math.min(FRAMES - 1 - from, Math.floor(u * (FRAMES - from)));
   }
+  // Which of its moments, or -1 for the pause in between.
+  function momentAt(m, u, kind) {
+    if (pauses(m, kind)) { if (u >= .65) return -1; u /= .65; }
+    return indexOf(m, u, kind);
+  }
+  // How much of LED i is white, 0-1 of how bright it is.
+  function whiteOf(d, at, i) { var r = d.rgb[at], k = i * 3, hi = Math.max(r[k], r[k + 1], r[k + 2]); return hi ? Math.min(r[k], r[k + 1], r[k + 2]) / hi : 0; }
   function frameOf(m, u, kind) {
-    if (pauses(m, kind)) { if (u >= .65) return null; u /= .65; }
-    var i = indexOf(m, u, kind), d = m.d;
+    var i = momentAt(m, u, kind), d = m.d;
+    if (i < 0) return null;
     if (!lifts(m, kind)) return d.lit[i];
     d.lifted = d.lifted || [];
     return d.lifted[i] = d.lifted[i] || d.lit[i].map(lift);
@@ -111,8 +121,8 @@ var SIGNALS = (function () {
     return (n ? sum / n : near ? row[near.i] : 0) / 255;
   }
 
-  // Draw both lights of a car, LED by LED, seen from behind. u below 0 is off.
-  function draw(canvas, m, kind, u, color) {
+  // Draw both lights of a car, LED by LED, seen from behind. u below 0 is off. boost: the light has it, so show what is brighter.
+  function draw(canvas, m, kind, u, color, boost) {
     var k = Math.min(3, window.devicePixelRatio || 1), box = canvas.getBoundingClientRect(), W = Math.round(box.width * k), H = Math.round(box.height * k);
     if (!W || !H) return;
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
@@ -133,8 +143,10 @@ var SIGNALS = (function () {
     for (i = 0; i < d.n; i++) {
       var a = full ? 1 : row ? row[i] / 255 : 0, y = H / 2 + (d.y[i] - d.tall / 2) * size, x = (m.flip ? .5 - d.x[i] : d.x[i] - .5) * size;
       if (rgb && a) color = "rgb(" + [0, 1, 2].map(function (q) { return Math.round(rgb[i * 3 + q] / a); }).join() + ")";
-      if (whole) dot(W / 2 + x, y, dotR, a);
-      else { dot(W / 2 + pad + half / 2 + x, y, dotR, a); dot(W / 2 - pad - half / 2 - x, y, dotR, a); }
+      var hot = !boost || !a ? 0 : full || !d.white ? 1 : whiteOf(d, momentAt(m, v, kind), i), size_ = dotR * (1 + hot * .2);
+      if (boost) color = "rgb(255," + Math.round(hot * 120) + "," + Math.round(hot * 105) + ")";
+      if (whole) dot(W / 2 + x, y, size_, a);
+      else { dot(W / 2 + pad + half / 2 + x, y, size_, a); dot(W / 2 - pad - half / 2 - x, y, size_, a); }
     }
   }
 
@@ -142,11 +154,12 @@ var SIGNALS = (function () {
   // One clip in its own animation format (OCA3, firmware/src/anim.h) on its address list: for every LED of the outputs with
   // this job, which LED of the design it copies. Gray, for the controller turns it into amber or red; only a startup has its colors.
   // outs: its outputs. use: { back, front }, designs with their d. ms: how long it takes, all in all.
+  // boost: this controller tells red from white on outputs with boost.
   // given: the jobs that count for "nobody has a job yet, so the whole strip does everything"; before firmware 1.10 only blinkers and brakes.
-  function compile(outs, kind, use, ms, name, given) {
+  function compile(outs, kind, use, ms, name, given, boost) {
     var runs = [], cols = [], colOf = {}, first = 0, any = outs.some(function (o) { return o.leds && o.jobs & (given || 63); }), m0 = use.back;
-    // how: 0 as it is, 1 always lit, 2 with a little light kept on
-    function col(m, which, i, how) { var key = which + how + "/" + (how === 1 ? "" : i); if (!(key in colOf)) { colOf[key] = cols.length; cols.push([m, i, how]); } return colOf[key]; }
+    // how: 0 as it is, 1 always lit, 2 with a little light kept on. two: with how white it is, for an output with boost
+    function col(m, which, i, how, two) { var key = which + how + (two ? "w" : "/") + (how === 1 ? "" : i); if (!(key in colOf)) { colOf[key] = cols.length; cols.push([m, i, how, !!two]); } return colOf[key]; }
     function isRear(o) { return o.side === "rear" || !!(o.jobs & 4); }
     var placed = kind === "startup" && outs.some(function (o) { return o.leds && (m0.where === "front" ? o.side === "front" : isRear(o)); });
     function takes(o) {
@@ -188,7 +201,8 @@ var SIGNALS = (function () {
       function lit(u) { var row = frameOf(m, u, kind); return row ? mine.reduce(function (a, x) { return Math.max(a, row[x[1]]); }, 0) : 0; }
       var how = kind === "brake" && lit(0) < 72 ? 1 : 0;
       if (kind === "tail") for (var f = 0; f < FRAMES; f++) if (lit((f + .5) / FRAMES) < 72) how = 2;
-      mine.forEach(function (x) { runs.push([x[0], col(m, which, x[1], how)]); });
+      var two = boost && o.boost && how !== 1 && (kind === "brake" || kind === "blinker") && m.d.white;
+      mine.forEach(function (x) { runs.push([x[0], col(m, which, x[1], how, two)]); });
     });
     if (!runs.length) return null;
     // All five together have to fit in 20 kB on the controller.
@@ -196,7 +210,7 @@ var SIGNALS = (function () {
     step = Math.max(1, Math.round(ms / frames));
     var out = [], total_ = step * frames, SHADES = 32;
     function u8(v) { out.push(v & 255); } function u16(v) { u8(v); u8(v >> 8); } function u32(v) { u16(v & 65535); u16(v >>> 16); }
-    var body = [], palette = [];
+    var body = [], palette = [], extra = {};
     if (kind === "startup") {
       // At most 256 colors: rounded until they fit.
       var all = [];
@@ -210,7 +224,11 @@ var SIGNALS = (function () {
       for (var f = 0; f < frames; f++) cols.forEach(function (c) {
         var row = frameOf(c[0], (f + (kind === "brake" ? 0 : .5)) / frames, kind), v = c[2] === 1 ? 255 : row ? row[c[1]] : 0;
         if (c[2] === 2 && !lifts(c[0], kind)) v = lift(v);
-        body.push(Math.round(Math.pow(v / 255, 1 / 1.6) * (SHADES - 1)));
+        var shade = Math.round(Math.pow(v / 255, 1 / 1.6) * (SHADES - 1)), at = c[3] ? momentAt(c[0], (f + (kind === "brake" ? 0 : .5)) / frames, kind) : -1;
+        // Red and white apart: how bright, and in 7 steps how much of that is white. Fully white is the gray one.
+        var white = at < 0 || !shade ? 7 : Math.round(whiteOf(c[0].d, at, c[1]) * 7), key = shade + "/" + white;
+        if (white < 7 && !(key in extra)) { extra[key] = palette.length; var bright = palette[shade][0], w = Math.round(bright * white / 7); palette.push([bright, w, w]); }
+        body.push(white < 7 ? extra[key] : shade);
       });
     }
     // The name says which design this is and for which outputs, so that the app sees when it has to send it again.

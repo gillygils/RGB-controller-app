@@ -377,6 +377,15 @@ function fakePorts(ids) {
       // Brakes: from the inside out, then solid. It begins where the design has light.
       await custom(() => ph.click("[data-brake=custom]"), light("Late", 300, [block({ start: 100, length: 200 })])); await until("brake is there", async () => /^Late#/.test(D().brake.mine)); await sleep(1700);
       h.car(0, 0, 1); await sleep(90); { const x = await part(); assert(all(x.l, "ff0000") && all(x.r, "ff0000") && all(x.f, off), "lit right away"); } await sleep(700); assert(all((await part()).r, "ff0000"), "stays on"); h.car(0, 0, 0);
+      // With brake boost, white in the design means red and white LEDs together, and red the red ones alone. Without any white it is all boosted.
+      const wire = async n => { const w = await h.wire(n), l = []; for (let i = 0; i < w.length; i += 4) l.push(w[i + 1] + "/" + w[i + 3]); return l; };
+      await ph.evaluate(async () => { const c = await StudioHost.connect(); c.latest("config", { maxMa: 60000 }); c.setOutput(0, { type: "rgbw", boost: true }); });
+      const half = light("Half", 400, [block({ start: 0, length: 400, colors: Object.fromEntries(ids.map(i => [i, i < 6 ? "#ff0000" : "#ffffff"])) })]);
+      await ph.click("[data-design=brake]"); await ph.setInputFiles("#pick-file", half); await until("says so", async () => /white parts light up red and white/.test(await ph.textContent("#pick-note"))); await until("half is there", async () => /^Half#/.test(D().brake.mine)); await sleep(400);
+      h.car(0, 0, 1); await sleep(120); assert.deepStrictEqual(await wire(0), ids.map(i => i < 6 ? "255/0" : "255/255")); assert(all((await part()).r, "ff0000"), "the other side has no boost"); await sleep(600); assert(all(await wire(0), "255/255"), "then all of it"); h.car(0, 0, 0);
+      await ph.setInputFiles("#pick-file", light("Plain", 400, [block({ start: 0, length: 400, colors: paint("#ff0000") })])); await until("says so too", async () => /All of it is boosted/.test(await ph.textContent("#pick-note"))); await until("plain is there", async () => /^Plain#/.test(D().brake.mine)); await sleep(400);
+      h.car(0, 0, 1); await sleep(120); assert(all(await wire(0), "255/255"), "no white: boosted as before"); h.car(0, 0, 0);
+      await ph.setInputFiles("#pick-file", light("Late", 300, [block({ start: 100, length: 200 })])); await until("late again", async () => /^Late#/.test(D().brake.mine)); await ph.evaluate(async () => (await StudioHost.connect()).setOutput(0, { type: "rgb", boost: false })); await ph.click("#pick-back");
       // Taillights: dim red, never dark, also while a scene plays on the rest.
       await custom(() => ph.click("[data-tail=custom]"), light("Halo", 1000, [block({ start: 0, length: 500 })])); await until("tail is there", async () => /^Halo#/.test(D().tail.mine));
       await ph.click("[data-tab=scenes]"); await ph.click("[data-cat=Solid]"); await ph.click('[data-scene="Solid Blue"]'); await until("blue around, red behind", async () => { const x = await part(); return all(x.glow, "0000ff") && x.l.every(v => /^[1-7].0000$/.test(v)); });

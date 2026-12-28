@@ -579,7 +579,7 @@
       var use = state.using[kind], back = design(use), d = conn && conn.state.driving, there = d && (kind === "startup" ? d.startupMine : (d[kind] || {}).mine), blob = null;
       if (!conn || styleOf(kind) !== "custom" || !back) continue;
       try {
-        blob = SIGNALS.compile(conn.outputs, kind, { back: back, front: design(state.using.front) }, use.ms, use.file, givenJobs());
+        blob = SIGNALS.compile(conn.outputs, kind, { back: back, front: design(state.using.front) }, use.ms, use.file, givenJobs(), conn.info.boost === 2);
         if (!blob || blob.name === there || refused[blob.name]) continue;
         await conn.upload(blob, null, kind);
         var on = {}; on[kind] = kind === "startup" ? "custom" : { style: "custom" }; send("driving", on);
@@ -660,8 +660,10 @@
   }
   function drawLight(canvas, slot, m, now) {
     var d = design(m), kind = kindOf(slot);
-    if (d) SIGNALS.draw(canvas, d, kind, momentOf(m, kind, now), lampOf(slot));
+    if (d) SIGNALS.draw(canvas, d, kind, momentOf(m, kind, now), lampOf(slot), boosted(slot));
   }
+  // Does a brake light or red blinker here use its white LEDs too?
+  function boosted(slot) { return !!conn && !!conn.info.boost && (slot === "brake" || slot === "blinker" && state.rearBlinker === "red") && conn.outputs.some(function (o) { return o.leds && o.boost && canBoost(o, o.jobs); }); }
   function drawDesigns(now) {
     if (tab !== "driving" && tab !== "pick") return;
     cards_.forEach(function (x) { var y = x.c.isConnected && x.c.getBoundingClientRect(); if (y && y.width && y.bottom > 0 && y.top < window.innerHeight) drawLight(x.c, x.slot, x.m, now); });
@@ -710,6 +712,7 @@
       : SIGNALS.lifts(d, kind) ? "Taillights never go dark, so a little light stays on in between."
       : kind === "startup" ? "It plays once when the controller gets power, in its own colors."
       : kind === "back" ? "It plays when a front blinker stops, and brings back the daytime light or your scene."
+      : boosted(slot) && conn.info.boost === 2 ? d.d.white ? "Its white parts light up red and white together. Its red parts stay plain red." : "All of it is boosted. To boost only some LEDs, make those white in the Studio."
       : kind === "brake" ? "It plays once when you brake, then the light stays fully lit." : "Its colors are not used here: this light is always " + (lampOf(slot) === AMBER ? "amber." : "red.");
     document.getElementById("pick-options").classList.toggle("hidden", !d);
     if (d) {
