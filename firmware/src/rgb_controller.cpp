@@ -2,6 +2,7 @@
 #include "anim.h"
 #include "looks.h"
 #include "outputs.h"
+#include "signals.h"
 #include <ArduinoJson.h>
 #include <string>
 
@@ -12,9 +13,12 @@
 //   app -> controller   F<base64 r,g,b,r,g,b...>   one live frame, answered {"f":1}
 // Lines that start with anything else are ignored, so log output is harmless.
 
-static const char* STARTUP_NAMES[] = { "none", "fade", "sequential", "flash", "rainbow" };
+static const char* STARTUP_NAMES[] = { "none", "fade", "sequential", "flash", "rainbow", "custom" };
 static const char* DRL_NAMES[]     = { "solid", "breathing", "off" };
-static const char* BLINKER_NAMES[] = { "sequential", "standard", "chase" };
+static const char* BLINKER_NAMES[] = { "sequential", "standard", "chase", "custom" };
+static const char* BRAKE_NAMES[]   = { "solid", "flash", "custom" };
+static const char* TAIL_NAMES[]    = { "off", "on", "custom" };
+static const char* SIGNAL_NAMES[]  = { "blinker", "brake", "tail", "startup", "back" };
 static const char* TYPE_NAMES[]    = { "rgb", "rgbw", "rgb12" };
 static const char* SIDE_NAMES[]    = { "none", "front", "right", "rear", "left" };
 
@@ -34,6 +38,7 @@ static uint8_t* up = nullptr;        // upload in progress
 static size_t upSize = 0, upPos = 0;
 static uint32_t upCrc = 0;
 static int upLink = -1;
+static int upSignal = -1;            // which signal it is for, -1 = an ordinary animation
 
 static bool live = false;
 static int liveLink = -1;
@@ -59,6 +64,7 @@ static bool cardDue = false;                     // the friends should hear abou
 static_assert(offsetof(Settings, power) == SETTINGS_1_1_SIZE, "older saved settings would be misread");
 static_assert(offsetof(Settings, out) == SETTINGS_1_5_SIZE, "older saved settings would be misread");
 static_assert(offsetof(Settings, car) == SETTINGS_1_7_SIZE, "older saved settings would be misread");
+static_assert(offsetof(Settings, brakeStyle) == SETTINGS_1_8_SIZE, "older saved settings would be misread");
 
 // ------------------------------------------------------------- helpers
 static void toHex(CRGB c, char* out) { snprintf(out, 8, "#%02x%02x%02x", c.r, c.g, c.b); }
@@ -247,6 +253,8 @@ static void sanitize() {
     if (d.drlStyle >= DRL_COUNT) d.drlStyle = DRL_SOLID;
     if (d.blinkerStyle >= BLINKER_COUNT) d.blinkerStyle = BLINKER_SEQUENTIAL;
     d.blinkerCycles = constrain(d.blinkerCycles, 1, 10);
+    if (S.brakeStyle >= BRAKE_COUNT) S.brakeStyle = BRAKE_FLASH;
+    if (S.tailStyle >= TAIL_COUNT) S.tailStyle = TAIL_OFF;
 }
 
 static void writeOutputs(JsonArray items) {
@@ -261,6 +269,7 @@ static void writeOutputs(JsonArray items) {
         o["flip"] = p.flip;
         o["jobs"] = p.jobs;
         o["name"] = (const char*)p.name;
+        o["spot"] = S.spot[n];
         if (!p.look.name[0]) continue;
         o["speed"] = p.speed;
         JsonObject l = o["look"].to<JsonObject>();
@@ -315,18 +324,26 @@ static void writeState(JsonObject o) {
     }
     const DrivingConfig& c = S.driving;
     JsonObject d = o["driving"].to<JsonObject>();
+    // "mine" is the name of our own animation, "" when there is none that fits.
     d["startup"] = STARTUP_NAMES[c.startupAnim];
+    d["startupMine"] = signalName(SIGNAL_STARTUP);
     toHex(c.drlColor, hex);
     d["drl"]["style"] = DRL_NAMES[c.drlStyle];
     d["drl"]["color"] = hex;
-    toHex(c.blinkerColor, hex);
+    d["back"]["style"] = S.back ? "custom" : "off";
+    d["back"]["mine"] = signalName(SIGNAL_BACK);
     d["blinker"]["style"] = BLINKER_NAMES[c.blinkerStyle];
     d["blinker"]["oneTouch"] = c.oneTouchBlinker;
     d["blinker"]["cycles"] = c.blinkerCycles;
-    d["blinker"]["color"] = hex;
-    toHex(c.brakeColor, hex);
-    d["brake"]["flash"] = c.brakeFlash;
-    d["brake"]["color"] = hex;
+    d["blinker"]["color"] = "#ff8800";       // fixed, for apps that still show them
+    d["blinker"]["rear"] = S.rearRed ? "red" : "amber";
+    d["blinker"]["mine"] = signalName(SIGNAL_BLINKER);
+    d["brake"]["style"] = BRAKE_NAMES[S.brakeStyle];
+    d["brake"]["flash"] = S.brakeStyle == BRAKE_FLASH;
+    d["brake"]["color"] = "#ff0000";
+    d["brake"]["mine"] = signalName(SIGNAL_BRAKE);
+    d["tail"]["style"] = TAIL_NAMES[S.tailStyle];
+    d["tail"]["mine"] = signalName(SIGNAL_TAIL);
 }
 
 // ------------------------------------------------------------- commands
@@ -413,9 +430,16 @@ static const char* cmdDriving(JsonDocument& in, uint32_t now) {
     parseName(in["blinker"]["style"], BLINKER_NAMES, BLINKER_COUNT, c.blinkerStyle);
     c.oneTouchBlinker = in["blinker"]["oneTouch"] | c.oneTouchBlinker;
     c.blinkerCycles = in["blinker"]["cycles"] | c.blinkerCycles;
-    parseHex(in["blinker"]["color"], c.blinkerColor);
-    c.brakeFlash = in["brake"]["flash"] | c.brakeFlash;
-    parseHex(in["brake"]["color"], c.brakeColor);
+    const char* rear = in["blinker"]["rear"] | "";
+    if (*rear) S.rearRed = !strcmp(rear, "red");
+    if (in["brake"]["style"].is<const char*>()) parseName(in["brake"]["style"], BRAKE_NAMES, BRAKE_COUNT, *(BrakeStyle*)&S.brakeStyle);
+    else if (in["brake"]["flash"].is<bool>()) {          // apps from before 1.9
+        if (in["brake"]["flash"].as<bool>()) S.brakeStyle = BRAKE_FLASH;
+        else if (S.brakeStyle == BRAKE_FLASH) S.brakeStyle = BRAKE_SOLID;
+    }
+    parseName(in["tail"]["style"], TAIL_NAMES, TAIL_COUNT, *(TailStyle*)&S.tailStyle);
+    const char* back = in["back"]["style"] | "";
+    if (*back) S.back = !strcmp(back, "custom");
     sanitize();
     outputsBuild(S);         // daytime light outputs join the scene when it is off
     changed(now);
@@ -451,6 +475,7 @@ static const char* cmdOutSet(JsonDocument& in, uint32_t now) {
         strcpy(p.name, name);
     }
     S.out[n] = p;
+    if (in["spot"].is<int>()) S.spot[n] = constrain(in["spot"].as<int>(), 0, 255);
     sanitize();
     outputsChanged(now);
     return nullptr;
@@ -480,7 +505,14 @@ static const char* cmdUpBegin(JsonDocument& in, int link) {
     size_t size = in["size"] | 0;
     if (size == 0) return "Empty animation";
     if (size > MAX_ANIM_BYTES) return "Animation is too big for the controller";
+    int8_t signal = -1;
+    if (!in["signal"].isNull()) {
+        parseName(in["signal"], SIGNAL_NAMES, SIGNAL_COUNT, signal);
+        if (signal < 0) return "This controller's firmware is too old for that";
+        if (size > MAX_SIGNAL_BYTES) return "This design is too big for a signal";
+    }
     dropUpload();
+    upSignal = signal;
     up = (uint8_t*)malloc(size);
     if (!up) return "Controller is out of memory";
     upSize = size; upPos = 0; upLink = link;
@@ -511,6 +543,13 @@ static const char* cmdUpEnd(JsonDocument& in, int link, uint32_t now) {
     if (upPos != upSize || crc32(up, upSize) != upCrc || !animParse(up, upSize, info)) {
         dropUpload();
         return "Upload was damaged";
+    }
+    if (upSignal >= 0) {
+        uint8_t* data = up; size_t len = upSize;
+        up = nullptr; dropUpload();
+        const char* wrong = signalsPut((Signal)upSignal, data, len, S);
+        if (!wrong) stateDue = true;
+        return wrong;
     }
     Others others = { info.name, 0 };
     storeAnimList(countOthers, &others);
@@ -611,6 +650,9 @@ static void handleJson(int link, const char* line, size_t len, uint32_t now) {
         out["maxLeds"] = MAX_LEDS;
         out["outputs"] = OUTPUTS;
         out["jobs"] = JOB_ALL;
+        out["signals"] = true;       // our own blinker, brake, taillight, startup and switchback
+        out["maxSignal"] = MAX_SIGNAL_BYTES;
+        out["spots"] = true;         // the place of an output along its side
         out["cars"] = true;  // passes on which car everyone drives
         out["maxAnim"] = MAX_ANIM_BYTES;
         out["packet"] = halPacketSize(link);
@@ -683,7 +725,13 @@ void controllerBegin(uint32_t now, const char* deviceName) {
         S.rev = 2;
         saveDue = true; changedAt = now;
     }
+    if (S.rev < 3) {         // the brake got more styles
+        S.brakeStyle = S.driving.oldBrakeFlash ? BRAKE_FLASH : BRAKE_SOLID;
+        S.rev = 3;
+        saveDue = true; changedAt = now;
+    }
     sanitize();
+    signalsBegin();
     if (S.anim[0]) {
         size_t len = 0;
         uint8_t* data = storeAnimLoad(S.anim, len);
@@ -886,7 +934,7 @@ static void drawOwn(CRGB drl) {
 }
 
 void controllerTick(uint32_t now, const DriveInputs& inputs) {
-    drivingInputs(now, inputs, S.driving);
+    drivingInputs(now, inputs, S);
     if (live && now - liveAt > LIVE_TIMEOUT_MS) { live = false; stateDue = true; }
     if (anim && !live && !animInfo.loop && now - animStart >= animInfo.duration) { stopAnim(); changed(now); }
     syncTick(now);
@@ -919,6 +967,8 @@ void controllerDraw(uint32_t now) {
             fill_solid(leds, n, some ? CRGB(0, 0, 0) : drl);
         }
         drawOwn(drl);
+        drivingTail(now, leds, n, S);
+        drivingBack(now, leds, n, S);
     }
     if (findOut >= 0) {
         if (now - findAt > 3000) findOut = -1;

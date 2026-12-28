@@ -4,14 +4,20 @@ static uint16_t first[OUTPUTS];
 static MainLed strip[MAX_LEDS];
 static uint16_t stripLen = 0;
 static bool placed = false;
+static uint32_t layout = 0;
 
 uint16_t outputsFirst(uint8_t out) { return first[out]; }
 uint16_t mainCount() { return stripLen; }
 const MainLed& mainLed(uint16_t i) { return strip[i]; }
 bool outputsPlaced() { return placed; }
+uint32_t outputsLayout() { return layout; }
 
 bool outputHasDrl(const Settings& s, uint8_t o) {
     return (s.out[o].jobs & JOB_DRL) && s.driving.drlStyle != DRL_OFF && !s.out[o].look.name[0];
+}
+
+bool outputHasTail(const Settings& s, uint8_t o) {
+    return (s.out[o].jobs & JOB_BRAKE) && s.tailStyle != TAIL_OFF && !s.out[o].look.name[0];
 }
 
 uint16_t outputLed(const Settings& s, uint8_t o, uint16_t i) {
@@ -21,7 +27,14 @@ uint16_t outputLed(const Settings& s, uint8_t o, uint16_t i) {
 void outputsBuild(const Settings& s) {
     uint16_t at = 0;
     placed = false;
+    layout = 2166136261u;
+    uint8_t order[OUTPUTS];                  // along their side; by number where that is the same
     for (uint8_t o = 0; o < OUTPUTS; o++) {
+        const Output& p = s.out[o];
+        for (uint16_t v : { p.leds, (uint16_t)p.jobs, (uint16_t)p.side, (uint16_t)p.flip, (uint16_t)s.spot[o] }) layout = (layout ^ v) * 16777619u;
+        uint8_t k = o;
+        for (; k && s.spot[order[k - 1]] > s.spot[o]; k--) order[k] = order[k - 1];
+        order[k] = o;
         first[o] = at;
         at += s.out[o].leds;
         if (s.out[o].leds && s.out[o].side) placed = true;
@@ -32,10 +45,11 @@ void outputsBuild(const Settings& s) {
         uint8_t side = k % SIDE_COUNT;
         uint32_t total = 0, seen = 0;
         for (uint8_t o = 0; o < OUTPUTS; o++) if (s.out[o].side == side) total += s.out[o].leds;
-        for (uint8_t o = 0; o < OUTPUTS; o++) {
+        for (uint8_t k = 0; k < OUTPUTS; k++) {
+            uint8_t o = side ? order[k] : k;
             const Output& p = s.out[o];
             if (p.side != side || !p.leds) continue;
-            bool own = p.look.name[0] || outputHasDrl(s, o);
+            bool own = p.look.name[0] || outputHasDrl(s, o) || outputHasTail(s, o);
             for (uint16_t i = 0; i < p.leds; i++, seen++) {
                 if (own) continue;
                 strip[stripLen++] = { outputLed(s, o, i), side, (uint16_t)((seen * 2 + 1) * 512 / total) };

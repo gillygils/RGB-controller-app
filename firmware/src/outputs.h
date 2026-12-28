@@ -16,6 +16,9 @@ const MainLed& mainLed(uint16_t i);
 bool outputsPlaced();                        // is any side set?
 bool outputHasDrl(const Settings& s, uint8_t out);   // daytime light instead of the main scene
 
+bool outputHasTail(const Settings& s, uint8_t out);  // taillight instead of the main scene
+uint32_t outputsLayout();                    // changes whenever LEDs, jobs or places do
+
 // Order of an output's LEDs in lap direction.
 uint16_t outputLed(const Settings& s, uint8_t out, uint16_t i);
 

@@ -217,11 +217,16 @@ var RGB = (function () {
     };
 
     // Saves on the controller and starts playing it.
-    self.upload = async function (blob, progress) {
+    // Or keeps it as one of the car's signals: "blinker", "brake", "tail", "startup"
+    // or "back" (how the daytime light returns). That doesn't choose it, `driving` does.
+    self.upload = async function (blob, progress, signal) {
       if (self.info && blob.bytes.length > self.info.maxAnim) throw new Error("This animation is too big for the controller (" + Math.ceil(blob.bytes.length / 1024) + " KB, the limit is " + Math.floor(self.info.maxAnim / 1024) + " KB). Shorten its video clips or use fewer frames per second.");
       if (self.info && blob.format > (self.info.anim || 1)) throw new Error("This animation uses " + (blob.format > 2 ? "video" : "effects") + ", which this controller's firmware can't play yet. Update the firmware first.");
-      var STEP = 384;
-      await self.request("up.begin", { size: blob.bytes.length, crc: crc32(blob.bytes) });
+      if (signal && !(self.info && self.info.signals)) throw new Error("Update the controller's firmware to use your own signals.");
+      if (signal && blob.bytes.length > self.info.maxSignal) throw new Error("This design is too big for a signal (" + Math.ceil(blob.bytes.length / 1024) + " KB, the limit is " + Math.floor(self.info.maxSignal / 1024) + " KB). Shorten it or use fewer frames per second.");
+      var STEP = 384, begin = { size: blob.bytes.length, crc: crc32(blob.bytes) };
+      if (signal) begin.signal = signal;
+      await self.request("up.begin", begin);
       for (var off = 0; off < blob.bytes.length; off += STEP) {
         await self.request("up.data", { off: off, d: toB64(blob.bytes.subarray(off, off + STEP)) });
         if (progress) progress(Math.min(1, (off + STEP) / blob.bytes.length));
@@ -345,19 +350,19 @@ var RGB = (function () {
   // ── Demo: a pretend controller kept in this browser ──
   // Shared by the Studio and the phone app when both are opened in one browser.
   function connectDemo() {
-    var KEY = "rgb-demo-4";
+    var KEY = "rgb-demo-5";
     function fresh() {
       var outs = [];
-      for (var i = 0; i < 8; i++) outs.push({ leds: i ? 0 : 120, type: "rgb", order: "GRB", side: "none", flip: false, jobs: 0, name: "" });
+      for (var i = 0; i < 8; i++) outs.push({ leds: i ? 0 : 120, type: "rgb", order: "GRB", side: "none", flip: false, jobs: 0, name: "", spot: 128 });
       return { anims: {}, outs: outs, state: {
         power: true, brightness: 80, speed: 5, look: null, anim: "", live: false, leds: 120, maxMa: 500, maxMa12: 500, outRev: 1,
         sync: { on: false, code: 0, pos: 1, mode: 0, flip: false, convoy: false, placed: false, car: "", lead: false, leader: "", mates: [] },
-        driving: { startup: "sequential", drl: { style: "off", color: "#ffffff" },
-          blinker: { style: "sequential", oneTouch: true, cycles: 3, color: "#ff8800" },
-          brake: { flash: true, color: "#ff0000" } } } };
+        driving: { startup: "sequential", startupMine: "", back: { style: "off", mine: "" }, tail: { style: "off", mine: "" }, drl: { style: "off", color: "#ffffff" },
+          blinker: { style: "sequential", oneTouch: true, cycles: 3, color: "#ff8800", rear: "amber", mine: "" },
+          brake: { style: "flash", flash: true, color: "#ff0000", mine: "" } } } };
     }
     function load() { try { return JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch (e) { return fresh(); } }
-    var up = null, text = "", live = false;
+    var up = null, upSignal, text = "", live = false;
     var conn = new Connection({ kind: "Demo", close: function () {}, write: function (d) {
       text += new TextDecoder().decode(d);
       var lines = text.split("\n"); text = lines.pop();
@@ -377,7 +382,7 @@ var RGB = (function () {
       function fail(e) { out.ok = false; out.err = e; dirty = false; }
       switch (m.cmd) {
         case "hello":
-          Object.assign(out, { name: "Demo controller", fw: "demo", proto: 2, anim: 3, looks: LOOKS.COUNT, outputs: 8, jobs: 31, cars: true, maxLeds: 800, maxAnim: 49152, packet: 512, state: s });
+          Object.assign(out, { name: "Demo controller", fw: "demo", proto: 2, anim: 3, looks: LOOKS.COUNT, outputs: 8, jobs: 31, cars: true, signals: true, spots: true, maxSignal: 8192, maxLeds: 800, maxAnim: 49152, packet: 512, state: s });
           dirty = false; break;
         case "set":
           ["brightness", "speed", "power"].forEach(function (k) { if (k in m) s[k] = m[k]; });
@@ -393,21 +398,27 @@ var RGB = (function () {
         case "out.list": out.items = db.outs; out.rev = s.outRev; dirty = false; break;
         case "out.find": dirty = false; break;
         case "out.set":
-          ["leds", "type", "order", "side", "flip", "jobs", "name"].forEach(function (k) { if (k in m) db.outs[m.n][k] = m[k]; });
+          ["leds", "type", "order", "side", "flip", "jobs", "name", "spot"].forEach(function (k) { if (k in m) db.outs[m.n][k] = m[k]; });
           s.leds = db.outs.reduce(function (n, o) { return n + o.leds; }, 0);
           s.sync.placed = db.outs.some(function (o) { return o.leds && o.side !== "none"; });
           s.outRev++; break;
         case "driving":
-          ["startup", "drl", "blinker", "brake"].forEach(function (k) { if (k in m) s.driving[k] = m[k]; }); break;
+          ["startup", "drl", "blinker", "brake", "tail", "back"].forEach(function (k) {
+            if (!(k in m)) return;
+            if (typeof m[k] === "string") s.driving[k] = m[k]; else s.driving[k] = Object.assign({}, s.driving[k], m[k]);
+          });
+          break;
         case "config": ["maxMa", "maxMa12"].forEach(function (k) { if (k in m) s[k] = m[k]; }); break;
         case "sync":
           ["on", "code", "pos", "mode", "flip", "convoy", "car", "lead"].forEach(function (k) { if (k in m) s.sync[k] = m[k]; });
           s.sync.mates = s.sync.on && s.sync.code ? [{ name: "Demo friend", pos: 2, leds: 120, car: "nissan-skyline-gt-r-r34,1648b8,six,80522a," }] : [];
           break;
-        case "up.begin": up = []; dirty = false; break;
+        case "up.begin": up = []; upSignal = m.signal; dirty = false; break;
         case "up.data": fromB64(m.d).forEach(function (b) { up.push(b); }); dirty = false; break;
         case "up.end":
           var name = new TextDecoder().decode(Uint8Array.from(up.slice(12, 12 + up[5])));
+          if (upSignal === "startup") { s.driving.startupMine = name; break; }
+          if (upSignal) { s.driving[upSignal] = Object.assign({}, s.driving[upSignal], { mine: name }); break; }
           db.anims[name] = { duration: up[8] | up[9] << 8 | up[10] << 16 | up[11] << 24, loop: !!(up[4] & 1), size: up.length };
           s.anim = name; s.look = null; s.power = true; live = false; break;
         case "anim.list":

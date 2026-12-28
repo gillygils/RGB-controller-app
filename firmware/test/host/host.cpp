@@ -56,6 +56,8 @@ bool storeSettingsLoad(Settings& s) {
     return ok;
 }
 void storeSettingsSave(const Settings& s) { put(dir + "/settings", &s, sizeof(s)); }
+bool storeSignalSave(uint8_t w, const uint8_t* d, size_t n) { return put(dir + "/s" + std::to_string(w), d, n); }
+uint8_t* storeSignalLoad(uint8_t w, size_t& n) { return get(dir + "/s" + std::to_string(w), n); }
 bool storeAnimSave(const char* name, const uint8_t* d, size_t n) { return put(path(name), d, n); }
 uint8_t* storeAnimLoad(const char* name, size_t& n) { return get(path(name), n); }
 bool storeAnimDelete(const char* name) { return unlink(path(name).c_str()) == 0; }

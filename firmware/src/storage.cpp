@@ -76,3 +76,28 @@ void storeAnimList(void (*each)(const uint8_t*, size_t, size_t, void*), void* ct
         each(head, n, f.size(), ctx);
     }
 }
+
+// Signals: written next to the old one first, so that losing power halfway
+// never leaves the car with half a brake light.
+bool storeSignalSave(uint8_t which, const uint8_t* data, size_t len) {
+    if (!mount() || LittleFS.totalBytes() - LittleFS.usedBytes() < len + 8192) return false;
+    LittleFS.mkdir("/s");
+    String path = "/s/" + String(which), fresh = path + ".new";
+    File f = LittleFS.open(fresh, "w");
+    if (!f) return false;
+    size_t n = f.write(data, len);
+    f.close();
+    return n == len && LittleFS.rename(fresh, path);
+}
+
+uint8_t* storeSignalLoad(uint8_t which, size_t& len) {
+    String path = "/s/" + String(which);
+    if (!mount() || !LittleFS.exists(path)) return nullptr;
+    File f = LittleFS.open(path, "r");
+    if (!f) return nullptr;
+    len = f.size();
+    uint8_t* d = len && len <= MAX_SIGNAL_BYTES + 4 ? (uint8_t*)malloc(len) : nullptr;
+    if (d && f.read(d, len) != len) { free(d); d = nullptr; }
+    f.close();
+    return d;
+}

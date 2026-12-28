@@ -19,6 +19,8 @@ bool storeAnimSave(const char* name, const uint8_t* data, size_t len);
 uint8_t* storeAnimLoad(const char* name, size_t& len);          // malloc'd, or nullptr
 bool storeAnimDelete(const char* name);
 void storeAnimList(void (*each)(const uint8_t* head, size_t headLen, size_t size, void* ctx), void* ctx);
+bool storeSignalSave(uint8_t which, const uint8_t* data, size_t len);
+uint8_t* storeSignalLoad(uint8_t which, size_t& len);           // malloc'd, or nullptr
 
 struct SyncPacket {
     uint32_t magic;

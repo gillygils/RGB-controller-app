@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <FastLED.h>
 
-#define FW_VERSION         "1.8.0"
+#define FW_VERSION         "1.9.0"
 #define PROTO_VERSION      2
 
 // ---------------------------------------------------------------- pins
@@ -61,6 +61,8 @@
 // ---------------------------------------------------------------- limits
 #define MAX_ANIM_BYTES     49152
 #define MAX_ANIMS          32
+#define MAX_SIGNAL_BYTES   8192    // one custom signal
+#define MAX_SIGNALS_BYTES  20480   // all of them: they stay in memory
 #define MAX_NAME           32
 #define RX_LINE_MAX           4096
 
@@ -85,9 +87,16 @@ struct Look {
     uint16_t cycle = 1000;
 };
 
-enum StartupAnim : uint8_t { STARTUP_NONE, STARTUP_FADE, STARTUP_SEQUENTIAL, STARTUP_FLASH, STARTUP_RAINBOW, STARTUP_COUNT };
+enum StartupAnim : uint8_t { STARTUP_NONE, STARTUP_FADE, STARTUP_SEQUENTIAL, STARTUP_FLASH, STARTUP_RAINBOW, STARTUP_CUSTOM, STARTUP_COUNT };
 enum DrlStyle : uint8_t { DRL_SOLID, DRL_BREATHING, DRL_OFF, DRL_COUNT };
-enum BlinkerStyle : uint8_t { BLINKER_SEQUENTIAL, BLINKER_STANDARD, BLINKER_CHASE, BLINKER_COUNT };
+enum BlinkerStyle : uint8_t { BLINKER_SEQUENTIAL, BLINKER_STANDARD, BLINKER_CHASE, BLINKER_CUSTOM, BLINKER_COUNT };
+enum BrakeStyle : uint8_t { BRAKE_SOLID, BRAKE_FLASH, BRAKE_CUSTOM, BRAKE_COUNT };
+enum TailStyle : uint8_t { TAIL_OFF, TAIL_ON, TAIL_CUSTOM, TAIL_COUNT };
+// Animations of our own for the car's signals, see signals.h.
+enum Signal : uint8_t { SIGNAL_BLINKER, SIGNAL_BRAKE, SIGNAL_TAIL, SIGNAL_STARTUP, SIGNAL_BACK, SIGNAL_COUNT };
+#define AMBER CRGB(255, 136, 0)    // the colors signals are allowed to have
+#define RED   CRGB(255, 0, 0)
+#define TAIL_LEVEL 90              // of 255, so that the brake stands out
 
 struct DrivingConfig {
     StartupAnim startupAnim = STARTUP_SEQUENTIAL;
@@ -96,9 +105,9 @@ struct DrivingConfig {
     BlinkerStyle blinkerStyle = BLINKER_SEQUENTIAL;
     bool oneTouchBlinker = true;
     uint8_t blinkerCycles = 3;
-    CRGB blinkerColor = CRGB(255, 136, 0);
-    bool brakeFlash = true;
-    CRGB brakeColor = CRGB(255, 0, 0);
+    CRGB unused1;                      // were the blinker and brake color before 1.9
+    bool oldBrakeFlash = true;         // brakeStyle now
+    CRGB unused2;
 };
 
 // How a scene is shared between vehicles in Friend Sync.
@@ -168,7 +177,13 @@ struct Settings {
     bool convoy = false;           // the line-up is front to back, not side by side
     uint8_t pad2 = 0;
     char car[CAR_TEXT] = "";       // shown to friends; only the app knows what it means
+    uint8_t brakeStyle = BRAKE_FLASH;
+    uint8_t tailStyle = TAIL_OFF;  // on the outputs with the brake job
+    bool rearRed = false;          // blinkers at the rear: red instead of amber
+    bool back = false;             // our own way for the daytime light to return after a blinker
+    uint8_t spot[OUTPUTS] = { 128, 128, 128, 128, 128, 128, 128, 128 };   // where on its side, 0-255 in lap order
 };
 #define SETTINGS_1_1_SIZE 68       // what firmware 1.1 and 1.2 saved
 #define SETTINGS_1_5_SIZE 132
 #define SETTINGS_1_7_SIZE 760
+#define SETTINGS_1_8_SIZE 824
