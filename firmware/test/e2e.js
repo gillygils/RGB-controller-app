@@ -67,7 +67,7 @@ function fakePorts(ids) {
     h.onSend = (link, d) => { if (link === 0) h.onState(d); return pages.forEach(p => p.links.includes(link) && p.page.evaluate(([l, x]) => window.__rx && window.__rx(l, x), [link, d.toString("hex")]).catch(() => {})); };
     h.attach = async (page, links) => { pages.push({ page, links }); await page.exposeFunction("__tx", (l, x) => { h.rx(l, Buffer.from(x, "hex")); }); await page.addInitScript(fakePorts, ids); };
     // Its pages go too: they would keep drawing cars, and slow down the tests that are still running.
-    h.end = async () => { clearInterval(h.timer); await h.stop(); await Promise.all(pages.map(p => p.page.close().catch(() => {}))); };
+    h.end = async () => { await Promise.all(pages.map(p => p.page.close().catch(() => {}))); clearInterval(h.timer); await h.stop(); };
     return h;
   }
   async function open(ctx, name, where, h, links) {
