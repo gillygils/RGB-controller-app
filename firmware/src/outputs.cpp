@@ -76,7 +76,7 @@ void outputsPack(const CRGB* leds, const uint8_t* extra, uint16_t n, const char*
         CRGB c = leds[i];
         uint8_t white = min(c.r, min(c.g, c.b));
         for (uint8_t k = 0; k < 4; k++) {
-            uint8_t v = k == 3 ? min(255, white + extra[i]) : (order[k] == 'R' ? c.r : order[k] == 'G' ? c.g : c.b) - white;
+            uint8_t v = k == 3 ? min(255, white + extra[i]) : order[k] == 'R' ? c.r : (order[k] == 'G' ? c.g : c.b) - white;
             uint16_t at = i * 4 + k;
             CRGB& to = out[at / 3];
             (at % 3 == 0 ? to.g : at % 3 == 1 ? to.r : to.b) = v;      // the order they leave in
@@ -110,7 +110,7 @@ static void power(const Settings& s, const CRGB* leds, const uint8_t* extra, flo
             if (level && (level[first[o] + i] >= 128) != needed) continue;
             CRGB x = leds[first[o] + i];
             uint8_t white = p.type == LED_RGBW ? min(x.r, min(x.g, x.b)) : 0;
-            r += x.r - white; g += x.g - white; b += x.b - white; w += min(255, white + extra[first[o] + i]);
+            r += outputBoosts(s, o) ? x.r : x.r - white; g += x.g - white; b += x.b - white; w += min(255, white + extra[first[o] + i]);
         }
         uint8_t supply = p.type == LED_RGB12;
         lit[supply] += ((float)r * d.r * c.r + (float)g * d.g * c.g + (float)b * d.b * c.b) / (255.0f * 255.0f) + (float)w * d.w / 255.0f;

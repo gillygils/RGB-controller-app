@@ -25,7 +25,8 @@ uint32_t outputsLayout();                    // changes whenever LEDs, jobs or p
 // Order of an output's LEDs in lap direction.
 uint16_t outputLed(const Settings& s, uint8_t out, uint16_t i);
 
-// Red and white at once for the brake: only RGBW LEDs can, and only a red lens makes it red.
+// Behind a red lens, on RGBW LEDs: the white in a color keeps the red chip on as well.
+// So red is red alone, white is both at full, and a fade between them adds the white.
 bool outputBoosts(const Settings& s, uint8_t out);
 // The library can't light red and white separately. This writes the four bytes of each
 // LED one after the other, as if they were a strip of (4n+2)/3 RGB LEDs wired GRB.

@@ -232,7 +232,7 @@ void drivingSignals(uint32_t now, CRGB* leds, uint8_t* white, uint8_t* level, ui
             if (given && !(s.out[o].jobs & JOB_BRAKE)) continue;
             for (uint16_t i = outputsFirst(o), to = i + s.out[o].leds; i < to; i++) {
                 leds[i] = own ? dimmed(RED, signalLevel(own[i])) : stop;
-                white[i] = outputBoosts(s, o) ? leds[i].r : 0;
+                white[i] = !outputBoosts(s, o) ? 0 : own ? signalWhite(own[i]) : leds[i].r;
             }
             memset(level + outputsFirst(o), SIGNAL_LEVEL, s.out[o].leds);
         }
@@ -249,7 +249,7 @@ void drivingSignals(uint32_t now, CRGB* leds, uint8_t* white, uint8_t* level, ui
             for (uint16_t i = 0; i < p.count; i++) {
                 uint16_t a = p.led(s, i);
                 leds[a] = own ? dimmed(color, signalLevel(own[a])) : blinkerAt(i, p.count, e, color, cfg);
-                white[a] = color.g == 0 && outputBoosts(s, o) ? leds[a].r : 0;      // red ones, never amber
+                white[a] = color.g || !outputBoosts(s, o) ? 0 : own ? signalWhite(own[a]) : leds[a].r;      // red ones, never amber
                 level[a] = SIGNAL_LEVEL;
             }
         }

@@ -671,7 +671,7 @@ static void handleJson(int link, const char* line, size_t len, uint32_t now) {
         out["jobs"] = JOB_ALL;
         out["signals"] = true;       // our own blinker, brake, taillight, startup and switchback
         out["maxSignal"] = MAX_SIGNAL_BYTES;
-        out["boost"] = true;         // red and white together for the brake, behind a red lens
+        out["boost"] = 2;            // red and white together behind a red lens; 2 = also as a color in animations
         out["spots"] = true;         // the place of an output along its side
         out["cars"] = true;  // passes on which car everyone drives
         out["maxAnim"] = MAX_ANIM_BYTES;

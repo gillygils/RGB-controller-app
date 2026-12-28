@@ -103,6 +103,9 @@ whatever `brightness` is. Over the power limit, the other lights are dimmed firs
 `boost` on an RGBW output: brake and red blinkers light red and white together, about
 twice the current of red alone. Only behind a red lens, which turns the white red; without
 one it looks pink, and a brake light has to be red. The taillight stays red only.
+In scenes, animations and live frames on such an output, white means both chips, red the red
+one alone, and colors in between add as much white as they have (`#ff8080` = red and half
+white). A signal of your own works the same: its white parts are boosted, its red ones not.
 
 With `sync` on, only outputs for looks play what the group plays: those with job 32, or
 with job 8 alone, and no signal job. `set` with `show` true lets every light take part,

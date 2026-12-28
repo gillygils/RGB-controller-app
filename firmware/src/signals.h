@@ -14,3 +14,4 @@ const char* signalName(Signal which);        // "" = none that fits
 uint32_t signalLength(Signal which);         // in ms, 0 = none that fits
 const CRGB* signalFrame(Signal which, uint32_t t, uint16_t n);   // good until the next call
 inline uint8_t signalLevel(CRGB c) { return max(c.r, max(c.g, c.b)); }
+inline uint8_t signalWhite(CRGB c) { return min(c.r, min(c.g, c.b)); }      // for lights with the boost
