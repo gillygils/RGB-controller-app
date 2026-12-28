@@ -355,6 +355,41 @@ function fakePorts(ids) {
       await h.end();
     },
 
+    async "custom signals on the car: picked on the phone, played by the controller"() {
+      const h = await board(), ph = await open(await browser.newContext(devices["Pixel 7"]), "phone car", "/", h, [2]);
+      await ph.click("[data-tab=settings]"); await ph.click("[data-connect=BLE]"); await until("connected", async () => (await ph.textContent("#conn-device")) === "OCC-RGB-TEST");
+      // Taillights 0-11 and 12-23, a bar across the front 24-33, underglow 34-43.
+      await ph.evaluate(async () => { const c = await StudioHost.connect(); [{ leds: 12, side: "rear", jobs: 5 }, { leds: 12, side: "rear", jobs: 6 }, { leds: 10, side: "front", jobs: 3 }, { leds: 10, side: "left", jobs: 0 }].forEach((o, n) => c.setOutput(n, o)); });
+      await until("outputs set", async () => (await h.dump()).leds.length === 44);
+      const ids = [...Array(12).keys()], paint = c => Object.fromEntries(ids.map(i => [i, c])), block = o => Object.assign({ name: "b", inType: "hold", inDur: 0, outType: "hold", outDur: 0, colors: paint("#0055ff") }, o);
+      const light = (name, duration, blocks) => ({ name: "l.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ version: 5, name, layout: { nodeRadius: 8, leds: ids.map(i => ({ id: i, x: i * 20, y: 0, address: i, zone: 0 })) }, zones: [], duration, loop: true, blocks })) });
+      const sweep = light("Sweep", 800, [block({ start: 0, length: 400, effect: { type: "wipe", order: "right", size: 0, cycle: 400, fit: true } }), block({ start: 400, length: 160 })]);
+      const part = async () => { const l = (await h.dump()).leds; return { l: l.slice(0, 12), r: l.slice(12, 24), f: l.slice(24, 34), glow: l.slice(34) }; }, all = (l, x) => l.every(v => v === x), D = () => h.last.driving;
+      const custom = async (open, file) => { await ph.click("[data-tab=driving]"); await open(); await ph.setInputFiles("#pick-file", file); await ph.click("#pick-back"); };
+      await custom(() => ph.click("[data-blinker=custom]"), sweep); await until("blinker is on the controller", async () => D().blinker.style === "custom" && /^Sweep#/.test(D().blinker.mine));
+      const amber = "ff8800", off = "000000"; h.car(1, 0, 0);
+      await until("runs outwards", async () => { const x = await part(), n = x.l.filter(v => v !== off).length; return n > 2 && n < 10 && all(x.l.slice(0, n), amber) && all(x.l.slice(n), off); });
+      await until("left is all lit", async () => { const x = await part(); return all(x.l, amber) && all(x.f.slice(0, 5), amber) && all(x.f.slice(5), off) && all(x.r, off) && all(x.glow, off); });
+      await until("and dark in between", async () => all((await part()).l, off));
+      await ph.click("[data-rear=red]"); await until("red at the back, amber in front", async () => { const x = await part(); return all(x.l, "ff0000") && all(x.f.slice(0, 5), amber); }); h.car(0, 0, 0);
+      // Brakes: from the inside out, then solid. It begins where the design has light.
+      await custom(() => ph.click("[data-brake=custom]"), light("Late", 300, [block({ start: 100, length: 200 })])); await until("brake is there", async () => /^Late#/.test(D().brake.mine)); await sleep(1700);
+      h.car(0, 0, 1); await sleep(90); { const x = await part(); assert(all(x.l, "ff0000") && all(x.r, "ff0000") && all(x.f, off), "lit right away"); } await sleep(700); assert(all((await part()).r, "ff0000"), "stays on"); h.car(0, 0, 0);
+      // Taillights: dim red, never dark, also while a scene plays on the rest.
+      await custom(() => ph.click("[data-tail=custom]"), light("Halo", 1000, [block({ start: 0, length: 500 })])); await until("tail is there", async () => /^Halo#/.test(D().tail.mine));
+      await ph.click("[data-tab=scenes]"); await ph.click("[data-cat=Solid]"); await ph.click('[data-scene="Solid Blue"]'); await until("blue around, red behind", async () => { const x = await part(); return all(x.glow, "0000ff") && x.l.every(v => /^[1-7].0000$/.test(v)); });
+      for (let i = 0; i < 12; i++) { assert((await part()).l.some(v => parseInt(v.slice(0, 2), 16) > 10), "never dark"); await sleep(90); }
+      // Startup and switchback.
+      await custom(() => ph.selectOption("#startup-anim", "custom"), light("Hello", 1200, [block({ start: 0, length: 1200 })])); await until("startup is there", async () => /^Hello#/.test(D().startupMine) && D().startup === "custom");
+      await custom(() => ph.click("[data-back=custom]"), light("Return", 1000, [block({ start: 0, length: 1000, inType: "linear", inDur: 900 })])); await until("switchback is there", async () => D().back.style === "custom" && /^Return#/.test(D().back.mine));
+      h.car(1, 0, 0); await until("front blinks", async () => all((await part()).f.slice(0, 5), amber)); h.car(0, 0, 0); await until("the scene fades back in", async () => { const v = (await part()).f[0], b = parseInt(v.slice(4), 16); return v.slice(0, 4) === "0000" && b > 20 && b < 200; }, 9000); await until("all the way", async () => all((await part()).f, "0000ff"));
+      // Another LED count: the controller falls back to its own, and the app sends them again.
+      const was = [D().blinker.mine, D().brake.mine]; await ph.evaluate(async () => { (await StudioHost.connect()).setOutput(0, { leds: 10 }); });
+      await until("sent again", async () => /^Sweep#/.test(D().blinker.mine) && /^Late#/.test(D().brake.mine) && /^Halo#/.test(D().tail.mine) && /^Hello#/.test(D().startupMine) && /^Return#/.test(D().back.mine) && D().blinker.mine !== was[0] && D().brake.mine !== was[1], 15000);
+      assert.deepStrictEqual(ph.alerts, []); assert(await ph.locator("#toast.hidden").count(), await ph.textContent("#toast"));
+      await h.end();
+    },
+
     async "two bikes side by side, each with its own phone"() {
       const hs = [await board(0xA1), await board(0xB2)], ph = [];
       hs[0].onSync = p => hs[1].cmd("Y " + p); hs[1].onSync = p => hs[0].cmd("Y " + p);
