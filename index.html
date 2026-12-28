@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>RGB Controller</title>
-<link rel="stylesheet" href="style.css?v=e0eceb89">
+<link rel="stylesheet" href="style.css?v=47119971">
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -108,8 +108,10 @@
             <option value="sequential" selected>Fill</option>
             <option value="flash">Flash</option>
             <option value="rainbow">Rainbow</option>
+            <option value="custom" id="startup-custom">Custom</option>
           </select>
         </div>
+        <div class="mine hidden" id="startup-mine"></div>
         <div class="row"><label for="drl-style">Daytime lights<small>When nothing is playing</small></label>
           <select id="drl-style">
             <option value="off" selected>Off</option>
@@ -118,6 +120,10 @@
           </select>
         </div>
         <label class="row" for="drl-color">Startup and daytime color<span class="value"><span class="color-label" id="drl-color-label">#FFFFFF</span><input type="color" id="drl-color" value="#ffffff"></span></label>
+        <div id="back-part">
+          <div class="row"><div>DRL switchback<small>Daytime light returning after a blinker</small></div><div class="tabs" id="back-tabs" role="group" aria-label="Switchback animation"><button data-back="off">Off</button><button data-back="custom">Custom</button></div></div>
+          <div class="mine hidden" id="back-mine"></div>
+        </div>
       </div>
     </section>
 
@@ -132,7 +138,8 @@
         <div class="btn-row"><label class="btn" for="pick-file">Open a Studio file</label><input type="file" id="pick-file" class="sr" accept=".json,application/json"></div>
         <div id="pick-options">
           <h2>How it plays</h2>
-          <div class="row">This design shows<div class="tabs" data-option="both"><button data-v="">One light</button><button data-v="1">Both</button></div></div>
+          <div class="row" id="where-row">It plays on<div class="tabs" data-option="where"><button data-v="">Back</button><button data-v="front">Front</button><button data-v="car">Whole car</button></div></div>
+          <div class="row" id="both-row">This design shows<div class="tabs" data-option="both"><button data-v="">One light</button><button data-v="1">Both</button></div></div>
           <div class="row one-light">Outside of the car is on its<div class="tabs" data-option="flip"><button data-v="1">Left</button><button data-v="">Right</button></div></div>
           <div class="row one-light">Your two boards are<div class="tabs" data-option="same"><button data-v="">Mirrored</button><button data-v="1">Identical</button></div></div>
           <div class="row pick-speed-row"><label for="pick-speed">Speed<span class="value" id="pick-speed-text"></span></label><input type="range" id="pick-speed" min="0" max="100"></div>
@@ -223,7 +230,7 @@
         </div>
 
         <h2>About</h2>
-        <div class="row">App version<span class="value" id="app-build">af418c</span></div>
+        <div class="row">App version<span class="value" id="app-build">826cf6</span></div>
         <div class="row">Firmware<span class="value" id="firmware-ver">--</span></div>
         <div class="row">Controller<span class="value" id="hw-name">--</span></div>
         <button class="row" id="credits-btn">Credits<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -383,10 +390,10 @@
 
 <script src="effects.js?v=5d7e1040"></script>
 <script src="looks.js?v=4eb38445"></script>
-<script src="signals.js?v=dc6a98d4"></script>
+<script src="signals.js?v=2e49fb58"></script>
 <script src="controller.js?v=1d495ae2"></script>
 <script src="garage.js?v=27fad69b"></script>
 <script src="car.js?v=be65bfea"></script>
-<script src="app.js?v=e2315d80"></script>
+<script src="app.js?v=5eaf0e56"></script>
 </body>
 </html>

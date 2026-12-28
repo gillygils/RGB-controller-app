@@ -231,6 +231,7 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bo
 
 /* ── Choices ── */
 .tabs { display: flex; gap: 22px; margin: 4px 0 6px; }
+.row .tabs { flex: none; gap: 18px; }
 .tabs button, .seg-btn { min-height: 46px; color: var(--muted); }
 .tabs button.active { color: #fff; font-weight: 600; }
 .segment-btns { display: flex; gap: 6px; }

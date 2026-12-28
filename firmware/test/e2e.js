@@ -321,22 +321,34 @@ function fakePorts(ids) {
       await until("startup is over", async () => (await h.dump()).leds.every(x => x === "000000"));
       // Left and right taillight, one of them turned around; a bar across the front; an underglow without a job.
       const outs = [{ leds: 8, side: "rear", jobs: 5 }, { leds: 8, side: "rear", jobs: 6, flip: true }, { leds: 16, side: "front", jobs: 3 }, { leds: 10, side: "left", jobs: 0 }];
-      const plays = async (kind, use) => {
+      const plays = async (kind, use, color = "ffffff") => {
         await ph.evaluate(async ([outs, kind, use]) => {
           const c = await StudioHost.connect(); outs.forEach((o, n) => c.setOutput(n, o));
           for (const k in use) if (use[k].project) use[k] = Object.assign({ d: SIGNALS.studio(use[k].project) }, use[k]);
           const blob = SIGNALS.compile(outs, kind, use, 800, "Test light"); if (blob.name.indexOf("Test light#") || blob.bytes.length > 8000) throw new Error(blob.name + " " + blob.bytes.length);
           await c.upload(blob);
         }, [outs, kind, use]);
-        let l; await until("it plays", async () => { l = (await h.dump()).leds; return l.length === 42 && l.some(x => x !== "000000") && l.every(x => x === "000000" || x === "ffffff"); });
-        return l.map((x, i) => x === "ffffff" ? i : -1).filter(i => i >= 0).join();
+        let l; await until("it plays", async () => { l = (await h.dump()).leds; return l.length === 42 && l.some(x => x !== "000000") && l.every(x => x === "000000" || x === color); });
+        return l.map((x, i) => x === color ? i : -1).filter(i => i >= 0).join();
       };
       // A Studio light in the order it is wired. The same board on both sides needs its left one mirrored.
       const project = lit => ({ name: "x", layout: { leds: [...Array(8).keys()].map(i => ({ id: i, x: i * 10, y: 0, address: i })) }, duration: 800, blocks: [{ start: 0, length: 800, inType: "hold", outType: "hold", colors: Object.fromEntries(lit.map(i => [i, "#00aaff"])) }] });
-      const got = await ph.evaluate(([p]) => { const d = SIGNALS.studio(p); return [d.n, d.both, d.most.toFixed(2), SIGNALS.between({ d }, "tail", 1, 0, .3, .5) > .5, SIGNALS.between({ d }, "tail", 0, .7, 1, .5)]; }, [project([0, 1])]); assert.deepStrictEqual(got, [8, false, "0.25", true, 0]);
+      const got = await ph.evaluate(([p]) => { const d = SIGNALS.studio(p); return [d.n, d.both, d.strong, SIGNALS.between({ d }, "tail", 1, 0, .3, .5) > .5, SIGNALS.between({ d }, "tail", 0, .7, 1, .5)]; }, [project([0, 1])]); assert.deepStrictEqual(got, [8, false, false, true, 0]);
+      const white = lit => { const p = project(lit); for (const k in p.blocks[0].colors) p.blocks[0].colors[k] = "#ffffff"; return p; };
+      // The switchback is for blinkers in front only. A startup keeps its colors, and plays at the back, in front, or on the LEDs it was made for.
+      const red = (lit, at) => { const p = project(lit); for (const k in p.blocks[0].colors) p.blocks[0].colors[k] = "#ff0000"; p.layout.leds.forEach(l => l.address += at || 0); return p; };
+      assert.strictEqual(await plays("back", { back: { project: white([0]) } }), "23,24");
+      assert.strictEqual(await plays("startup", { back: { project: red([0]) } }, "ff0000"), "0,8"); assert.strictEqual(await plays("startup", { back: { project: red([0]), where: "front" } }, "ff0000"), "23,24"); assert.strictEqual(await plays("startup", { back: { project: red([0, 1], 30), where: "car" } }, "ff0000"), "30,31");
+      // What the road and the controller ask for: brakes start lit, taillights never go dark, and a small output is not left without light.
+      const rules = await ph.evaluate(([p]) => {
+        const late = JSON.parse(JSON.stringify(p)); late.blocks[0].start = 400; late.blocks[0].length = 400; const m = { d: SIGNALS.studio(late) };
+        const bytes = b => { const n = 12 + b.bytes[5], rd = i => b.bytes[i] | b.bytes[i + 1] << 8, runs = rd(n + 18), clip = n + 27 + runs * 7, cols = rd(clip), pal = rd(clip + 2); return { frames: rd(n + 25), cols, body: [...b.bytes.slice(clip + 4 + pal * 3)] }; };
+        const one = [{ leds: 8, side: "rear", jobs: 4 }], brake = bytes(SIGNALS.compile(one, "brake", { back: m }, 400, "x")), tail = bytes(SIGNALS.compile(one, "tail", { back: m }, 800, "x")), tiny = bytes(SIGNALS.compile([{ leds: 2, side: "rear", jobs: 5 }, { leds: 1, side: "rear", jobs: 4 }], "brake", { back: m }, 400, "x"));
+        const per = c => [...Array(c.frames).keys()].map(f => Math.max(...c.body.slice(f * c.cols, (f + 1) * c.cols)));
+        return [SIGNALS.between(m, "brake", 0, 0, 1, 0) > 0, per(brake)[0], Math.min(...per(tail)) > 10, Math.max(...per(tail)), tiny.body.slice(0, tiny.cols).includes(31)];
+      }, [white([2])]); assert.deepStrictEqual(rules, [true, 31, true, 31, true]);
       const both = xs => ph.evaluate(xs => SIGNALS.studio({ layout: { leds: xs.map((x, i) => ({ id: i, x, y: 0, address: i })) }, duration: 500, blocks: [{ start: 0, length: 500, colors: { 0: "#ffffff" } }] }).both, xs);
       assert.deepStrictEqual([await both([0, 30, 60, 90]), await both([0, 10, 20, 100, 110, 120]), await both([0, 10])], [false, true, false], "one light or two");
-      const white = lit => { const p = project(lit); for (const k in p.blocks[0].colors) p.blocks[0].colors[k] = "#ffffff"; return p; };
       assert.strictEqual(await plays("brake", { back: { project: white([0]) } }), "0,8"); assert.strictEqual(await plays("brake", { back: { project: white([0]), same: true } }), "7,8");
       // On a bar across, the end of the light that is outside is outside on both halves. The front can have its own.
       assert.strictEqual(await plays("blinker", { back: { project: white([0]) } }), "0,8,23,24"); assert.strictEqual(await plays("blinker", { back: { project: white([0]) }, front: { project: white([7]) } }), "0,8,16,31"); assert.strictEqual(await plays("blinker", { back: { project: white([0]) }, front: { project: white([0]), flip: true } }), "0,8,16,31");
@@ -822,10 +834,12 @@ function fakePorts(ids) {
       await until("in front", async () => /Fresh from Studio/.test(await ph.textContent("#pick-list .design.active"))); await ph.click("#pick-back"); assert(/Front.*Fresh from Studio, 4 LEDs/.test(await ph.textContent("[data-design=front]")) && /Back.*Always on/.test(await ph.textContent("[data-design=blinker]")));
       await ph.click("[data-design=front]"); await ph.click("[data-pick='Same as the back']"); await ph.click("#pick-back"); assert(/Same as the back/.test(await ph.textContent("[data-design=front]")));
       await ph.click("[data-brake=custom]"); await ph.click("[data-pick='Round light']"); assert(/fully lit after 0.40 s/.test(await ph.textContent("#pick-speed-text"))); await ph.click("#pick-back"); await ph.click("[data-tail=custom]"); await ph.click("[data-pick='Always on']"); await ph.click("#pick-back"); await ph.click("[data-rear=red]");
+      await ph.selectOption("#startup-anim", "custom"); await ph.click("[data-pick='Round light']"); assert(/own colors/.test(await ph.textContent("#pick-note"))); await ph.click("[data-option=where] [data-v=front]"); assert.strictEqual(await ph.locator("[data-option=where] .active").textContent(), "Front"); await ph.click("#pick-back"); assert.strictEqual(await ph.inputValue("#startup-anim"), "custom");
+      await ph.click("[data-back=custom]"); await ph.click("[data-pick='Fresh from Studio']"); assert(/daytime light/.test(await ph.textContent("#pick-note"))); await ph.click("#pick-back");
       if (shots) await ph.screenshot({ path: shots + "/phone-signals.png", fullPage: true });
-      await ph.reload(); await ph.click("[data-tab=driving]"); assert(/Always on, 4 LEDs/.test(await ph.textContent("[data-design=blinker]")) && /Round light/.test(await ph.textContent("[data-design=brake]")) && /Always on/.test(await ph.textContent("[data-design=tail]"))); assert.strictEqual(await ph.locator("[data-rear=red].active").count(), 1);
+      await ph.reload(); await ph.click("[data-tab=driving]"); assert(/Always on, 4 LEDs/.test(await ph.textContent("[data-design=blinker]")) && /Round light/.test(await ph.textContent("[data-design=brake]")) && /Always on/.test(await ph.textContent("[data-design=tail]")) && /Round light/.test(await ph.textContent("[data-design=startup]")) && /Fresh/.test(await ph.textContent("[data-design=back]"))); assert.strictEqual(await ph.locator("[data-rear=red].active").count(), 1);
       await ph.click("[data-tab=settings]"); await ph.click("[data-connect=Demo]"); await until("demo again", async () => /Demo controller/.test(await ph.textContent("#conn-device"))); await ph.click("[data-tab=driving]");
-      await ph.evaluate(() => localStorage.removeItem("rgb-studio-project")); await ph.click("[data-blinker=sequential]"); assert(!(await ph.isVisible("#blinker-mine"))); await ph.click("[data-brake=flash]"); await ph.click("[data-tail=off]");
+      await ph.evaluate(() => localStorage.removeItem("rgb-studio-project")); await ph.click("[data-blinker=sequential]"); assert(!(await ph.isVisible("#blinker-mine"))); await ph.click("[data-brake=flash]"); await ph.click("[data-tail=off]"); await ph.click("[data-back=off]"); await ph.selectOption("#startup-anim", "sequential"); assert(!(await ph.isVisible("#startup-mine")));
       // Friends: just my car until someone is there, then everyone's car in the showroom.
       await ph.click("[data-tab=scenes]"); await ph.click("[data-cat=All]"); await ph.click("[data-scene=Fire]"); await ph.click("[data-tab=friends]"); assert(await ph.isVisible("#car-row") && !(await ph.isVisible("#car-room")));
       await ph.click(".toggle:has(#friend-sync)"); await ph.click("#share-code-btn");

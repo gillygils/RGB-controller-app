@@ -1,6 +1,6 @@
 /* Custom blinkers, brakes and taillights: what one looks like at any moment, and the version a controller plays.
  * A design is a project from the Studio, with every LED in its place. Only how bright an LED is counts. Its color is
- * not used: signals are amber or red, whatever was painted.
+ * not used: signals are amber or red, whatever was painted. The startup is the exception, it keeps its own colors.
  * u is how far along the animation is, 0-1. Sides: 0 is the car's left, 1 its right.
  */
 var SIGNALS = (function () {
@@ -25,11 +25,12 @@ var SIGNALS = (function () {
       if (v) v.leds.forEach(function (id, i) { clip.col[id] = i; });
       return { b: b, clip: clip, fx: b.effect && !v ? FX.prepare(b, p.layout.leds) : null };
     });
-    d.lit = [];
+    d.at = leds.map(function (l, i) { return wired.length ? l.address : i; });
+    d.lit = []; d.rgb = [];
     for (var f = 0; f < FRAMES; f++) {
-      var t = Math.floor((f + .5) / FRAMES * d.ms), row = new Uint8Array(d.n);
-      leds.forEach(function (l, i) { row[i] = bright(blocks, l.id, t); });
-      d.lit.push(row);
+      var t = Math.floor((f + .5) / FRAMES * d.ms), row = new Uint8Array(d.n), full = new Uint8Array(d.n * 3);
+      leds.forEach(function (l, i) { var c = colorAt(blocks, l.id, t); full.set(c, i * 3); row[i] = Math.max(c[0], c[1], c[2]); });
+      d.lit.push(row); d.rgb.push(full);
     }
     // Two lights in one picture leave a gap in the middle, clearly wider than between their LEDs.
     var s = d.x.slice().sort(function (a, b) { return a - b; }), gap = 0, mid = .5;
@@ -37,11 +38,17 @@ var SIGNALS = (function () {
     var left = d.x.filter(function (x) { return x < mid; }).length;
     var steps = s.slice(1).map(function (x, i) { return x - s[i]; }).filter(function (x) { return x > .001; }).sort(function (a, b) { return a - b; });
     d.both = gap > .15 && gap > (steps[steps.length >> 1] || 0) * 2.5 && Math.abs(left / d.n - .5) < .1; d.mid = mid;
-    var means = d.lit.map(function (r) { return r.reduce(function (a, v) { return a + v; }, 0) / d.n / 255; });
-    d.most = Math.max.apply(0, means); d.least = Math.min.apply(0, means);
+    // What the controller asks of them. Two moments in a row, so that none is lost between its frames.
+    var sides = d.both ? [0, 1].map(function (q) { return d.x.map(function (x, i) { return i; }).filter(function (i) { return d.x[i] >= mid === (q === 1); }); }) : [d.x.map(function (x, i) { return i; })];
+    function twice(test) { return d.lit.some(function (r, i) { return i && test(d.lit[i - 1]) && test(r); }); }
+    function most(r) { return r.reduce(function (a, v) { return Math.max(a, v); }, 0); }
+    d.strong = sides.every(function (side) { return twice(function (r) { return side.filter(function (i) { return r[i] >= 140; }).length >= side.length * .55; }); });
+    d.sleeps = twice(function (r) { return most(r) < 20; });
+    d.first = Math.max(0, d.lit.findIndex(function (r) { return most(r) >= 72; }));                  // brakes begin here, not in the dark before it
+    d.dips = d.lit.some(function (r) { return most(r) < 72; });
     return d;
   }
-  function bright(blocks, id, t) {
+  function colorAt(blocks, id, t) {
     var c = [0, 0, 0];
     blocks.forEach(function (x) {
       var b = x.b, hex = (b.colors || {})[id], a = 1;
@@ -58,11 +65,13 @@ var SIGNALS = (function () {
       if (!rgb) { var n = parseInt(hex.slice(1), 16); rgb = [n >> 16, n >> 8 & 255, n & 255]; }
       c = c.map(function (q, i) { return q + (rgb[i] - q) * Math.min(1, a); });
     });
-    return Math.round(Math.max(c[0], c[1], c[2]));
+    return c.map(Math.round);
   }
 
-  // A blinker has to go dark in between: one that never does gets a pause at the end.
-  function pauses(m, kind) { return kind === "blinker" && !!m.d && m.d.least > .08; }
+  // A blinker has to go dark in between: one that never does gets a pause at the end. A taillight never may: one that does keeps a little light.
+  function pauses(m, kind) { return kind === "blinker" && !m.d.sleeps; }
+  function lifts(m, kind) { return kind === "tail" && m.d.dips; }
+  function lift(v) { return Math.round(76 + v * .7); }
   // Which LEDs are on this side, and where they are from the middle of the car (0) to the outside (1).
   // One light is drawn as the right one of the car, seen from behind; the left one is its mirror image.
   function sideOf(m, side) {
@@ -76,14 +85,22 @@ var SIGNALS = (function () {
     }
     return d[key] = out;
   }
+  function indexOf(m, u, kind) {
+    var from = kind === "brake" ? m.d.first : 0;
+    return from + Math.min(FRAMES - 1 - from, Math.floor(u * (FRAMES - from)));
+  }
   function frameOf(m, u, kind) {
     if (pauses(m, kind)) { if (u >= .65) return null; u /= .65; }
-    return m.d.lit[Math.min(FRAMES - 1, Math.floor(u * FRAMES))];
+    var i = indexOf(m, u, kind), d = m.d;
+    if (!lifts(m, kind)) return d.lit[i];
+    d.lifted = d.lifted || [];
+    return d.lifted[i] = d.lifted[i] || d.lit[i].map(lift);
   }
+  function stays(kind) { return kind === "brake" || kind === "back"; }      // plays once, then stays fully lit
   // How bright the light is from a to b (0-1 outwards) on one side.
   function between(m, kind, side, a, b, u) {
     var sum = 0, n = 0;
-    if (kind === "brake" && u >= 1) return 1;
+    if (stays(kind) && u >= 1) return 1;
     u = Math.max(0, u) % 1;
     var row = frameOf(m, u, kind), list = sideOf(m, side), near = null, far = 9;
     if (!row) return 0;
@@ -99,7 +116,7 @@ var SIGNALS = (function () {
     var k = Math.min(3, window.devicePixelRatio || 1), box = canvas.getBoundingClientRect(), W = Math.round(box.width * k), H = Math.round(box.height * k);
     if (!W || !H) return;
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
-    var g = canvas.getContext("2d"), full = kind === "brake" && u >= 1, off = u < 0, v = Math.max(0, u) % 1, i;
+    var g = canvas.getContext("2d"), full = stays(kind) && u >= 1, off = u < 0 || kind === "startup" && u >= 1, v = Math.max(0, u) % 1, i;
     g.clearRect(0, 0, W, H);
     function dot(x, y, r, a) {
       g.globalAlpha = 1; g.fillStyle = "#1f2025"; circle(x, y, r);
@@ -109,28 +126,42 @@ var SIGNALS = (function () {
     }
     function circle(x, y, r) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
     var pad = 8 * k, half = W / 2 - pad * 2;
-    var d = m.d, row = full || off ? null : frameOf(m, v, kind), wide = m.both ? W - pad * 4 : half, size = Math.min(wide * .92, (H - pad * 3) / Math.max(d.tall, .01));
+    var d = m.d, row = full || off ? null : frameOf(m, v, kind), rgb = kind === "startup" && row ? d.rgb[indexOf(m, v, kind)] : null, whole = m.both || m.where === "car", wide = whole ? W - pad * 4 : half, size = Math.min(wide * .92, (H - pad * 3) / Math.max(d.tall, .01));
     // As big as the LEDs' distance allows.
     if (!d.near) { d.near = 1; for (i = 0; i < d.n; i++) for (var j = Math.max(0, i - 6); j < i; j++) { var q = Math.hypot(d.x[i] - d.x[j], d.y[i] - d.y[j]); if (q > .001 && q < d.near) d.near = q; } }
     var dotR = Math.max(1.3 * k, Math.min(6 * k, d.near * size * .34));
     for (i = 0; i < d.n; i++) {
       var a = full ? 1 : row ? row[i] / 255 : 0, y = H / 2 + (d.y[i] - d.tall / 2) * size, x = (m.flip ? .5 - d.x[i] : d.x[i] - .5) * size;
-      if (m.both) dot(W / 2 + x, y, dotR, a);
+      if (rgb && a) color = "rgb(" + [0, 1, 2].map(function (q) { return Math.round(rgb[i * 3 + q] / a); }).join() + ")";
+      if (whole) dot(W / 2 + x, y, dotR, a);
       else { dot(W / 2 + pad + half / 2 + x, y, dotR, a); dot(W / 2 - pad - half / 2 - x, y, dotR, a); }
     }
   }
 
   // ── For the controller ──
-  // One gray clip in its own animation format (OCA3, firmware/src/anim.h) on its address list: for every LED of the outputs with
-  // this job, which LED of the design it copies. The controller turns the gray into amber or red.
+  // One clip in its own animation format (OCA3, firmware/src/anim.h) on its address list: for every LED of the outputs with
+  // this job, which LED of the design it copies. Gray, for the controller turns it into amber or red; only a startup has its colors.
   // outs: its outputs. use: { back, front }, designs with their d. ms: how long it takes, all in all.
   function compile(outs, kind, use, ms, name) {
-    var runs = [], cols = [], colOf = {}, first = 0, job = kind === "blinker" ? 3 : 4, any = outs.some(function (o) { return o.leds && o.jobs & 7; });
-    function col(m, which, i) { var key = which + i; if (!(key in colOf)) { colOf[key] = cols.length; cols.push([m, i]); } return colOf[key]; }
-    outs.forEach(function (o) {
-      var at = first, jobs = any ? o.jobs : 7; first += o.leds;
-      if (!o.leds || !(jobs & job)) return;
-      var which = kind !== "blinker" || o.side === "rear" || o.jobs & 4 || !use.front ? "back" : "front", m = use[which];
+    var runs = [], cols = [], colOf = {}, first = 0, any = outs.some(function (o) { return o.leds && o.jobs & 7; }), m0 = use.back;
+    // how: 0 as it is, 1 always lit, 2 with a little light kept on
+    function col(m, which, i, how) { var key = which + how + "/" + (how === 1 ? "" : i); if (!(key in colOf)) { colOf[key] = cols.length; cols.push([m, i, how]); } return colOf[key]; }
+    function isRear(o) { return o.side === "rear" || !!(o.jobs & 4); }
+    var placed = kind === "startup" && outs.some(function (o) { return o.leds && (m0.where === "front" ? o.side === "front" : isRear(o)); });
+    function takes(o) {
+      if (kind === "blinker") return !any || o.jobs & 3;
+      if (kind === "back") return any && o.jobs & 3 && !isRear(o);
+      if (kind === "startup") return !placed || (m0.where === "front" ? o.side === "front" : isRear(o));
+      return !any || o.jobs & 4;
+    }
+    if (kind === "startup" && m0.where === "car") {
+      // Made on the whole car's LEDs, by their addresses.
+      var total = outs.reduce(function (a, o) { return a + o.leds; }, 0);
+      m0.d.at.forEach(function (a, i) { if (a < total) runs.push([a, col(m0, "car", i, 0)]); });
+    } else outs.forEach(function (o) {
+      var at = first, jobs = any ? o.jobs : 7, mine = []; first += o.leds;
+      if (!o.leds || !takes(o)) return;
+      var which = kind !== "blinker" || isRear(o) || !use.front ? "back" : "front", m = use[which];
       var bar = !(jobs & 3) || (jobs & 3) === 3, half = o.leds >> 1;
       [0, 1].forEach(function (side) {
         if (!bar && !(jobs & (side ? 2 : 1))) return;
@@ -149,29 +180,47 @@ var SIGNALS = (function () {
             k = list[j].i;
             if (m.same && !m.both && side === 0) k = across(m.d, k);
           }
-          runs.push([led, col(m, which, k)]);
+          mine.push([led, k]);
         }
       });
+      // An output that shows only some of the design may miss what is lit: then brakes are just on, and taillights keep a little light.
+      function lit(u) { var row = frameOf(m, u, kind); return row ? mine.reduce(function (a, x) { return Math.max(a, row[x[1]]); }, 0) : 0; }
+      var how = kind === "brake" && lit(0) < 72 ? 1 : 0;
+      if (kind === "tail") for (var f = 0; f < FRAMES; f++) if (lit((f + .5) / FRAMES) < 72) how = 2;
+      mine.forEach(function (x) { runs.push([x[0], col(m, which, x[1], how)]); });
     });
     if (!runs.length) return null;
-    var step = kind === "tail" ? 40 : 20, room = 8000 - runs.length * 7 - 200, frames = Math.max(2, Math.min(Math.floor(room / cols.length), Math.round(ms / step)));
+    // All five together have to fit in 20 kB on the controller.
+    var step = kind === "tail" || kind === "startup" ? 40 : 20, room = (runs.length > 340 ? 8000 : 4000) - runs.length * 7 - 200, frames = Math.max(2, Math.min(Math.floor(room / cols.length), Math.round(ms / step)));
     step = Math.max(1, Math.round(ms / frames));
-    var out = [], total = step * frames, SHADES = 32;
+    var out = [], total_ = step * frames, SHADES = 32;
     function u8(v) { out.push(v & 255); } function u16(v) { u8(v); u8(v >> 8); } function u32(v) { u16(v & 65535); u16(v >>> 16); }
-    var body = [];
-    for (var f = 0; f < frames; f++) cols.forEach(function (c) {
-      var m = c[0], u = (f + .5) / frames, row = frameOf(m, u, kind), v = row ? row[c[1]] / 255 : 0;
-      body.push(Math.round(Math.pow(v, 1 / 1.6) * (SHADES - 1)));
-    });
+    var body = [], palette = [];
+    if (kind === "startup") {
+      // At most 256 colors: rounded until they fit.
+      var all = [];
+      for (var g = 0; g < frames; g++) { var at_ = m0.d.rgb[indexOf(m0, (g + .5) / frames, kind)]; cols.forEach(function (c) { all.push([at_[c[1] * 3], at_[c[1] * 3 + 1], at_[c[1] * 3 + 2]]); }); }
+      for (var by = 8; !palette.length || palette.length > 256; by *= 1.5) {
+        var seen = {}; palette = [];
+        body = all.map(function (c) { var q = c.map(function (v) { return Math.min(255, Math.round(Math.round(v / by) * by)); }), key = q.join(); if (!(key in seen)) { seen[key] = palette.length; palette.push(q); } return seen[key]; });
+      }
+    } else {
+      for (var h = 0; h < SHADES; h++) { var gray = Math.round(255 * Math.pow(h / (SHADES - 1), 1.6)); palette.push([gray, gray, gray]); }
+      for (var f = 0; f < frames; f++) cols.forEach(function (c) {
+        var row = frameOf(c[0], (f + (kind === "brake" ? 0 : .5)) / frames, kind), v = c[2] === 1 ? 255 : row ? row[c[1]] : 0;
+        if (c[2] === 2 && !lifts(c[0], kind)) v = lift(v);
+        body.push(Math.round(Math.pow(v / 255, 1 / 1.6) * (SHADES - 1)));
+      });
+    }
     // The name says which design this is and for which outputs, so that the app sees when it has to send it again.
-    var sum = 5381; body.concat([ms], [].concat.apply([], runs)).forEach(function (v) { sum = (sum * 33 ^ v) >>> 0; });
+    var sum = 5381; body.concat([ms], [].concat.apply([], runs), [].concat.apply([], palette)).forEach(function (v) { sum = (sum * 33 ^ v) >>> 0; });
     name = RGB.cleanName(name); while (new TextEncoder().encode(name).length > 22) name = Array.from(name).slice(0, -1).join("");
     var label = new TextEncoder().encode(name), tag = new TextEncoder().encode("#" + sum.toString(36)), bytes = [].concat([].slice.call(label), [].slice.call(tag));
-    [79, 67, 65, 51].forEach(u8); u8(kind === "brake" ? 0 : 1); u8(bytes.length); u16(1); u32(total); bytes.forEach(u8);
-    u32(0); u32(total); u8(0); u8(0); u32(0); u32(0); u16(runs.length); u8(200); u32(step); u16(frames);
+    [79, 67, 65, 51].forEach(u8); u8(kind === "blinker" || kind === "tail" ? 1 : 0); u8(bytes.length); u16(1); u32(total_); bytes.forEach(u8);
+    u32(0); u32(total_); u8(0); u8(0); u32(0); u32(0); u16(runs.length); u8(200); u32(step); u16(frames);
     runs.forEach(function (r) { u16(r[0]); u16(r[1]); u8(255); u8(255); u8(255); });
-    u16(cols.length); u16(SHADES);
-    for (var s = 0; s < SHADES; s++) { var g = Math.round(255 * Math.pow(s / (SHADES - 1), 1.6)); u8(g); u8(g); u8(g); }
+    u16(cols.length); u16(palette.length);
+    palette.forEach(function (c) { c.forEach(u8); });
     body.forEach(u8);
     return { bytes: Uint8Array.from(out), name: new TextDecoder().decode(Uint8Array.from(bytes)), format: 3, topAddress: runs.reduce(function (a, r) { return Math.max(a, r[0]); }, 0), unmapped: 0 };
   }
@@ -181,5 +230,5 @@ var SIGNALS = (function () {
     return best;
   }
 
-  return { studio: studio, between: between, draw: draw, compile: compile, pauses: pauses };
+  return { studio: studio, between: between, draw: draw, compile: compile, pauses: pauses, lifts: lifts };
 })();
