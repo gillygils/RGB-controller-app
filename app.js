@@ -14,6 +14,7 @@
       paint: "",           // its color, "#rrggbb"; empty is graphite, as in the pictures
       rims: "",            // the style, from RIMS below; empty is the car's own
       rimColor: "",        // "#rrggbb"; empty is as the rims come
+      wheel: "",           // "right" when the driver sits on the right
       lightsAt: "",        // on a bike that can show its headlights: "under" for underglow instead, "both" for the two together
       power: true,
       brightness: 80,
@@ -24,9 +25,12 @@
       blinkerStyle: "sequential",
       oneTouchBlinker: true,
       blinkerCycles: 3,
-      blinkerColor: "#ff8800",
+      rearBlinker: "amber",     // or "red"; the front is always amber
+      brakeStyle: "",           // "custom"; else brakeFlash says which
+      tailStyle: "off",
+      backStyle: "off",         // how the daytime light returns after a blinker
+      using: {},                // the Studio animation in use for each of SLOTS: { file: its name in the library, ms, both, flip, same, where }
       brakeFlash: true,
-      brakeColor: "#ff0000",
       friendSync: false,
       syncCode: 0
     };
@@ -74,6 +78,12 @@
         updateConnectionUI(); renderAnims();
       });
       applyState(c.state);
+      // The app closed while Set up my lights tried out an unused connector: empty it again.
+      var t = state.trying;
+      if (t && t.on === c.info.name) {
+        if (c.outputs[t.n] && c.outputs[t.n].leds === t.leds && !c.outputs[t.n].name) c.setOutput(t.n, { leds: 0 });
+        trying(null);
+      }
       await refreshAnims();
     } finally { updateConnectionUI(); }
   }
@@ -106,8 +116,8 @@
     document.documentElement.classList.remove("in-studio");
     if (conn) {
       if (conn.state.live) conn.request("live.stop").catch(function () {});     // back to what was playing
-      refreshAnims();
-    }
+      refreshAnims().then(keepBuilt);
+    } else keepBuilt();
     measure();
   }
   window.StudioHost = {
@@ -145,10 +155,13 @@
     state.brightness = s.brightness; state.speed = s.speed;
     state.startupAnim = d.startup; state.drlStyle = d.drl.style; state.drlColor = d.drl.color;
     state.blinkerStyle = d.blinker.style; state.oneTouchBlinker = d.blinker.oneTouch;
-    state.blinkerCycles = d.blinker.cycles; state.blinkerColor = d.blinker.color;
-    state.brakeFlash = d.brake.flash; state.brakeColor = d.brake.color;
+    state.blinkerCycles = d.blinker.cycles; state.brakeFlash = d.brake.flash;
+    if (signals()) readSignals(d);
+    // The colors are fixed now: amber and red.
+    if (d.blinker.color !== AMBER || d.brake.color !== RED) { if (!colorsFixed) { colorsFixed = true; drive("blinker", "brake"); } }
     state.friendSync = s.sync.on; state.syncCode = s.sync.code;
     group = s.sync;
+    tellCar();
     save();
     renderControls();
     if (playing !== playingAnim) {
@@ -169,7 +182,7 @@
     if (target === tab) { window.scrollTo(0, 0); return; }
     scrolls[tab] = window.scrollY;
     tab = target;
-    var sub = target === "credits" || target === "output" || target === "car", nav = sub ? "settings" : target;
+    var sub = target === "credits" || target === "output" || target === "car" || target === "setup" || target === "pick", nav = target === "pick" ? "driving" : sub ? "settings" : target;
     tabs.forEach(function (b) {
       b.classList.toggle("active", b.dataset.tab === nav);
       if (b.dataset.tab === nav) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
@@ -178,11 +191,17 @@
     if (target === "scenes") measure();
     window.scrollTo(0, sub ? 0 : scrolls[target] || 0);
     if (target !== "output") endTest();
+    // The page to pick an animation borrows the car from Driving.
+    carRear.classList.remove("hidden");
+    if (target === "pick") document.getElementById("pick-stage").insertBefore(carRear, pickLight);
+    else if (carRear.parentNode.id !== "tab-driving") document.getElementById("tab-driving").insertBefore(carRear, document.getElementById("tab-driving").firstChild);
+    if (target !== "setup") endSetup();
+    document.body.classList.toggle("in-setup", target === "setup");
     scrolled();
     drawCar();
   }
   tabs.forEach(function (btn) { btn.addEventListener("click", function () { showTab(btn.dataset.tab); }); });
-  ["conn-badge", "welcome-btn", "credits-back", "output-back", "car-back"].forEach(function (id) {
+  ["conn-badge", "welcome-btn", "credits-back", "output-back", "car-back", "setup-back"].forEach(function (id) {
     document.getElementById(id).addEventListener("click", function () { if (tab !== "settings") showTab("settings"); });
   });
   document.getElementById("credits-btn").addEventListener("click", function () { showTab("credits"); });
@@ -217,7 +236,7 @@
   // Which lights the Scenes tab is about: -1 for all of them, else one output.
   var target = -1;
   function used() { return !conn ? [] : conn.outputs.map(function (o, n) { return n; }).filter(function (n) { return conn.outputs[n].leds > 0; }); }
-  function outName(n) { return conn.outputs[n].name || "Output " + (n + 1); }
+  function outName(n) { return conn.outputs[n].name.replace(/^Pass\. /, "Passenger ") || "Output " + (n + 1); }
   function sceneNow() { return target < 0 ? state.scene : (conn.outputs[target].look || {}).name || ""; }
   function speedNow() { return target < 0 ? state.speed : conn.outputs[target].speed || 5; }
   // Plays a scene on the chosen output only.
@@ -234,6 +253,8 @@
     clearTimeout(outputsNews.timer);
     if (conn.busy()) { outputsNews.timer = setTimeout(function () { if (conn) outputsNews(conn.outputs); }, 150); return; }
     renderControls(); renderOutput();
+    if (setup && setup.step === "done") renderSetup();
+    sendDesigns();
   }
 
   function colorsOf(s) { return state.colors[s.name] || s.colors; }
@@ -453,11 +474,6 @@
   var blinkerTabs = document.querySelectorAll("[data-blinker]");
   var oneTouchEl = document.getElementById("one-touch-blinker");
   var cyclesWrap = document.getElementById("blinker-cycles-wrap");
-  var blinkerColorEl = document.getElementById("blinker-color");
-  var blinkerColorLabel = document.getElementById("blinker-color-label");
-  var brakeFlashEl = document.getElementById("brake-flash");
-  var brakeColorEl = document.getElementById("brake-color");
-  var brakeColorLabel = document.getElementById("brake-color-label");
 
   function showLevels() {
     brightnessEl.value = state.brightness; brightnessVal.textContent = state.brightness + "%";
@@ -478,9 +494,6 @@
     oneTouchEl.checked = state.oneTouchBlinker;
     cyclesWrap.classList.toggle("hidden", !state.oneTouchBlinker);
     cyclesBtns.forEach(function (b) { b.classList.toggle("active", parseInt(b.dataset.val, 10) === state.blinkerCycles); });
-    put(blinkerColorEl, state.blinkerColor); blinkerColorLabel.textContent = state.blinkerColor.toUpperCase();
-    brakeFlashEl.checked = state.brakeFlash;
-    put(brakeColorEl, state.brakeColor); brakeColorLabel.textContent = state.brakeColor.toUpperCase();
     friendSyncEl.checked = state.friendSync;
     friendPanel.classList.toggle("hidden", !state.friendSync);
     if (conn) {
@@ -499,74 +512,253 @@
     renderPower();
   }
 
-  function bindSelect(el, key) {
-    el.addEventListener("change", function () {
-      state[key] = el.value;
-      save();
-      send("driving", buildDrivingPayload());
-    });
+  // Only what changed is sent, so that the messages stay small.
+  function drive() {
+    var all = {
+      startup: state.startupAnim, drl: { style: state.drlStyle, color: state.drlColor },
+      blinker: { style: state.blinkerStyle, oneTouch: state.oneTouchBlinker, cycles: state.blinkerCycles, color: AMBER, rear: state.rearBlinker },
+      brake: { flash: brakeStyle() === "flash", color: RED, style: brakeStyle() },
+      tail: { style: state.tailStyle },
+      back: { style: state.backStyle }
+    }, some = {};
+    [].forEach.call(arguments, function (k) { some[k] = all[k]; });
+    save(); send("driving", some); sendDesigns();
   }
-  bindSelect(startupEl, "startupAnim");
-  bindSelect(drlStyleEl, "drlStyle");
-  function showBlinker() {
-    blinkerTabs.forEach(function (b) {
-      b.classList.toggle("active", b.dataset.blinker === state.blinkerStyle);
-      b.setAttribute("aria-pressed", String(b.dataset.blinker === state.blinkerStyle));
-    });
-  }
-  blinkerTabs.forEach(function (b) {
-    b.addEventListener("click", function () { state.blinkerStyle = b.dataset.blinker; showBlinker(); demoAt = performance.now(); save(); send("driving", buildDrivingPayload()); });
-  });
-
-  function bindColor(el, labelEl, key) {
-    el.addEventListener("input", function () {
-      state[key] = el.value;
-      labelEl.textContent = el.value.toUpperCase();
-      save();
-      send("driving", buildDrivingPayload());
-    });
-  }
-  bindColor(drlColorEl, drlColorLabel, "drlColor");
-  bindColor(blinkerColorEl, blinkerColorLabel, "blinkerColor");
-  bindColor(brakeColorEl, brakeColorLabel, "brakeColor");
-
+  function bindSelect(el, key, part) { el.addEventListener("change", function () { state[key] = el.value; drive(part); }); }
+  startupEl.addEventListener("change", function () { setStyle("startup", startupEl.value); startupEl.value = state.startupAnim; });
+  bindSelect(drlStyleEl, "drlStyle", "drl");
+  drlColorEl.addEventListener("input", function () { state.drlColor = drlColorEl.value; drlColorLabel.textContent = drlColorEl.value.toUpperCase(); drive("drl"); });
   oneTouchEl.addEventListener("change", function () {
     state.oneTouchBlinker = oneTouchEl.checked;
     cyclesWrap.classList.toggle("hidden", !state.oneTouchBlinker);
-    save();
-    send("driving", buildDrivingPayload());
+    drive("blinker");
   });
-
-  brakeFlashEl.addEventListener("change", function () {
-    state.brakeFlash = brakeFlashEl.checked;
-    save();
-    send("driving", buildDrivingPayload());
-  });
-
-  // Blinker cycle segment buttons
   var cyclesBtns = document.querySelectorAll("#blinker-cycles .seg-btn");
   cyclesBtns.forEach(function (btn) {
     btn.addEventListener("click", function () {
       state.blinkerCycles = parseInt(btn.dataset.val, 10);
       cyclesBtns.forEach(function (b) { b.classList.toggle("active", b === btn); });
-      save();
-      send("driving", buildDrivingPayload());
+      drive("blinker");
     });
   });
 
-  function buildDrivingPayload() {
-    return {
-      startup: state.startupAnim,
-      drl: { style: state.drlStyle, color: state.drlColor },
-      blinker: {
-        style: state.blinkerStyle,
-        oneTouch: state.oneTouchBlinker,
-        cycles: state.blinkerCycles,
-        color: state.blinkerColor
-      },
-      brake: { flash: state.brakeFlash, color: state.brakeColor }
-    };
+  // ── Custom blinkers, brakes, taillights, startup and switchback: animations from the Studio ──
+  // The colors are fixed, for the road. least and most: how long one may take, in ms.
+  var AMBER = "#ff8800", RED = "#ff0000", TAIL = .35, colorsFixed = false;
+  var KINDS = { blinker: { least: 500, most: 1000 }, brake: { least: 80, most: 400 }, tail: { least: 400, most: 10000 }, startup: { least: 300, most: 10000 }, back: { least: 100, most: 3000 } };
+  function signals() { return !conn || conn.info.signals || conn.info.fw === "demo"; }
+  function brakeStyle() { return state.brakeStyle === "custom" ? "custom" : state.brakeFlash ? "flash" : "solid"; }
+  function readSignals(d) {
+    if (d.blinker.rear) state.rearBlinker = d.blinker.rear;
+    if (d.brake.style) state.brakeStyle = d.brake.style === "custom" ? "custom" : "";
+    if (d.tail) state.tailStyle = d.tail.style;
+    if (d.back) state.backStyle = d.back.style;
+    sendDesigns();
   }
+  // A design is made ready for the outputs as they are now, so it goes again when they change. Its name tells.
+  function sendDesigns() { clearTimeout(sendDesigns.timer); sendDesigns.timer = setTimeout(sendNow, 700); }
+  async function sendNow() {
+    if (!conn || !conn.info.signals || sendDesigns.busy) return;
+    if (conn.busy()) return sendDesigns();
+    sendDesigns.busy = true;
+    for (var kind of Object.keys(KINDS)) {
+      var use = state.using[kind], back = design(use), d = conn && conn.state.driving, there = d && (kind === "startup" ? d.startupMine : (d[kind] || {}).mine), blob = null;
+      if (!conn || styleOf(kind) !== "custom" || !back) continue;
+      try {
+        blob = SIGNALS.compile(conn.outputs, kind, { back: back, front: design(state.using.front) }, use.ms, use.file);
+        if (!blob || blob.name === there || refused[blob.name]) continue;
+        await conn.upload(blob, null, kind);
+        var on = {}; on[kind] = kind === "startup" ? "custom" : { style: "custom" }; send("driving", on);
+      } catch (e) { if (blob && conn) refused[blob.name] = true; toast(use.file + ": " + e.message); }      // once is enough
+    }
+    sendDesigns.busy = false;
+  }
+  var refused = {};
+  // Where a design is used: the blinkers have one at the back and may have another in front.
+  var SLOTS = { blinker: "Back", front: "Front", brake: "Brakes", tail: "Taillights", startup: "Startup", back: "DRL switchback" }, designs = {};
+  function kindOf(slot) { return slot === "front" ? "blinker" : slot; }
+  function lampOf(slot) { return slot === "front" || slot === "blinker" && state.rearBlinker === "amber" ? AMBER : slot === "back" || slot === "startup" ? state.drlColor : RED; }
+  // A Studio design with all its LEDs, or nothing when its file is not on this phone.
+  function design(m) {
+    if (!m || !m.file) return null;
+    if (designs[m.file] === undefined) { try { designs[m.file] = SIGNALS.studio(library()[m.file]); } catch (e) { designs[m.file] = null; } }
+    return designs[m.file] && { d: designs[m.file], both: m.both, flip: m.flip, same: m.same, where: m.where };
+  }
+  function styleOf(kind) { return kind === "blinker" ? state.blinkerStyle : kind === "brake" ? brakeStyle() : kind === "startup" ? state.startupAnim : state[kind + "Style"]; }
+  function setStyle(kind, v) {
+    if (v === "custom" && !signals()) { toast("This controller can't play your own yet. That needs newer firmware."); return; }
+    if (v === "custom" && !design(state.using[kind])) return openPicker(kind);       // it counts once one is picked
+    if (kind === "blinker") state.blinkerStyle = v;
+    else if (kind === "startup") state.startupAnim = v;
+    else if (kind !== "brake") state[kind + "Style"] = v;
+    else { state.brakeStyle = v === "custom" ? v : ""; state.brakeFlash = v === "flash"; }
+    demoAt = performance.now(); if (kind === "brake") demoAt -= blinkTime() + 500;      // show it right away
+    showBlinker(); drive(kind);
+  }
+  function showBlinker() {
+    Object.keys(KINDS).forEach(function (kind) {
+      var style = styleOf(kind), box = document.getElementById(kind + "-mine");
+      document.querySelectorAll("[data-" + kind + "]").forEach(function (b) {
+        b.classList.toggle("active", b.dataset[kind] === style); b.setAttribute("aria-pressed", String(b.dataset[kind] === style));
+      });
+      box.classList.toggle("hidden", style !== "custom");
+      box.innerHTML = "";
+      if (style !== "custom") return;
+      (kind === "blinker" ? ["blinker", "front"] : [kind]).forEach(function (slot) {
+        var m = state.using[slot], used = m || state.using.blinker || {}, card = designCard(slot, used, kind === "blinker" ? SLOTS[slot] : used.file || "Made on another phone", !m && slot === "front" ? "Same as the back" : kind === "blinker" ? (used.file || "Made on another phone") + about(used, ", ") : about(used, ""));
+        card.dataset.design = slot;
+        card.insertAdjacentHTML("beforeend", '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>');
+        card.addEventListener("click", function () { openPicker(slot); });
+        box.appendChild(card);
+      });
+    });
+    document.querySelectorAll("[data-rear]").forEach(function (b) { b.classList.toggle("active", b.dataset.rear === state.rearBlinker); b.setAttribute("aria-pressed", String(b.dataset.rear === state.rearBlinker)); });
+    document.getElementById("rear-row").classList.toggle("hidden", !signals());
+    ["tail-part", "back-part"].forEach(function (id) { document.getElementById(id).classList.toggle("hidden", !signals()); });
+  }
+  Object.keys(KINDS).forEach(function (kind) {
+    document.querySelectorAll("[data-" + kind + "]").forEach(function (b) { b.addEventListener("click", function () { setStyle(kind, b.dataset[kind]); }); });
+  });
+  document.querySelectorAll("[data-rear]").forEach(function (b) { b.addEventListener("click", function () { state.rearBlinker = b.dataset.rear; demoAt = performance.now(); showBlinker(); drive("blinker"); }); });
+
+  // ── Which design ──
+  function about(m, before) { var d = design(m); return d ? before + d.d.n + " LEDs" : m.file ? before + "its file is not on this phone" : ""; }
+  // A design playing in a small picture. They are drawn in drawDesigns().
+  var cards_ = [];
+  function designCard(slot, m, title, sub) {
+    var b = make("button", "design"), c = document.createElement("canvas"), t = make("span", "", title);
+    if (sub) t.appendChild(make("small", "", sub));
+    b.appendChild(c); b.appendChild(t);
+    cards_ = cards_.filter(function (x) { return x.c.isConnected; }).concat({ c: c, slot: slot, m: m });
+    return b;
+  }
+  // 0-1 for where it is now; past 1 for a brake that has come on and stays, -1 for off.
+  function momentOf(m, kind, now) {
+    var t = now - demoAt;
+    if (kind === "brake") return t % 2600 > 1900 ? -1 : t % 2600 / m.ms;
+    if (kind === "startup" || kind === "back") { t %= m.ms + 1600; return t > m.ms + 1000 ? -1 : t / m.ms; }      // once, and again after a while
+    return kind === "tail" ? now / m.ms % 1 : t / blinkMs() % 1;
+  }
+  function drawLight(canvas, slot, m, now) {
+    var d = design(m), kind = kindOf(slot);
+    if (d) SIGNALS.draw(canvas, d, kind, momentOf(m, kind, now), lampOf(slot));
+  }
+  function drawDesigns(now) {
+    if (tab !== "driving" && tab !== "pick") return;
+    cards_.forEach(function (x) { var y = x.c.isConnected && x.c.getBoundingClientRect(); if (y && y.width && y.bottom > 0 && y.top < window.innerHeight) drawLight(x.c, x.slot, x.m, now); });
+    if (tab === "pick") drawLight(pickLight, picking, state.using[picking] || state.using.blinker, now);
+  }
+
+  var picking = "blinker", pickLight = document.getElementById("pick-light"), pickSpeed = document.getElementById("pick-speed");
+  // What the Studio has open right now. It keeps that itself, see the autosave in editor/editor.js.
+  function inStudio() {
+    try { var p = JSON.parse(localStorage.getItem("rgb-studio-project")); SIGNALS.studio(p); return p; } catch (e) { return null; }
+  }
+  function openPicker(slot) { picking = slot; demoAt = performance.now(); showTab("pick"); renderPicker(); }
+  function useDesign(m) {
+    if (m) state.using[picking] = m; else delete state.using[picking];
+    demoAt = performance.now();
+    if (picking === "startup") startupEl.value = state.startupAnim = "custom"; else state[kindOf(picking) + "Style"] = "custom";
+    showBlinker(); drive(kindOf(picking)); renderPicker();
+  }
+  // Back from the Studio: what was saved on the controller there can be picked here, and one in use takes the changes along.
+  function keepBuilt() {
+    var p = inStudio(), name = p && RGB.cleanName(p.name), lib = library();
+    if (!p || !onController.some(function (a) { return a.name === name; }) && !lib[name]) return;
+    lib[name] = p;
+    if (saveLibrary(lib)) { delete designs[name]; showBlinker(); sendDesigns(); renderAnims(); }
+  }
+  // Keep a Studio project on the phone and use it, as long as it should take there.
+  function useProject(p) {
+    var d = SIGNALS.studio(p), name = RGB.cleanName(p.name), k = KINDS[kindOf(picking)], lib = library();
+    if (kindOf(picking) === "blinker" && !d.strong) throw new Error("This one is too dim to be a blinker. At least half of its LEDs should be bright at the same moment.");
+    lib[name] = p;
+    if (!saveLibrary(lib)) return;
+    delete designs[name];
+    useDesign(firstUse(name, d, k));
+    renderAnims();
+  }
+  // A startup with about as many LEDs as the whole car has was made for all of them.
+  function firstUse(name, d, k) {
+    var all = conn ? conn.outputs.reduce(function (a, o) { return a + o.leds; }, 0) : 0;
+    return { file: name, ms: Math.max(k.least, Math.min(k.most, d.ms)), both: d.both, where: picking === "startup" && all && used().length > 1 && d.n >= all * .7 ? "car" : "" };
+  }
+  function renderPicker() {
+    var slot = picking, kind = kindOf(slot), m = state.using[slot], d = design(m), k = KINDS[kind], most = k.most;
+    document.getElementById("pick-title").textContent = { blinker: "Rear blinkers", front: "Front blinkers", brake: "Brakes", tail: "Taillights", startup: "Startup", back: "DRL switchback" }[slot];
+    document.getElementById("pick-note").textContent = !d ? slot === "front" ? "The same as the back, or one of its own." : "Pick an animation you built in the Studio."
+      : SIGNALS.pauses(d, kind) ? "It never goes dark, so it gets a short pause at the end. That way it really blinks."
+      : SIGNALS.lifts(d, kind) ? "Taillights never go dark, so a little light stays on in between."
+      : kind === "startup" ? "It plays once when the controller gets power, in its own colors."
+      : kind === "back" ? "It plays when a front blinker stops, and brings back the daytime light or your scene."
+      : kind === "brake" ? "It plays once when you brake, then the light stays fully lit." : "Its colors are not used here: this light is always " + (lampOf(slot) === AMBER ? "amber." : "red.");
+    document.getElementById("pick-options").classList.toggle("hidden", !d);
+    if (d) {
+      document.querySelectorAll("[data-option]").forEach(function (box) { [].forEach.call(box.children, function (b) { var on = (b.dataset.v || "") === String(m[box.dataset.option] === true ? 1 : m[box.dataset.option] || ""); b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); }); });
+      var car = m.where === "car";
+      document.getElementById("where-row").classList.toggle("hidden", kind !== "startup"); document.getElementById("both-row").classList.toggle("hidden", car);
+      document.querySelectorAll(".one-light").forEach(function (el) { el.classList.toggle("hidden", !!m.both || car); });
+      document.querySelector("#pick-options .pick-speed-row").classList.toggle("hidden", slot === "front");
+      if (document.activeElement !== pickSpeed) pickSpeed.value = (most - m.ms) / (most - k.least) * 100;
+      pickSpeed.style.setProperty("--at", pickSpeed.value + "%");
+      document.getElementById("pick-speed-text").textContent = speedText(kind, m.ms);
+    }
+    // These are not in the car's pictures, except on a bike that shows its headlights.
+    var alone = kind === "startup" || kind === "back" || slot === "front" && !myFace();
+    document.getElementById("pick-stage").classList.toggle("alone", alone);
+    carRear.classList.toggle("hidden", alone);
+    pickLight.classList.toggle("hidden", !d && !(slot === "front" && design(state.using.blinker)));
+    var box = document.getElementById("pick-list"), lib = library(), now = inStudio(), any = 0;
+    box.innerHTML = "";
+    function add(x, title, sub, pick, on) {
+      var b = designCard(slot, x, title, sub);
+      b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); b.dataset.pick = title;
+      b.addEventListener("click", function () { try { pick(); } catch (e) { toast(e.message); } });
+      box.appendChild(b);
+    }
+    if (slot === "front" && design(state.using.blinker)) add(state.using.blinker, "Same as the back", "", function () { useDesign(null); }, !m);
+    if (now && !lib[RGB.cleanName(now.name)]) {
+      var name = RGB.cleanName(now.name); designs[name] = SIGNALS.studio(now); any++;
+      add(firstUse(name, designs[name], k), name, "Open in the Studio now", function () { useProject(now); }, false);
+    }
+    Object.keys(lib).sort(function (a, b) { return a.localeCompare(b); }).forEach(function (n) {
+      var y = design({ file: n });
+      if (!y) return;
+      any++;
+      add(m && m.file === n ? m : firstUse(n, y.d, k), n, y.d.n + " LEDs", function () { if (!m || m.file !== n) useProject(lib[n]); }, !!m && m.file === n);
+    });
+    // On the controller there is only what it plays, not where the LEDs are.
+    onController.forEach(function (a) {
+      if (lib[a.name] || now && RGB.cleanName(now.name) === a.name) return;
+      any++;
+      add({}, a.name, "On the controller. Open its file here to use it", function () { document.getElementById("pick-file").click(); }, false);
+    });
+    if (!any) box.appendChild(make("p", "hint", "None on this phone yet. Open a file you exported from the Studio."));
+  }
+  document.querySelectorAll("[data-option] button").forEach(function (b) {
+    b.addEventListener("click", function () { var m = state.using[picking], x = {}; x[b.parentNode.dataset.option] = b.dataset.v === "1" ? true : b.dataset.v || ""; useDesign(Object.assign({}, m, x)); });
+  });
+  pickSpeed.addEventListener("input", function () {
+    var m = state.using[picking], k = KINDS[kindOf(picking)], most = k.most;
+    m.ms = Math.round(most - (most - k.least) * pickSpeed.value / 100); save(); sendDesigns();
+    pickSpeed.style.setProperty("--at", pickSpeed.value + "%"); document.getElementById("pick-speed-text").textContent = speedText(kindOf(picking), m.ms);
+  });
+  document.getElementById("pick-file").addEventListener("change", async function () {
+    var file = this.files[0];
+    if (!file) return;
+    try {
+      var p;
+      try { p = JSON.parse(await file.text()); } catch (e) { throw new Error("That is not an animation file."); }
+      if (p && !p.name) p.name = file.name.replace(/\.json$/i, "");
+      useProject(p);
+    } catch (e) { toast(e.message); }
+    this.value = "";
+  });
+  document.getElementById("pick-back").addEventListener("click", function () { showTab("driving"); showBlinker(); });
+  function speedText(kind, t) { return kind === "blinker" ? Math.round(60000 / t) + " blinks a minute" : kind === "brake" ? "fully lit after " + (t / 1000).toFixed(2) + " s" : (kind === "tail" ? "every " : "takes ") + (t / 1000).toFixed(1) + " s"; }
+
+  // How bright a custom light is from a to b (0-1 outwards) on one side, t ms after it began.
+  function mineAt(m, kind, side, t, a, b) { var d = design(m); return d ? SIGNALS.between(d, kind, side, a, b, Math.max(0, t) / (kind === "blinker" ? blinkMs() : m.ms)) : 0; }
 
   // ── My animations ──
   // Two places an animation can be: on the controller, or a Studio file opened
@@ -688,7 +880,10 @@
   var testing = "";          // the test color it shows
 
   var TYPES = { rgb: "5V RGB", rgbw: "5V RGBW", rgb12: "12V RGB" };
-  var SIDES = { none: "", front: "Front", right: "Right side", rear: "Rear", left: "Left side" };
+  // Left and right are the car's own, as from its seats. On a car they are the driver's and the passenger's.
+  function who(left) { return myCar().make === "Bikes" ? left ? "Left" : "Right" : left === (state.wheel !== "right") ? "Driver" : "Passenger"; }
+  function sideName(side) { return side === "left" || side === "right" ? who(side === "left") + " side" : side === "front" ? "Front" : side === "rear" ? "Rear" : ""; }
+  function endName(side, i) { var e = ENDS[side][i]; return (e === "left" || e === "right") && myCar().make !== "Bikes" ? who(e === "left").toLowerCase() + " side" : e; }
   // Where the first LED is, and where it is when the strip is turned around.
   var ENDS = { none: ["start", "end"], front: ["left", "right"], right: ["front", "back"], rear: ["right", "left"], left: ["back", "front"] };
   var JOBS = [[1, "left blinker"], [2, "right blinker"], [4, "brake"], [16, "reverse"], [8, "daytime light"]];
@@ -696,12 +891,13 @@
 
   function renderOutputs() {
     var box = document.getElementById("output-list"), many = !!conn.info.outputs;
+    document.getElementById("setup-card").classList.toggle("hidden", !many);
     box.innerHTML = "";
     conn.outputs.forEach(function (o, n) {
       var row = document.createElement("button"), main = document.createElement("div"), sub = document.createElement("small");
       row.className = "row"; row.dataset.output = n;
-      main.textContent = (n + 1) + (o.name ? "  " + o.name : "");
-      sub.textContent = !o.leds ? "Not used" : [o.leds + " LEDs", TYPES[o.type], SIDES[o.side]].concat(jobsOf(o)).filter(Boolean).join(", ");
+      main.textContent = (n + 1) + (o.name ? "  " + outName(n) : "");
+      sub.textContent = !o.leds ? "Not used" : [o.leds + " LEDs", TYPES[o.type], sideName(o.side)].concat(jobsOf(o)).filter(Boolean).join(", ");
       main.appendChild(sub); row.appendChild(main);
       row.insertAdjacentHTML("beforeend", '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>');
       row.addEventListener("click", function () { output = n; renderOutput(); showTab("output"); });
@@ -727,7 +923,8 @@
     document.getElementById("output-used").classList.toggle("hidden", !o.leds);
     put(ledCountEl, o.leds); put(nameEl, o.name); put(ledTypeEl, o.type); put(ledOrderEl, o.order); put(sideEl, o.side);
     [].forEach.call(ledOrderEl.options, function (x) { x.textContent = x.value + (o.type === "rgbw" ? "W" : ""); });   // white is always last
-    [].forEach.call(flipEl.options, function (x, i) { x.textContent = ENDS[o.side][i]; });
+    [].forEach.call(flipEl.options, function (x, i) { x.textContent = endName(o.side, i); });
+    [].forEach.call(sideEl.options, function (x) { if (x.value !== "none") x.textContent = sideName(x.value); });
     flipEl.value = o.flip ? "1" : "0";
     document.getElementById("job-reverse").classList.toggle("hidden", !(conn.info.jobs & 16));
     document.querySelectorAll("[data-job]").forEach(function (el) { el.checked = !!(o.jobs & Number(el.dataset.job)); });
@@ -784,6 +981,322 @@
     if (testing && conn && conn.info.outputs) { delete conn.outputs[output].look; send("stop", { out: output }); }
     testing = "";
   }
+
+  // ── Set up my lights: connector by connector, tap where it blinks ──
+  // Where lights can be. @ is Driver or Passenger, see who(). name is what the controller keeps, 16 letters at most; jobs as in JOBS.
+  var SPOTS = [
+    { id: "head-l", left: true, name: "@ headlight", side: "front", jobs: 9, at: ["l", 15] },
+    { id: "under-l", left: true, name: "@ underglow", side: "left", jobs: 0, at: ["l", 50] },
+    { id: "tail-l", left: true, name: "@ taillight", side: "rear", jobs: 5, at: ["l", 85] },
+    { id: "under-f", name: "Front underglow", side: "front", jobs: 0, at: ["c", 5] },
+    { id: "head-r", left: false, name: "@ headlight", side: "front", jobs: 10, at: ["r", 15] },
+    { id: "under-r", left: false, name: "@ underglow", side: "right", jobs: 0, at: ["r", 50] },
+    { id: "tail-r", left: false, name: "@ taillight", side: "rear", jobs: 6, at: ["r", 85] },
+    { id: "under-b", name: "Rear underglow", side: "rear", jobs: 0, at: ["c", 95] },
+    { id: "under", text: "Underglow, all around", name: "Underglow", side: "none", jobs: 0 },
+    { id: "heads", name: "Both headlights", side: "front", jobs: 11 },
+    { id: "tails", name: "Both taillights", side: "rear", jobs: 7 },
+    { id: "grille", text: "Grille or bumper", name: "Grille", side: "front", jobs: 0, car: true },
+    { id: "brake", text: "Third brake light", name: "3rd brake light", side: "rear", jobs: 4, car: true },
+    { id: "reverse", name: "Reverse light", side: "rear", jobs: 16, car: true },
+    { id: "inside", name: "Inside", side: "none", jobs: 0, car: true },
+    { id: "wheels", name: "Wheels", side: "none", jobs: 0 },
+    { id: "other", text: "Something else", name: "", side: "none", jobs: 0 }
+  ];
+  var setup = null;          // { n: connector, step, spot, fresh: never set up, put: waits for a yes, was: power before, empty: [connectors] }
+  var setupMap = null;       // the car from above, and where its edges are
+  function spotText(s) { return (s.text || s.name).replace("@", who(s.left)); }
+  function spotName(s) { return s.name.replace("@", who(s.left).replace("Passenger", "Pass.")); }
+  function spots() { var bike = myCar().make === "Bikes"; return SPOTS.filter(function (s) { return !(bike && s.car) && (s.id !== "reverse" || conn && conn.info.jobs & 16); }); }
+  function spotOf(o) {
+    return !o.leds ? null : spots().find(function (s) { return s.name && spotName(s) === o.name; }) || (o.jobs || o.side === "left" || o.side === "right") && spots().find(function (s) { return s.side === o.side && s.jobs === o.jobs; }) || null;
+  }
+  // How far along its side it sits, 0-255 in the order of ENDS, so that two on one side run in the right order.
+  function along(id) { return id === "head-l" || id === "tail-r" ? 0 : id === "head-r" || id === "tail-l" ? 255 : 128; }
+  function does(jobs) {
+    var some = jobs & 3 ? [(jobs & 3) === 3 ? "blinkers" : jobs & 1 ? "left blinker" : "right blinker"] : [];
+    if (jobs & 4) some.push("brakes");
+    if (jobs & 16) some.push("reverse light");
+    var t = "Plays your scenes"; return some.length ? t + ", plus " + some.join(" and ") + "." : t + ".";
+  }
+
+  function startSetup() {
+    if (!conn) return;
+    setup = { n: -1, step: "start", spot: null, was: state.power, empty: [] };
+    showTab("setup"); renderSetup();
+  }
+  // Leaving halfway is fine: what was picked stays, and the lights go back to what they did.
+  function endSetup() {
+    if (!setup) return;
+    var s = setup; setup = null;
+    clearInterval(s.timer);
+    if (!conn) return;
+    if (s.put) { conn.setOutput(s.n, { leds: 0 }); trying(null); }
+    if (s.step !== "start" && s.step !== "done") closeSetup(s);
+    renderOutputs();
+  }
+  function trying(what) { state.trying = what; save(); }
+  function closeSetup(s) {
+    clearInterval(s.timer);
+    if (s.look) { delete conn.outputs[s.n].look; send("stop", { out: s.n }); s.look = false; }
+    // Connectors with nothing on them, as long as another one has LEDs: the controller wants at least one.
+    s.empty.forEach(function (n) { if (used().some(function (i) { return i !== n; })) conn.setOutput(n, { leds: 0 }); });
+    s.empty = [];
+    state.power = s.was; renderPower(); send("set", { power: s.was });
+  }
+  function connector(n) {
+    var o = conn.outputs[n], s = setup, room = conn.info.maxLeds - conn.outputs.reduce(function (sum, x, i) { return sum + (i === n ? 0 : x.leds); }, 0);
+    s.n = n; s.put = false; s.way = null; s.leds = 0; window.scrollTo(0, 0);
+    if (o && room < 1) return connector(n + 1);          // no LEDs left to try it with
+    if (!o) { s.n = conn.outputs.length; s.step = "done"; closeSetup(s); renderSetup(); renderOutputs(); return; }
+    s.fresh = !o.leds || !o.name && !o.jobs && o.side === "none";
+    s.spot = spotOf(o); s.had = s.spot; s.step = "find";
+    // An unused connector needs some LEDs to blink. They go again if nothing is there.
+    if (!o.leds) { s.put = true; trying({ on: conn.info.name, n: n, leds: Math.min(30, room) }); conn.setOutput(n, { leds: Math.min(30, room) }); }
+    send("set", { power: false });             // everything else dark, so that the blinking stands out
+    blink(); s.timer = setInterval(blink, 2700);
+    renderSetup();
+  }
+  function blink() { if (conn && setup) conn.request("out.find", { n: setup.n }).catch(function (e) { toast(e.message); }); }
+  function setupLook(name) {
+    var look = LOOKS.pack(LOOKS.find(name));
+    look.out = setup.n; look.speed = 5; setup.look = true;
+    send("look", look);
+  }
+  function step(name) {
+    var s = setup, o = conn.outputs[s.n];
+    clearInterval(s.timer); s.step = name; window.scrollTo(0, 0);
+    if (name === "count") { s.leds = s.leds || o.leds; setupLook("Pure White"); }      // kept here: the list from the controller can lag behind
+    if (name === "colors") { s.seen = ""; setupLook("Solid Red"); }
+    if (name === "way") { s.way = o.flip ? 1 : 0; conn.setOutput(s.n, { flip: false }); setupLook("Comet"); }
+    renderSetup();
+  }
+  function nextStep() {
+    var s = setup, o = conn.outputs[s.n];
+    if (s.step === "start") return connector(0);
+    if (s.step === "done") return showTab("scenes");
+    if (s.step === "find") {
+      if (s.put) trying(null);
+      s.put = false;
+      if (s.spot !== s.had || s.fresh) conn.setOutput(s.n, Object.assign({ name: spotName(s.spot), side: s.spot.side, jobs: s.spot.jobs & conn.info.jobs }, conn.info.spots ? { spot: along(s.spot.id) } : {}));
+      if (s.fresh) return step("count");
+    }
+    if (s.step === "count") return step("colors");
+    if (s.step === "find" || s.step === "colors") if (s.spot.side !== "none" && (s.leds || o.leds) > 1 && (s.fresh || s.spot !== s.had)) return step("way");
+    if (s.step === "way") conn.setOutput(s.n, { flip: s.way === 1 });
+    if (s.look) { delete o.look; send("stop", { out: s.n }); s.look = false; }
+    clearInterval(s.timer);
+    connector(s.n + 1);
+  }
+  function nothingThere() {
+    var s = setup;
+    clearInterval(s.timer);
+    if (s.step === "find") {
+      if (s.put) { conn.setOutput(s.n, { leds: 0 }); trying(null); } else if (s.fresh) s.empty.push(s.n);
+      s.put = false;
+      return connector(s.n + 1);
+    }
+    if (s.step === "colors") { toast("Try another LED type."); return step("count"); }
+    nextStep();
+  }
+  // Red is on, and this is what they see; then green. The order follows from the two.
+  function saw(color) {
+    var s = setup, o = conn.outputs[s.n];
+    if (!s.seen) { s.seen = color; setupLook("Solid Green"); return renderSetup(); }
+    if (s.seen === color) { toast("The two colors can't be the same. Let's try again."); return step("colors"); }
+    var real = ["", "", ""];
+    real[o.order.indexOf("R")] = s.seen; real[o.order.indexOf("G")] = color;
+    real[o.order.indexOf("B")] = "RGB".replace(s.seen, "").replace(color, "");
+    conn.setOutput(s.n, { order: real.join("") });
+    nextStep();
+  }
+
+  function renderSetup() {
+    var s = setup, o = s && conn && conn.outputs[s.n], all = conn ? conn.outputs.length : 0;
+    if (!s || !conn) return;
+    function put(id, text) { document.getElementById(id).textContent = text; }
+    document.querySelectorAll("#tab-setup [data-step]").forEach(function (el) { el.classList.toggle("hidden", el.dataset.step !== s.step); });
+    document.getElementById("wheel-row").classList.toggle("hidden", myCar().make === "Bikes");
+    document.querySelectorAll("[data-wheel]").forEach(function (b) { b.classList.toggle("active", b.dataset.wheel === state.wheel); });
+    var no = document.getElementById("setup-no"), next = document.getElementById("setup-next"), set = used().length;
+    var text = {
+      start: ["Set up my lights", "Your connectors light up one by one. Tap where on your " + (myCar().make === "Bikes" ? "bike" : "car") + " you see it." + (onController.length ? " If an LED count changes, send your animations again from the Studio." : ""), "", "Start"],
+      find: [s.spot ? spotText(s.spot) : "Where is it blinking?", s.spot ? does(s.spot.jobs) : "Connector " + (s.n + 1) + " is flashing white. Tap the spot.", "Nothing blinks", "Next"],
+      count: ["How many LEDs?", "Keep adding until the last one is white.", "", "Next"],
+      colors: [s.seen ? "And now?" : "What color is it?", "Tap the color you see on your lights.", "None of these", ""],
+      way: ["Which way?", "Watch the light and tap the way it goes.", "", "Next"],
+      done: [set ? "All set" : "Nothing found", set ? "Tap one to change it." : "Check that your lights are plugged in and have power, then try again.", "Start over", "Play a scene"]
+    }[s.step];
+    put("setup-step", s.step === "start" ? all + " connectors" : s.step === "done" ? "" : "Connector " + (s.n + 1) + " of " + all);
+    put("setup-title", text[0]); put("setup-text", text[1]); put("setup-no", text[2]); put("setup-next", text[3]);
+    no.classList.toggle("hidden", !text[2]); next.classList.toggle("hidden", !text[3]);
+    next.disabled = s.step === "find" && !s.spot;
+    mapEl.parentNode.classList.toggle("small", s.step === "count" || s.step === "colors" || s.step === "way");
+    // The spots: around the car, and the rest below it.
+    var on = document.getElementById("setup-spots"), more = document.getElementById("setup-more");
+    on.innerHTML = ""; more.innerHTML = "";
+    if (s.step === "find") spots().forEach(function (p) {
+      var b = make("button", (p.at ? "spot " + p.at[0] : "") + (s.spot === p ? " active" : ""), spotText(p));
+      b.dataset.spot = p.id; b.setAttribute("aria-pressed", String(s.spot === p));
+      if (p.at) b.style.top = p.at[1] + "%";
+      var there = conn.outputs.map(function (x, n) { return n < s.n && spotOf(x) === p ? n + 1 : 0; }).filter(Boolean);
+      if (there.length && p.at) b.appendChild(make("small", "", "Connector " + there.join(", ")));
+      b.addEventListener("click", function () { s.spot = p; renderSetup(); });
+      (p.at ? on : more).appendChild(b);
+    });
+    if (s.step === "count") {
+      if (document.activeElement !== setupLeds) setupLeds.value = s.leds;
+      setupType.value = o.type;
+    }
+    if (s.step === "way") document.querySelectorAll("[data-way]").forEach(function (b, i) {
+      b.textContent = "From " + endName(s.spot.side, i).replace(" side", "") + " to " + endName(s.spot.side, 1 - i).replace(" side", "");
+      b.classList.toggle("active", s.way === i); b.setAttribute("aria-pressed", String(s.way === i));
+    });
+    if (s.step === "done") {
+      var list = document.getElementById("setup-list");
+      list.innerHTML = "";
+      used().forEach(function (n) {
+        var row = make("button", "row"), main = make("div", "", (n + 1) + "  " + outName(n)), x = conn.outputs[n];
+        main.appendChild(make("small", "", x.leds + " LEDs. " + does(x.jobs)));
+        row.appendChild(main);
+        row.insertAdjacentHTML("beforeend", '<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>');
+        row.addEventListener("click", function () { output = n; renderOutput(); showTab("output"); });
+        list.appendChild(row);
+      });
+    }
+  }
+  var setupLeds = document.getElementById("setup-leds"), setupType = document.getElementById("setup-type");
+  Object.keys(TYPES).forEach(function (t) { var x = make("option", "", TYPES[t]); x.value = t; setupType.appendChild(x); });
+  document.getElementById("setup-btn").addEventListener("click", startSetup);
+  document.getElementById("setup-next").addEventListener("click", function () { if (conn && setup) nextStep(); });
+  document.getElementById("setup-no").addEventListener("click", function () { if (!conn || !setup) return; if (setup.step === "done") startSetup(); else nothingThere(); });
+  document.querySelectorAll("[data-wheel]").forEach(function (b) { b.addEventListener("click", function () {
+    if (!conn || !setup || state.wheel === b.dataset.wheel) return;
+    // What was the driver's side is the passenger's now, so the names swap.
+    var had = conn.outputs.map(function (o) { return spots().find(function (s) { return s.left !== undefined && o.leds && spotName(s) === o.name; }); });
+    state.wheel = b.dataset.wheel; save();
+    had.forEach(function (s, n) { if (s) conn.setOutput(n, { name: spotName(s) }); });
+    renderSetup();
+  }); });
+  function setupCount(v) {
+    var most = conn.info.maxLeds - conn.outputs.reduce(function (sum, x, i) { return sum + (i === setup.n ? 0 : x.leds); }, 0);
+    setup.leds = Math.max(1, Math.min(most, v || 1));
+    conn.setOutput(setup.n, { leds: setup.leds });
+    renderSetup();
+  }
+  document.querySelectorAll("[data-add]").forEach(function (b) { b.addEventListener("click", function () { if (conn && setup) { setupLeds.blur(); setupCount(setup.leds + Number(b.dataset.add)); } }); });
+  setupLeds.addEventListener("change", function () { if (conn && setup) { setupLeds.blur(); setupCount(parseInt(setupLeds.value, 10)); } });
+  setupType.addEventListener("change", function () { if (conn && setup) conn.setOutput(setup.n, { type: setupType.value }); });
+  document.querySelectorAll("[data-see]").forEach(function (b) { b.addEventListener("click", function () { if (conn && setup) saw(b.dataset.see); }); });
+  document.querySelectorAll("[data-way]").forEach(function (b, i) { b.addEventListener("click", function () { if (setup) { setup.way = i; renderSetup(); } }); });
+
+  // The car from above, nose up, with light where the connectors are.
+  var mapEl = document.getElementById("setup-canvas");
+  function carFromAbove() {
+    var id = myCar().id;
+    if (setupMap && setupMap.id === id) return setupMap;
+    var m = setupMap = { id: id, img: new Image(), left: [], right: [] };
+    m.img.onload = function () {
+      // Its edges, in 100 steps from the nose to the tail.
+      var c = document.createElement("canvas"), g = c.getContext("2d"); c.width = c.height = 100;
+      g.drawImage(m.img, 0, 0, 100, 100);
+      var px = g.getImageData(0, 0, 100, 100).data;
+      for (var y = 0; y < 100; y++) {
+        var a = -1, b = -1;
+        for (var x = 0; x < 100; x++) if (px[(y * 100 + x) * 4 + 3] > 128) { if (a < 0) a = x; b = x + 1; }
+        if (a >= 0) { m.left.push(a / 100); m.right.push(b / 100); if (m.top === undefined) m.top = y / 100; m.end = (y + 1) / 100; }
+      }
+      m.ready = m.left.length > 10;
+    };
+    m.img.src = "car/top/" + id + ".webp";
+    return m;
+  }
+  // The strips of a spot, each from its first end to its last as in ENDS, on a map with the car at x, y, w, h.
+  function strips(id, m, x, y, w, h) {
+    var bike = myCar().make === "Bikes", nose = bike ? .2 : .045, tail = bike ? .93 : .965;
+    function at(v) { return y + (m.top + (m.end - m.top) * v) * h; }
+    function edge(v, right) { var a = right ? m.right : m.left; return x + a[Math.max(0, Math.min(a.length - 1, Math.round(v * a.length)))] * w; }
+    function across(v, a, b) { var l = edge(v), r = edge(v, true); return [l + (r - l) * a, at(v), l + (r - l) * b, at(v)]; }
+    function along(right, a, b) { var i = (right ? -1 : 1) * 7; return [edge(a, right) + i, at(a), edge(b, right) + i, at(b)]; }
+    var near = bike ? [.3, .48] : [.05, .23];
+    switch (id) {
+      case "head-l": return [across(nose, near[0], near[1])];
+      case "head-r": return [across(nose, 1 - near[1], 1 - near[0])];
+      case "heads": return strips("head-l", m, x, y, w, h).concat(strips("head-r", m, x, y, w, h));
+      case "tail-l": return [across(tail, near[1], near[0])];
+      case "tail-r": return [across(tail, 1 - near[0], 1 - near[1])];
+      case "tails": return strips("tail-r", m, x, y, w, h).concat(strips("tail-l", m, x, y, w, h));
+      case "grille": return [across(nose * .5, .34, .66)];
+      case "brake": return [across(.93, .6, .4)];
+      case "reverse": return [across(.985, .7, .62), across(.985, .38, .3)];
+      case "under-l": return [along(false, .72, .27)];
+      case "under-r": return [along(true, .27, .72)];
+      case "under-f": return [[edge(.05) + 14, at(0) + 8, edge(.05, true) - 14, at(0) + 8]];
+      case "under-b": return [[edge(.95, true) - 14, at(1) - 8, edge(.95) + 14, at(1) - 8]];
+      case "under": return ["under-f", "under-r", "under-b", "under-l"].reduce(function (all, k) { return all.concat(strips(k, m, x, y, w, h)); }, []);
+      case "wheels": return [[false, .14], [true, .14], [false, .74], [true, .74]].map(function (q) { return along(q[0], q[1], q[1] + .1); });
+      case "inside": return [[x + w / 2, at(.42), x + w / 2, at(.6)]];
+    }
+    return [];
+  }
+  function drawMap(now) {
+    if (tab !== "setup" || !setup || !conn) return;
+    var m = carFromAbove(), k = Math.min(3, window.devicePixelRatio || 1), box = mapEl.getBoundingClientRect(), W = Math.round(box.width * k), H = Math.round(box.height * k);
+    if (!W || !H) return;
+    if (mapEl.width !== W || mapEl.height !== H) { mapEl.width = W; mapEl.height = H; }
+    var g = mapEl.getContext("2d"), s = setup;
+    g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, box.width, box.height);
+    if (!m.ready) return;
+    var h = box.height - 72, w = h * m.img.width / m.img.height, x = (box.width - w) / 2, y = 36, list = [];
+    conn.outputs.forEach(function (o, n) {
+      var p = n !== s.n && (n < s.n || s.step === "start" || s.step === "done") && spotOf(o);
+      if (p) list.push({ id: p.id, color: p.jobs & 4 ? "#ff2020" : p.jobs & 27 ? "#ffffff" : "#a35bff", a: s.step === "start" ? .5 : .75 });
+    });
+    if (s.spot && s.step !== "start" && s.step !== "done") {
+      var blinks = s.step === "find", c = s.step === "colors" ? s.seen ? "#25e05a" : "#ff2a2a" : "#ffffff";
+      list.push({ id: s.spot.id, color: c, a: blinks && Math.floor(now / 200) % 2 ? 0 : s.step === "way" ? .16 : 1, run: s.step === "way" ? (now % 1500) / 1500 : -1 });
+    }
+    function light(q, over) {
+      if ((q.id.indexOf("under") === 0 || q.id === "wheels") === over) return;
+      var all = strips(q.id, m, x, y, w, h);
+      function line(p, width, a) {
+        g.globalAlpha = a; g.lineWidth = width; g.strokeStyle = g.shadowColor = q.color; g.lineCap = "round";
+        g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(p[2] + .01, p[3]); g.stroke();
+      }
+      if (q.a) all.forEach(function (p) {
+        if (q.id === "inside") { g.shadowBlur = 40 * k; line(p, 34, q.a * .55); return; }
+        g.shadowBlur = (over ? 16 : 34) * k;
+        for (var i = 0; i < 3; i++) line(p, over ? 4 : 9, q.a);
+        g.shadowBlur = 0;
+        if (q.id.indexOf("head") === 0 && q.a > .3) {            // a headlight throws light ahead
+          var l = Math.min(p[0], p[2]), r = Math.max(p[0], p[2]), to = p[1] - 64, f = g.createLinearGradient(0, p[1], 0, to);
+          f.addColorStop(0, q.color); f.addColorStop(1, "transparent"); g.fillStyle = f; g.globalAlpha = q.a * .28;
+          g.beginPath(); g.moveTo(l, p[1]); g.lineTo(l - 16, to); g.lineTo(r + 16, to); g.lineTo(r, p[1]); g.fill();
+        }
+      });
+      if (q.run >= 0 && all.length) {
+        var u = (s.way === 1 ? 1 - q.run : q.run) * all.length, i = Math.min(all.length - 1, Math.floor(u)), p = all[i], v = u - i;
+        var cx = p[0] + (p[2] - p[0]) * v, cy = p[1] + (p[3] - p[1]) * v;
+        g.shadowBlur = 26 * k; for (i = 0; i < 3; i++) line([cx, cy, cx, cy], over ? 7 : 13, 1);
+      }
+      g.globalAlpha = 1; g.shadowBlur = 0;
+    }
+    list.forEach(function (q) { light(q, false); });
+    g.drawImage(m.img, x, y, w, h);
+    list.forEach(function (q) { light(q, true); });
+  }
+  // A tap on the car picks the nearest spot.
+  mapEl.addEventListener("click", function (e) {
+    if (!setup || setup.step !== "find" || !setupMap || !setupMap.ready) return;
+    var box = mapEl.getBoundingClientRect(), h = box.height - 72, w = h * setupMap.img.width / setupMap.img.height, x = e.clientX - box.left, y = e.clientY - box.top, best = null, far = 60;
+    spots().filter(function (p) { return p.at || p.id === "brake" || p.id === "inside"; }).forEach(function (p) {
+      strips(p.id, setupMap, (box.width - w) / 2, 36, w, h).forEach(function (l) {
+        for (var i = 0; i <= 8; i++) { var d = Math.hypot(l[0] + (l[2] - l[0]) * i / 8 - x, l[1] + (l[3] - l[1]) * i / 8 - y); if (d < far) { far = d; best = p; } }
+      });
+    });
+    if (best) { setup.spot = best; renderSetup(); }
+  });
+
   var connectBtns = document.getElementById("connect-btns");
   connectBtns.querySelectorAll("[data-connect]").forEach(function (b) {
     b.addEventListener("click", function () { connect(b.dataset.connect); });
@@ -808,7 +1321,7 @@
     renderNow();
     renderGroup();
     document.getElementById("power-card").classList.toggle("hidden", !conn);
-    if (conn) renderOutputs(); else { document.getElementById("jobs-note").classList.add("hidden"); if (tab === "output") showTab("settings"); }
+    if (conn) renderOutputs(); else { document.getElementById("jobs-note").classList.add("hidden"); if (tab === "output" || tab === "setup") showTab("settings"); }
     document.getElementById("conn-dot").classList.toggle("connected", !!conn);
     document.getElementById("conn-dot-lg").classList.toggle("connected", !!conn);
     document.getElementById("conn-label").textContent = !conn ? "Disconnected" : conn.kind === "Demo" ? "Demo" : "Connected";
@@ -966,11 +1479,13 @@
     box.innerHTML = "";
     if (!on || !able) return;
     var line = lineUp();
+    box.classList.toggle("two", line.all.length === 2);
     line.all.forEach(function (m, i) {
       var el = document.createElement("div"), n = document.createElement("span"), t = document.createElement("span");
       el.className = "lineup-item" + (m.me ? " me" : "") + (i < line.from || i >= line.from + 4 ? " hidden" : "");
       n.className = "lineup-spot"; n.textContent = m.pos;
-      t.textContent = m.name;
+      t.textContent = m.me || !crewCar(m).known ? m.name : crewCar(m).name;
+      if (m.me || crewCar(m).known) t.appendChild(make("small", "", m.me ? crewCar(m).name : m.name));
       el.appendChild(n); el.appendChild(t);
       box.appendChild(el);
     });
@@ -1010,7 +1525,7 @@
   // ── The car, lit by what is really playing ──
   var RATE = [.25, .4, .6, .8, 1, 1.3, 1.7, 2.1, 2.5, 3];      // the controller's speeds, see rgb_controller.cpp
   var BLINK = 500, OFF = [0, 0, 0];                            // BLINK_PERIOD_MS in firmware/src/config.h
-  var carFront = document.getElementById("car-front"), carRear = document.getElementById("car-rear"), carRow = document.getElementById("car-row");
+  var carFront = document.getElementById("car-front"), carRear = document.getElementById("car-rear"), carRow = document.getElementById("car-row"), carRoom = document.getElementById("car-room"), room = null;
   var cars = { scenes: CAR.Car(carFront), driving: CAR.Car(carRear), friends: CAR.Car(carRow), car: CAR.Car(document.getElementById("car-preview")) };
   var clock = 0, clockAt = 0, demoAt = 0, carLook = null, carKey = "";
 
@@ -1037,23 +1552,41 @@
     var drl = times(rgb(state.drlColor), state.drlStyle === "breathing" ? .62 + .38 * Math.sin(now / 1000 * Math.PI) : 1);
     return function () { return drl; };
   }
-  // The same patterns as drawBlinker() in firmware/src/driving.cpp; p is 0-1 outwards.
-  function blinkerAt(p, t) {
+  // The same patterns as blinkerAt() in firmware/src/driving.cpp; p is 0-1 outwards, and w how much of the light this lamp stands for.
+  // The page to pick one shows just that one.
+  function onlyOne() { return tab === "pick" ? picking : ""; }
+  function faceNow() { var one = onlyOne(); return one && kindOf(one) !== "blinker" ? null : myFace(); }       // brakes are at the back
+  function customOf(kind) {
+    var one = onlyOne(), m = one && kindOf(one) === kind ? state.using[one] || one === "front" && state.using.blinker : styleOf(kind) !== "custom" ? null : kind === "blinker" && myFace() && state.using.front || state.using[kind];
+    return m && design(m) ? m : null;
+  }
+  // Front and back blink together, at the speed of the back.
+  function blinkMs() { var m = styleOf("blinker") === "custom" && state.using.blinker; return m ? m.ms : BLINK; }
+  function blinkTime() { return (state.oneTouchBlinker ? state.blinkerCycles : 3) * blinkMs(); }
+  // side: 0 the car's left, 1 its right; p is 0-1 outwards, and w how much of the light this lamp stands for.
+  function blinkerAt(side, p, t, w) {
+    var m = customOf("blinker"), color = rgb(myFace() ? AMBER : lampOf("blinker"));
+    if (m) return times(color, mineAt(m, "blinker", side, t, p - (w || 0) / 2, p + (w || 0) / 2));
     var phase = t % BLINK / BLINK, on = state.blinkerStyle === "standard" ? phase < .5
       : state.blinkerStyle === "chase" ? Math.abs(p - phase) < .2 : p <= phase / .7;
-    return on ? rgb(state.blinkerColor) : OFF;
+    return on ? color : OFF;
+  }
+  // The brakes, b ms after they came on.
+  function brakeAt(side, p, b, w) {
+    var m = customOf("brake");
+    return m ? times(rgb(RED), mineAt(m, "brake", side, b, p - w / 2, p + w / 2)) : brakeStyle() === "flash" && b < 300 && Math.floor(b / 50) % 2 ? OFF : rgb(RED);
   }
   // The boards in a headlight, seen from the front: every LED on its own, from left to right.
   function headlights(now) {
     var n = myFace().leds, all = conn ? conn.outputs.filter(function (o) { return o.leds; }) : [], list = [], i, t, blinks;
     // An output with the daytime job keeps that light while a scene plays on the rest.
     var at = all.some(function (o) { return o.jobs & 8; }) && state.power && state.drlStyle !== "off" ? daytime(now) : myLight(now), glow = myLight(now);
-    if (tab === "driving") {
+    if (tab === "driving" || onlyOne()) {
       // One tap of the blinker, then the light that was there. Without jobs all lights brake, so these too.
-      blinks = (state.oneTouchBlinker ? state.blinkerCycles : 3) * BLINK; t = (now - demoAt) % (blinks + 3300);
-      if (t < blinks) at = function (i) { return blinkerAt((i < n / 2 ? n / 2 - i - .5 : i - n / 2 + .5) / (n / 2), t); };
+      blinks = onlyOne() ? Infinity : blinkTime(); t = onlyOne() ? now - demoAt : (now - demoAt) % (blinks + 3300);
+      if (t < blinks) at = function (i) { return blinkerAt(i < n / 2 ? 1 : 0, (i < n / 2 ? n / 2 - i - .5 : i - n / 2 + .5) / (n / 2), t); };
       else if (all.length && !all.some(function (o) { return o.jobs & 7; }) && t > blinks + 700 && t < blinks + 2600)
-        at = glow = function () { return state.brakeFlash && t - blinks < 1000 && Math.floor((t - blinks - 700) / 50) % 2 ? OFF : rgb(state.brakeColor); };
+        at = glow = function (i, n) { return brakeAt(i < n / 2 ? 1 : 0, Math.abs((i + .5) / n * 2 - 1), t - blinks - 700, 0); };
     }
     for (i = 0; i < n; i++) list.push(at(i, n));
     if (state.lightsAt !== "both") return list;
@@ -1064,36 +1597,79 @@
     return pairs;
   }
   function lights(now) {
-    if (tab !== "friends" && myFace()) return headlights(now);
+    if (faceNow()) return headlights(now);
     var at = myLight(now), list = [], i, k;
     if (tab === "scenes" || tab === "car") {
       for (i = 0; i < 9; i++) list.push(mean([0, 1, 2, 3].map(function (k) { return at(i * 4 + k, 36); })));
       return list;
     }
-    if (tab === "driving") {
-      // One tap of the blinker, then the brakes, over and over.
-      var blinks = (state.oneTouchBlinker ? state.blinkerCycles : 3) * BLINK, t = (now - demoAt) % (blinks + 3300), b = t - blinks - 700;
-      for (k = 0; k < 2; k++) for (i = 0; i < 3; i++) list.push(t < blinks ? blinkerAt((i + .5) / 3, t) : OFF);
-      list.push(b < 0 || b > 1900 || state.brakeFlash && b < 300 && Math.floor(b / 50) % 2 ? OFF : rgb(state.brakeColor));
+    if (tab === "driving" || onlyOne()) {
+      // One tap of the blinker, then the brakes, over and over. Or just the one that is being picked or made.
+      var only = onlyOne() && kindOf(onlyOne()), t = now - demoAt, blinks = blinkTime(), b, tail = OFF, tails = null;
+      if (only === "blinker") blinks = Infinity;
+      else if (only) { blinks = -700; t = only === "brake" ? t % 2600 : -1e9; }
+      else t %= blinks + 3300;
+      b = t - blinks - 700;
+      var braking = only !== "tail" && b >= 0 && b <= 1900, mine = customOf("tail"), calm = only === "tail" || !only && state.tailStyle !== "off";
+      if (calm) tails = function (p, side) { return times(rgb(RED), TAIL * (mine ? mineAt(mine, "tail", side || 0, now, p - 1 / 6, p + 1 / 6) : 1)); };
+      // Three lamps a side, from the middle outwards, and one for the whole brake light.
+      for (k = 0; k < 2; k++) for (i = 0; i < 3; i++) {
+        var p = (i + .5) / 3;
+        list.push(t >= 0 && t < blinks ? blinkerAt(k, p, t, 1 / 3) : braking && customOf("brake") && b < customOf("brake").ms ? brakeAt(k, p, b, 1 / 3) : tails && !braking ? tails(p, k) : OFF);
+      }
+      list.push(braking ? brakeAt(0, .5, b, 1) : tails && !(t >= 0 && t < blinks) ? times(mean([tails(.17), tails(.5), tails(.83)]), .6) : OFF);
       list.push(times(mean([0, 1, 2, 3, 4, 5, 6, 7].map(function (k) { return at(k, 8); })), .85));
       return list;
     }
-    var line = lineUp(), n = line.all.length, shown = Math.min(4, n), look = playingLook(), parts = { 2: 4, 3: 3, 4: 2 }[shown];
-    for (var v = 0; v < shown; v++) for (i = 0; i < parts; i++) {
-      var some = [];
-      for (k = Math.floor(i * CAR_LEDS / parts); k < Math.ceil((i + 1) * CAR_LEDS / parts); k++)
-        some.push(look && state.power ? groupDot(look.draw, look, group.mode, line.from + v, n, k, Math.floor(clock)) : at(k, CAR_LEDS));
-      list.push(mean(some));
-    }
     return list;
   }
+  // ── Friends: everyone's car, in one showroom ──
+  // Each controller passes on a short text that says what its owner drives: picture, paint, rims, their color, and where the lights are.
+  function carText() { return [myCar().id, state.paint.slice(1), state.rims, state.rimColor.slice(1), state.lightsAt].join(","); }
+  function tellCar() {
+    if (!conn || !group || group.car === undefined || group.car === carText()) return;      // older controllers don't pass it on
+    group.car = carText(); send("sync", { car: group.car });
+  }
+  function crewCar(m) {
+    var t = (m.me ? carText() : String(m.car || "")).split(","), known = carById(t[0]), c = known || carById("front");
+    function color(v) { return known && /^[0-9a-f]{6}$/i.test(v || "") ? "#" + v.toLowerCase() : ""; }
+    var paint = color(t[1]), boards = !!c.face && t[4] !== "under";
+    return { known: !!known, name: c.name, boards: boards, under: !boards || t[4] === "both",
+      look: { view: boards ? c.face.both.id : c.id, paint: !c.coat && paint === GRAPHITE ? "" : paint, rims: known && RIMS.some(function (r) { return r[0] === t[2]; }) ? t[2] : "", rimColor: color(t[3]) } };
+  }
+  function crewLights(now, line, shown) {
+    var look = playingLook(), at = myLight(now), n = line.all.length;
+    // Lamp i of parts, on the car in place v: what the LEDs along that part of it show.
+    function lamp(v, i, parts) {
+      var some = [];
+      for (var k = Math.floor(i * CAR_LEDS / parts); k < Math.ceil((i + 1) * CAR_LEDS / parts); k++)
+        some.push(look && state.power ? groupDot(look.draw, look, group.mode, line.from + v, n, k, Math.floor(clock)) : at(k, CAR_LEDS));
+      return mean(some);
+    }
+    return shown.map(function (c, v) {
+      var list = [], i;
+      if (!c.boards) for (i = 0; i < 9; i++) list.push(lamp(v, i, 9));
+      else for (i = 0; i < 9; i++) list.push(i < 4 ? lamp(v, i, 4) : c.under ? lamp(v, i - 4, 5) : OFF);
+      return list;
+    });
+  }
   function drawCar() {
-    var car = cars[tab], now = performance.now();
+    var car = cars[onlyOne() ? "driving" : tab], now = performance.now();
     clock += Math.min(200, now - clockAt) * RATE[state.speed - 1]; clockAt = now;
-    if (!car || document.hidden || lent || tab !== "scenes" && tab !== "car" && window.scrollY > 420) return;
+    if (!car || document.hidden || lent || tab !== "scenes" && tab !== "car" && !onlyOne() && window.scrollY > 420) return;
     var together = tab === "friends" && !!conn && state.friendSync && state.syncCode > 0 && group && group.mates && group.mates.length > 0;
     var level = state.brightness ? .25 + state.brightness / 100 * .95 : 0;
-    if (tab === "friends" && !together) {
+    if (tab === "friends" && carRoom.classList.contains("hidden") === together) {
+      carRow.classList.toggle("hidden", together); carRoom.classList.toggle("hidden", !together);
+    }
+    if (tab === "friends" && together) {
+      var line = lineUp(), shown = line.all.slice(line.from, line.from + 4).map(crewCar);
+      room = room || CAR.Room(carRoom);
+      room.show(shown.map(function (c) { return c.look; }));
+      room.draw(crewLights(now, line, shown), level);
+      return;
+    }
+    if (tab === "friends") {
       // On my own: just my car.
       car.show(myView().id);
       var at = myLight(now), mine = myFace() ? headlights(now) : [];
@@ -1101,13 +1677,15 @@
       car.draw(mine, level);
       return;
     }
-    car.show(tab !== "friends" && myFace() || tab === "scenes" || tab === "car" ? myView().id : tab === "driving" ? myCar().back || "rear" : "row" + Math.min(4, 1 + group.mates.length));
-    car.draw(lights(now), tab === "driving" ? 1 : level);
+    var rear = tab === "driving" || !!onlyOne();
+    car.show(!rear || faceNow() ? myView().id : myCar().back || "rear");
+    car.draw(lights(now), rear ? 1 : level);
   }
-  (function frame() { requestAnimationFrame(frame); if (performance.now() - clockAt > 30) drawCar(); })();
+  (function frame() { requestAnimationFrame(frame); if (performance.now() - clockAt > 30) { drawCar(); drawMap(performance.now()); drawDesigns(performance.now()); } })();
 
   // ── Your car ──
-  function myCar() { return GARAGE.find(function (c) { return c.id === state.car || c.was && c.was === state.car; }) || GARAGE.find(function (c) { return c.id === "front"; }); }
+  function carById(id) { return GARAGE.find(function (c) { return c.id === id || c.was && c.was === id; }); }
+  function myCar() { return carById(state.car) || carById("front"); }
   // Its headlight boards, for bikes that have them, unless the lights are only under it. And the picture that shows them.
   function myFace() { var c = myCar(); return c.face && state.lightsAt !== "under" ? c.face : null; }
   function myView() { var f = myFace(); return f ? state.lightsAt === "both" ? f.both : f : myCar(); }
@@ -1125,7 +1703,7 @@
     img.loading = "lazy"; img.alt = ""; img.width = 104; img.height = 56; img.src = "car/small/" + c.id + ".jpg";
     text.appendChild(make("small", "", c.years));
     el.appendChild(img); el.appendChild(text);
-    el.addEventListener("click", function () { state.car = c.id; save(); renderCar(); renderPaint(); renderRims(); renderLights(); });
+    el.addEventListener("click", function () { state.car = c.id; save(); renderCar(); renderPaint(); renderRims(); renderLights(); tellCar(); });
     document.getElementById("car-list").appendChild(el);
     g.items.push({ c: c, el: el });
   });
@@ -1155,7 +1733,7 @@
     ["Yellow", "#e8b40a"], ["Lime", "#86b81a"], ["Racing green", "#0f4a2a"], ["Turquoise", "#0f9c9a"], ["Sky blue", "#5a9ccc"], ["Blue", "#1648b8"], ["Navy", "#0c1c4a"], ["Purple", "#5a2a9a"], ["Pink", "#d84a86"]];
   var paintBox = document.getElementById("paints"), ownPaint = make("input");
   function usePaint(hex) {
-    state.paint = hex; save(); renderPaint();
+    state.paint = hex; save(); renderPaint(); tellCar();
   }
   PAINTS.forEach(function (p) {
     var el = make("button", "paint"), ball = make("i");
@@ -1193,7 +1771,7 @@
     ["hex", "Hex", "LagzDesign", "Concept car Rim", "e36860f9f8de4d8e8429cb07007142f2"], ["steel", "Steelies", "abbasrameez12", "Rim 3D models", "ee376006aa21464fb21025edb7c9b703"]];
   var RIM_COLORS = [["As they come", ""], ["Silver", "#c4c6ca"], ["Gunmetal", "#4a4d54"], ["Black", "#101013"], ["White", "#f0f1f2"], ["Gold", "#c08a2c"], ["Bronze", "#80522a"], ["Red", "#b8101a"], ["Blue", "#1648b8"]];
   var rimStyles = document.getElementById("rim-styles"), rimColors = document.getElementById("rim-colors"), ownRim = make("input");
-  function useRims(style, hex) { state.rims = style; state.rimColor = hex; save(); renderRims(); }
+  function useRims(style, hex) { state.rims = style; state.rimColor = hex; save(); renderRims(); tellCar(); }
   function choice(box, name, look, use) {
     var el = make("button", "paint"); el.appendChild(look); el.appendChild(make("span", "", name)); el.addEventListener("click", use); box.appendChild(el); return el;
   }
@@ -1232,7 +1810,7 @@
     var el = make("button", "light-item"), img = make("img"), text = make("span", "", l[1]);
     el.dataset.lights = l[0]; img.alt = ""; img.width = 104; img.height = 56; text.appendChild(make("small"));
     el.appendChild(img); el.appendChild(text); lightsList.appendChild(el);
-    el.addEventListener("click", function () { state.lightsAt = l[0]; save(); renderLights(); });
+    el.addEventListener("click", function () { state.lightsAt = l[0]; save(); renderLights(); tellCar(); });
   });
   function renderLights() {
     var c = myCar(), at = c.face ? state.lightsAt : "under";

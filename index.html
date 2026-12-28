@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>RGB Controller</title>
-<link rel="stylesheet" href="style.css?v=b7e08b81">
+<link rel="stylesheet" href="style.css?v=47119971">
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -75,17 +75,30 @@
         <h1>Blinkers</h1>
         <p class="hint hidden" id="jobs-note"></p>
         <div class="tabs" id="blinker-tabs" role="group" aria-label="Blinker animation">
-          <button data-blinker="sequential">Sweep</button><button data-blinker="standard">Flash</button><button data-blinker="chase">Chase</button>
+          <button data-blinker="sequential">Sweep</button><button data-blinker="standard">Flash</button><button data-blinker="chase">Chase</button><button data-blinker="custom">Custom</button>
         </div>
-        <label class="row" for="blinker-color">Color<span class="value"><span class="color-label" id="blinker-color-label">#FF8800</span><input type="color" id="blinker-color" value="#ff8800"></span></label>
+        <div class="mine hidden" id="blinker-mine"></div>
+        <div class="row" id="rear-row">Color at the back<div class="tabs" id="rear-tabs" role="group" aria-label="Blinker color at the back"><button data-rear="amber">Amber</button><button data-rear="red">Red</button></div></div>
         <div class="row"><div>One-touch blinker<small>Tap once for automatic blinks</small></div><label class="toggle"><input type="checkbox" id="one-touch-blinker" aria-label="One-touch blinker" checked><span class="toggle-track"></span></label></div>
         <div class="row" id="blinker-cycles-wrap">Blinks per tap
           <div class="segment-btns" id="blinker-cycles" role="group" aria-label="Blinks per tap"><button class="seg-btn active" data-val="3">3</button><button class="seg-btn" data-val="4">4</button></div>
         </div>
 
         <h2>Brakes</h2>
-        <label class="row" for="brake-color">Color<span class="value"><span class="color-label" id="brake-color-label">#FF0000</span><input type="color" id="brake-color" value="#ff0000"></span></label>
-        <div class="row"><div>Triple flash<small>Three quick flashes when braking, then solid</small></div><label class="toggle"><input type="checkbox" id="brake-flash" aria-label="Triple brake flash" checked><span class="toggle-track"></span></label></div>
+        <div class="tabs" id="brake-tabs" role="group" aria-label="Brake animation">
+          <button data-brake="solid">Solid</button><button data-brake="flash">Triple flash</button><button data-brake="custom">Custom</button>
+        </div>
+        <div class="mine hidden" id="brake-mine"></div>
+
+        <div id="tail-part">
+          <h2>Taillights</h2>
+          <div class="tabs" id="tail-tabs" role="group" aria-label="Taillight animation">
+            <button data-tail="off">Off</button><button data-tail="on">On</button><button data-tail="custom">Custom</button>
+          </div>
+          <div class="mine hidden" id="tail-mine"></div>
+          <p class="hint">Dim red at the back, also while a scene plays on the rest. The brakes shine over it.</p>
+        </div>
+        <p class="hint">Front blinkers are always amber, and brakes and taillights always red.</p>
 
         <h2>Startup and daytime</h2>
         <div class="row"><label for="startup-anim">Startup animation</label>
@@ -95,8 +108,10 @@
             <option value="sequential" selected>Fill</option>
             <option value="flash">Flash</option>
             <option value="rainbow">Rainbow</option>
+            <option value="custom" id="startup-custom">Custom</option>
           </select>
         </div>
+        <div class="mine hidden" id="startup-mine"></div>
         <div class="row"><label for="drl-style">Daytime lights<small>When nothing is playing</small></label>
           <select id="drl-style">
             <option value="off" selected>Off</option>
@@ -105,13 +120,38 @@
           </select>
         </div>
         <label class="row" for="drl-color">Startup and daytime color<span class="value"><span class="color-label" id="drl-color-label">#FFFFFF</span><input type="color" id="drl-color" value="#ffffff"></span></label>
+        <div id="back-part">
+          <div class="row"><div>DRL switchback<small>Daytime light returning after a blinker</small></div><div class="tabs" id="back-tabs" role="group" aria-label="Switchback animation"><button data-back="off">Off</button><button data-back="custom">Custom</button></div></div>
+          <div class="mine hidden" id="back-mine"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== PICK the design of a custom blinker, brake or taillight, opened from Driving ===== -->
+    <section class="tab-content" id="tab-pick">
+      <div class="pick-stage" id="pick-stage"><canvas class="light" id="pick-light" role="img" aria-label="The light, LED by LED"></canvas></div>
+      <div class="page">
+        <button class="back" id="pick-back"><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Driving</button>
+        <h1 id="pick-title"></h1>
+        <p class="hint" id="pick-note" aria-live="polite"></p>
+        <div id="pick-list"></div>
+        <div class="btn-row"><label class="btn" for="pick-file">Open a Studio file</label><input type="file" id="pick-file" class="sr" accept=".json,application/json"></div>
+        <div id="pick-options">
+          <h2>How it plays</h2>
+          <div class="row" id="where-row">It plays on<div class="tabs" data-option="where"><button data-v="">Back</button><button data-v="front">Front</button><button data-v="car">Whole car</button></div></div>
+          <div class="row" id="both-row">This design shows<div class="tabs" data-option="both"><button data-v="">One light</button><button data-v="1">Both</button></div></div>
+          <div class="row one-light">Outside of the car is on its<div class="tabs" data-option="flip"><button data-v="1">Left</button><button data-v="">Right</button></div></div>
+          <div class="row one-light">Your two boards are<div class="tabs" data-option="same"><button data-v="">Mirrored</button><button data-v="1">Identical</button></div></div>
+          <div class="row pick-speed-row"><label for="pick-speed">Speed<span class="value" id="pick-speed-text"></span></label><input type="range" id="pick-speed" min="0" max="100"></div>
+        </div>
       </div>
     </section>
 
     <!-- ===== FRIENDS TAB ===== -->
     <section class="tab-content" id="tab-friends">
       <div class="row-car">
-        <canvas class="car wide" id="car-row" role="img" aria-label="Your line-up, lit by the show you share"></canvas>
+        <canvas class="car wide" id="car-row" role="img" aria-label="Your car, lit by what is playing"></canvas>
+        <canvas class="car hidden" id="car-room" role="img" aria-label="Your line-up in a showroom, lit by the show you share"></canvas>
         <div id="lineup" class="lineup"></div>
       </div>
       <div class="page">
@@ -174,7 +214,9 @@
 
         <div class="hidden" id="power-card">
           <h2>Outputs</h2>
-          <p class="hint" id="outputs-hint">Each connector on your controller. Tap one to set what is plugged in.</p>
+          <div id="setup-card"><p class="hint">Each connector blinks in turn, and you tap where you see it.</p>
+            <button class="btn btn-primary btn-full" id="setup-btn">Set up my lights</button></div>
+          <p class="hint" id="outputs-hint">Tap a connector to set what is plugged in yourself.</p>
           <div id="output-list"></div>
 
           <h2>Power</h2>
@@ -188,7 +230,7 @@
         </div>
 
         <h2>About</h2>
-        <div class="row">App version<span class="value" id="app-build">fdb4fb</span></div>
+        <div class="row">App version<span class="value" id="app-build">150a8b</span></div>
         <div class="row">Firmware<span class="value" id="firmware-ver">--</span></div>
         <div class="row">Controller<span class="value" id="hw-name">--</span></div>
         <button class="row" id="credits-btn">Credits<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -206,7 +248,7 @@
         <input type="search" id="car-search" class="car-search" placeholder="Search make or model" aria-label="Search cars" autocomplete="off">
         <div id="car-list"></div>
         <p class="hint hidden" id="car-empty">No car matches that yet.</p>
-        <p class="hint">Your car shows on Scenes and Driving. Friend line-ups show the Golf for now.</p>
+        <p class="hint">Your car shows on Scenes and Driving, and to friends you sync with.</p>
         </div>
         <div id="part-paint" class="hidden">
           <div class="paints" id="paints" role="group" aria-label="Paint color"></div>
@@ -222,6 +264,30 @@
           <div id="lights-list" role="group" aria-label="Where your lights are"></div>
           <p class="hint">Pick where the lights are on yours. Scenes and Driving show them there.</p>
         </div>
+      </div>
+    </section>
+
+    <!-- ===== SET UP MY LIGHTS, opened from Settings: the script changes it for every step ===== -->
+    <section class="tab-content plain" id="tab-setup">
+      <div class="page">
+        <span class="setup-step" id="setup-step"></span><button class="back" id="setup-back"><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Settings</button>
+        <h1 id="setup-title"></h1>
+        <p class="hint" id="setup-text" aria-live="polite"></p>
+        <div class="setup-map"><canvas id="setup-canvas" role="img" aria-label="Your car from above"></canvas><div id="setup-spots"></div></div>
+        <div data-step="start">
+          <div class="row" id="wheel-row">Steering wheel
+            <div class="tabs" id="wheel"><button data-wheel="">Left</button><button data-wheel="right">Right</button></div>
+          </div>
+        </div>
+        <div class="setup-more" id="setup-more" data-step="find"></div>
+        <div data-step="count">
+          <div class="setup-count"><button data-add="-10">&minus;10</button><button data-add="-1">&minus;1</button><input type="number" id="setup-leds" inputmode="numeric" min="1" max="800" aria-label="Number of LEDs"><button data-add="1">+1</button><button data-add="10">+10</button></div>
+          <div class="row"><label for="setup-type">LED type</label><select id="setup-type"></select></div>
+        </div>
+        <div class="setup-colors" data-step="colors"><button data-see="R"><i style="background:#ff2a2a"></i>Red</button><button data-see="G"><i style="background:#25e05a"></i>Green</button><button data-see="B"><i style="background:#3a6bff"></i>Blue</button></div>
+        <div class="setup-ways" data-step="way"><button class="btn" data-way="0"></button><button class="btn" data-way="1"></button></div>
+        <div id="setup-list" data-step="done"></div>
+        <div class="setup-foot"><button class="btn" id="setup-no"></button><button class="btn btn-primary" id="setup-next"></button></div>
       </div>
     </section>
 
@@ -324,9 +390,10 @@
 
 <script src="effects.js?v=5d7e1040"></script>
 <script src="looks.js?v=4eb38445"></script>
+<script src="signals.js?v=2e49fb58"></script>
 <script src="controller.js?v=bd93b52b"></script>
-<script src="garage.js?v=a423d244"></script>
-<script src="car.js?v=a7d632df"></script>
-<script src="app.js?v=d46dc70e"></script>
+<script src="garage.js?v=27fad69b"></script>
+<script src="car.js?v=be65bfea"></script>
+<script src="app.js?v=5eaf0e56"></script>
 </body>
 </html>

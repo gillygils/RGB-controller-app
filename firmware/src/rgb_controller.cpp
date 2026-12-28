@@ -67,6 +67,7 @@ static_assert(offsetof(Settings, power) == SETTINGS_1_1_SIZE, "older saved setti
 static_assert(offsetof(Settings, out) == SETTINGS_1_5_SIZE, "older saved settings would be misread");
 static_assert(offsetof(Settings, car) == SETTINGS_1_7_SIZE, "older saved settings would be misread");
 static_assert(offsetof(Settings, brakeStyle) == SETTINGS_1_8_SIZE, "older saved settings would be misread");
+static_assert(offsetof(Settings, tailLevel) == SETTINGS_1_9_SIZE, "older saved settings would be misread");
 
 // ------------------------------------------------------------- helpers
 static void toHex(CRGB c, char* out) { snprintf(out, 8, "#%02x%02x%02x", c.r, c.g, c.b); }
@@ -742,8 +743,12 @@ void controllerBegin(uint32_t now, const char* deviceName) {
     }
     if (S.rev < 3) {         // the brake got more styles
         S.brakeStyle = S.driving.oldBrakeFlash ? BRAKE_FLASH : BRAKE_SOLID;
-        S.home = S.brightness;
         S.rev = 3;
+        saveDue = true; changedAt = now;
+    }
+    if (S.rev < 4) {         // our own brightness, apart from the one shared with friends
+        S.home = S.brightness;
+        S.rev = 4;
         saveDue = true; changedAt = now;
     }
     S.show = false;          // nobody should drive off with it still on

@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <FastLED.h>
 
-#define FW_VERSION         "1.9.0"
+#define FW_VERSION         "1.9.1"
 #define PROTO_VERSION      2
 
 // ---------------------------------------------------------------- pins
@@ -183,12 +183,14 @@ struct Settings {
     uint8_t tailStyle = TAIL_OFF;  // on the outputs with the brake job
     bool rearRed = false;          // blinkers at the rear: red instead of amber
     bool back = false;             // our own way for the daytime light to return after a blinker
+    uint8_t spot[OUTPUTS] = { 128, 128, 128, 128, 128, 128, 128, 128 };   // where on its side, 0-255 in lap order
     uint8_t tailLevel = 50;        // percent, whatever the brightness is; the brake is 100
     uint8_t home = 80;             // our own brightness, for lights that friends can't change
     bool show = false;             // every light plays along, also with friends. Off after a restart
-    uint8_t spot[OUTPUTS] = { 128, 128, 128, 128, 128, 128, 128, 128 };   // where on its side, 0-255 in lap order
+    uint8_t pad3 = 0;
 };
 #define SETTINGS_1_1_SIZE 68       // what firmware 1.1 and 1.2 saved
 #define SETTINGS_1_5_SIZE 132
 #define SETTINGS_1_7_SIZE 760
 #define SETTINGS_1_8_SIZE 824
+#define SETTINGS_1_9_SIZE 836

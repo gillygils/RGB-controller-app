@@ -231,6 +231,7 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bo
 
 /* ── Choices ── */
 .tabs { display: flex; gap: 22px; margin: 4px 0 6px; }
+.row .tabs { flex: none; gap: 18px; }
 .tabs button, .seg-btn { min-height: 46px; color: var(--muted); }
 .tabs button.active { color: #fff; font-weight: 600; }
 .segment-btns { display: flex; gap: 6px; }
@@ -253,11 +254,14 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bo
 .conn-line { display: flex; align-items: center; gap: 9px; padding: 6px 0 20px; font-size: .95rem; color: var(--muted); }
 
 /* ── Friends ── */
-.row-car { position: relative; }
+.row-car { position: relative; display: flow-root; }
 .car.wide { height: calc(clamp(200px, 31vh, 265px) + var(--safe-top)); }
-.lineup { position: absolute; left: 3%; right: 3%; bottom: 10px; display: flex; text-align: center; font-size: .95rem; color: var(--muted); }
+#car-room { height: calc(min(66vw, 42vh, 430px) + var(--safe-top)); margin-bottom: 20px; }
+.lineup { position: absolute; left: 3%; right: 3%; bottom: 6px; display: flex; text-align: center; font-size: .95rem; color: var(--muted); }
+.lineup.two { left: 10%; right: 12%; }
 .lineup-item { flex: 1 1 0; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lineup-item.me { color: #fff; font-weight: 600; }
+.lineup-item small { margin: 0; font-size: .78rem; overflow: hidden; text-overflow: ellipsis; }
 .lineup-spot { display: none; }
 #tab-friends h1 { margin-top: 8px; }
 .mode-item { display: grid; grid-template-columns: 116px 1fr; align-items: center; gap: 16px; width: 100%; min-height: 48px; color: var(--muted); }
@@ -346,3 +350,47 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bo
   font-size: .95rem;
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ── Set up my lights ── */
+.setup-step { float: right; line-height: 44px; font-size: .95rem; font-weight: 400; color: var(--muted); }
+.in-setup .power-btn { visibility: hidden; }
+#tab-setup .hint { min-height: 1.8em; padding-bottom: 0; }
+.setup-map { position: relative; height: clamp(270px, 42vh, 350px); margin: 0 calc(var(--gutter) * -1); }
+.setup-map.small { height: clamp(215px, 34vh, 300px); }
+.setup-map canvas { width: 100%; height: 100%; display: block; }
+.spot { position: absolute; transform: translateY(-50%); width: 104px; min-height: 50px; font-size: .95rem; line-height: 1.25; color: var(--muted); }
+.spot.l { left: var(--gutter); text-align: left; }
+.spot.r { right: var(--gutter); text-align: right; }
+.spot.c { left: 50%; width: 180px; min-height: 40px; transform: translate(-50%, -50%); text-align: center; }
+.spot.active, .setup-more .active { color: #fff; font-weight: 600; }
+.spot small { margin: 0; color: var(--green); }
+.setup-more { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px; }
+.setup-more button { min-height: 44px; padding: 0 13px; border-radius: 22px; background: var(--surface); color: #d5d6db; font-size: .95rem; }
+.setup-more .active, .setup-ways .active { background: #fff; color: #000; }
+.setup-count { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 0; }
+.setup-count button { flex: none; width: 54px; height: 54px; border-radius: 50%; background: var(--surface); font-weight: 600; text-align: center; }
+.setup-count input { flex: 1; width: 0; height: 64px; border: 0; background: none; font-size: 2.6rem; font-weight: 600; text-align: center; }
+.setup-colors { display: flex; justify-content: space-around; padding: 4px 0; }
+.setup-colors button { padding: 6px 14px; text-align: center; font-weight: 600; }
+.setup-colors i { display: block; width: 68px; height: 68px; margin: 0 auto 6px; border-radius: 50%; }
+.setup-ways { display: grid; gap: 8px; padding: 8px 0; }
+.setup-foot { position: sticky; z-index: 5; bottom: var(--nav); display: flex; gap: 8px; margin-top: 10px; padding: 10px 0 12px; background: linear-gradient(transparent, #000 14px); }
+.setup-foot .btn:disabled { opacity: .35; }
+
+/* ── The design of a custom blinker, brake or taillight ── */
+.mine { display: block; padding: 0 0 6px; }
+.design { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 84px; border-top: 1px solid var(--line); }
+.design:first-child { border-top: 0; }
+.design canvas { flex: none; width: 132px; height: 64px; border-radius: 12px; background: #0b0b0d; }
+.design span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.design.active { font-weight: 600; }
+.design.active::after { content: ""; flex: none; width: 9px; height: 17px; margin: -5px 8px 0 auto; border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+.light { display: block; width: 100%; height: 150px; }
+.pick-stage { position: sticky; z-index: 5; top: 0; background: #000; }
+#pick-stage .car { height: calc(clamp(130px, 22vh, 190px) + var(--safe-top)); }
+#pick-stage .light { height: clamp(96px, 16vh, 140px); }
+#pick-stage.alone { padding-top: calc(var(--bar) + 6px); }
+#pick-stage.alone .light { height: clamp(130px, 22vh, 190px); }
+#tab-pick .hint { padding-bottom: 4px; }
+.pick-speed-row { display: block; }
+.pick-speed-row .value { float: right; }
