@@ -744,6 +744,19 @@ function fakePorts(ids) {
       await until("listed", async () => /Night Drive/.test(await ph.textContent("#anim-list"))); assert(!(await ph.isVisible("#welcome"))); assert.strictEqual(await ph.textContent("#now-name"), "Night Drive", "connecting shows what the controller plays, and doesn't change it");
       await ph.click("[data-scene=Fire]"); await until("scene active", () => ph.locator("[data-scene=Fire].active").count());
       await ph.click("[data-cat=Mine]"); await ph.click(".anim-main"); await until("playing", async () => /Playing/.test(await ph.textContent("#anim-list")));
+      // My own blinker: from one of the starts, painted, refused while nobody could read it, then saved and remembered.
+      await ph.click("[data-tab=driving]"); await ph.click("[data-blinker=custom]"); await ph.click("#blinker-mine [data-what=new]"); await ph.click("#maker-starts >> text=Close in");
+      const cell = (y, x) => ph.locator("#maker-grid .maker-row").nth(y).locator("i").nth(x), rows = () => ph.evaluate(() => [...document.querySelectorAll("#maker-grid .maker-row")].map(r => [...r.children].map(c => c.dataset.v).join("")));
+      assert.strictEqual((await rows())[0], "30000003"); await cell(0, 3).click(); assert.strictEqual((await rows())[0], "30030003"); await ph.click("[data-brush='1']"); await cell(0, 4).click(); assert.strictEqual((await rows())[0], "30031003");
+      const [a, z] = [await cell(0, 0).boundingBox(), await cell(0, 7).boundingBox()]; await ph.mouse.move(a.x + 8, a.y + 8); await ph.mouse.down(); await ph.mouse.move(z.x + 8, z.y + 8, { steps: 9 }); await ph.mouse.up(); assert.strictEqual((await rows())[0], "11111111");
+      while ((await rows()).length > 6) await ph.click("#maker-less"); assert(/dark/.test(await ph.textContent("#maker-note")) && await ph.isDisabled("#maker-save"));
+      await ph.click("#maker-more"); for (let x = 0; x < 8; x++) { await ph.click("[data-brush='3']"); await cell(6, x).click(); } assert.strictEqual((await rows())[6], "00000000"); assert(/100 blinks a minute/.test(await ph.textContent("#maker-speed-text")));
+      await ph.fill("#maker-name", "Galaxie"); if (shots) await ph.screenshot({ path: shots + "/phone-maker.png" }); await ph.click("#maker-save"); assert.strictEqual(await ph.textContent("#blinker-mine .chip.active"), "Galaxie");
+      assert(await ph.evaluate(() => document.getElementById("car-rear").parentNode.id === "tab-driving"), "the car is back on Driving");
+      await ph.click("[data-brake=custom]"); await ph.click("[data-tail=custom]"); await ph.click("[data-rear=red]"); await ph.reload(); await ph.click("[data-tab=driving]");
+      assert.strictEqual(await ph.textContent("#blinker-mine .chip.active"), "Galaxie"); assert(await ph.isVisible("#brake-mine") && await ph.isVisible("#tail-mine")); assert.strictEqual(await ph.locator("[data-rear=red].active").count(), 1);
+      await ph.click("#blinker-mine [data-what=edit]"); await ph.click("#maker-delete"); assert(!(await ph.isVisible("#blinker-mine"))); await ph.click("[data-brake=flash]"); await ph.click("[data-tail=off]");
+      await ph.click("[data-tab=settings]"); await ph.click("[data-connect=Demo]"); await until("demo again", async () => /Demo controller/.test(await ph.textContent("#conn-device")));
       // Friends: just my car until someone is there, then everyone's car in the showroom.
       await ph.click("[data-tab=scenes]"); await ph.click("[data-cat=All]"); await ph.click("[data-scene=Fire]"); await ph.click("[data-tab=friends]"); assert(await ph.isVisible("#car-row") && !(await ph.isVisible("#car-room")));
       await ph.click(".toggle:has(#friend-sync)"); await ph.click("#share-code-btn");

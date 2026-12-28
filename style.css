@@ -279,8 +279,8 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bo
 .targets .chip { min-height: 44px; }
 .chip.own::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 9px 4px; border-radius: 50%; background: currentColor; }
 #output-list .row:first-child { border-top: 0; }
-#out-name { width: 190px; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--surface); text-align: right; font-weight: 600; }
-#out-name::placeholder { color: #6d6f76; font-weight: 400; }
+#out-name, #maker-name { width: 190px; height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: var(--surface); text-align: right; font-weight: 600; }
+#out-name::placeholder, #maker-name::placeholder { color: #6d6f76; font-weight: 400; }
 #formation { margin: 0; gap: 16px; }
 
 /* ── Your car ── */
@@ -375,3 +375,33 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bo
 .setup-ways { display: grid; gap: 8px; padding: 8px 0; }
 .setup-foot { position: sticky; z-index: 5; bottom: var(--nav); display: flex; gap: 8px; margin-top: 10px; padding: 10px 0 12px; background: linear-gradient(transparent, #000 14px); }
 .setup-foot .btn:disabled { opacity: .35; }
+
+/* ── Make your own blinker, brake or taillight ── */
+.mine { display: flex; align-items: center; gap: 8px; padding: 2px 0 12px; }
+.mine .chips { flex: 1; min-width: 0; margin: 0; padding: 0; }
+.mine .btn { flex: none; min-height: 44px; padding: 11px 18px; font-size: .95rem; }
+.maker-stage { position: sticky; z-index: 5; top: 0; background: #000; }
+.maker-stage .car { height: calc(clamp(150px, 27vh, 230px) + var(--safe-top)); }
+.maker-stage .car { margin-bottom: -14px; }
+.maker-live { position: relative; display: grid; grid-template-columns: repeat(8, 1fr) 18px repeat(8, 1fr); gap: 3px; padding: 0 var(--gutter) 8px; }
+.maker-live i { height: 14px; border-radius: 4px; background: #1d1e22; overflow: hidden; }
+.maker-live b { display: block; height: 100%; background: var(--lamp); opacity: 0; }
+#tab-maker .chips { margin-top: 0; }
+.maker-ends { display: flex; justify-content: space-between; padding: 6px 0 6px 18px; font-size: .85rem; color: var(--muted); }
+.maker-grid { display: grid; gap: 5px; touch-action: pan-y; user-select: none; -webkit-user-select: none; cursor: pointer; }
+.maker-row { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; padding-left: 18px; }
+.maker-row::before { content: ""; position: absolute; left: 1px; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: #34363c; }
+.maker-row.now::before { background: #fff; box-shadow: 0 0 8px #fff; }
+.maker-row i { height: 24px; border-radius: 7px; background: #1d1e22; }
+.maker-row i[data-v="1"] { background: var(--lamp); opacity: .3; }
+.maker-row i[data-v="2"] { background: var(--lamp); opacity: .6; }
+.maker-row i[data-v="3"] { background: var(--lamp); box-shadow: 0 0 10px -1px var(--lamp); }
+#maker-note { min-height: 3em; padding: 8px 0 0; }
+#maker-note.bad { color: #fff; }
+.maker-brush { display: flex; gap: 10px; }
+.maker-brush button { width: 44px; height: 44px; border-radius: 50%; border: 2px solid transparent; background: var(--lamp); background-clip: content-box; padding: 5px; }
+.maker-brush [data-brush="2"] { opacity: .66; }
+.maker-brush [data-brush="1"] { opacity: .4; }
+.maker-brush .active { border-color: #fff; opacity: 1; }
+.maker-speed { display: block; }
+.maker-speed .value { float: right; }

@@ -25,9 +25,12 @@
       blinkerStyle: "sequential",
       oneTouchBlinker: true,
       blinkerCycles: 3,
-      blinkerColor: "#ff8800",
+      rearBlinker: "amber",     // or "red"; the front is always amber
+      brakeStyle: "",           // "custom"; else brakeFlash says which
+      tailStyle: "off",
+      mine: [],                 // what they made: { kind, name, ms, smooth, steps }, see "Make your own"
+      using: {},                // kind: the one in use
       brakeFlash: true,
-      brakeColor: "#ff0000",
       friendSync: false,
       syncCode: 0
     };
@@ -152,8 +155,10 @@
     state.brightness = s.brightness; state.speed = s.speed;
     state.startupAnim = d.startup; state.drlStyle = d.drl.style; state.drlColor = d.drl.color;
     state.blinkerStyle = d.blinker.style; state.oneTouchBlinker = d.blinker.oneTouch;
-    state.blinkerCycles = d.blinker.cycles; state.blinkerColor = d.blinker.color;
-    state.brakeFlash = d.brake.flash; state.brakeColor = d.brake.color;
+    state.blinkerCycles = d.blinker.cycles; state.brakeFlash = d.brake.flash;
+    if (signals()) readSignals(d);
+    // The colors are fixed now: amber and red.
+    if (d.blinker.color !== AMBER || d.brake.color !== RED) { if (!colorsFixed) { colorsFixed = true; drive("blinker", "brake"); } }
     state.friendSync = s.sync.on; state.syncCode = s.sync.code;
     group = s.sync;
     tellCar();
@@ -177,7 +182,7 @@
     if (target === tab) { window.scrollTo(0, 0); return; }
     scrolls[tab] = window.scrollY;
     tab = target;
-    var sub = target === "credits" || target === "output" || target === "car" || target === "setup", nav = sub ? "settings" : target;
+    var sub = target === "credits" || target === "output" || target === "car" || target === "setup" || target === "maker", nav = target === "maker" ? "driving" : sub ? "settings" : target;
     tabs.forEach(function (b) {
       b.classList.toggle("active", b.dataset.tab === nav);
       if (b.dataset.tab === nav) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
@@ -186,6 +191,9 @@
     if (target === "scenes") measure();
     window.scrollTo(0, sub ? 0 : scrolls[target] || 0);
     if (target !== "output") endTest();
+    // The maker borrows the car from Driving.
+    if (target === "maker") document.getElementById("maker-stage").insertBefore(carRear, liveEl);
+    else if (carRear.parentNode.id === "maker-stage") { document.getElementById("tab-driving").insertBefore(carRear, document.getElementById("tab-driving").firstChild); editing = null; }
     if (target !== "setup") endSetup();
     document.body.classList.toggle("in-setup", target === "setup");
     scrolled();
@@ -464,11 +472,6 @@
   var blinkerTabs = document.querySelectorAll("[data-blinker]");
   var oneTouchEl = document.getElementById("one-touch-blinker");
   var cyclesWrap = document.getElementById("blinker-cycles-wrap");
-  var blinkerColorEl = document.getElementById("blinker-color");
-  var blinkerColorLabel = document.getElementById("blinker-color-label");
-  var brakeFlashEl = document.getElementById("brake-flash");
-  var brakeColorEl = document.getElementById("brake-color");
-  var brakeColorLabel = document.getElementById("brake-color-label");
 
   function showLevels() {
     brightnessEl.value = state.brightness; brightnessVal.textContent = state.brightness + "%";
@@ -489,9 +492,6 @@
     oneTouchEl.checked = state.oneTouchBlinker;
     cyclesWrap.classList.toggle("hidden", !state.oneTouchBlinker);
     cyclesBtns.forEach(function (b) { b.classList.toggle("active", parseInt(b.dataset.val, 10) === state.blinkerCycles); });
-    put(blinkerColorEl, state.blinkerColor); blinkerColorLabel.textContent = state.blinkerColor.toUpperCase();
-    brakeFlashEl.checked = state.brakeFlash;
-    put(brakeColorEl, state.brakeColor); brakeColorLabel.textContent = state.brakeColor.toUpperCase();
     friendSyncEl.checked = state.friendSync;
     friendPanel.classList.toggle("hidden", !state.friendSync);
     if (conn) {
@@ -510,73 +510,252 @@
     renderPower();
   }
 
-  function bindSelect(el, key) {
-    el.addEventListener("change", function () {
-      state[key] = el.value;
-      save();
-      send("driving", buildDrivingPayload());
-    });
+  // Only what changed is sent, so that the messages stay small.
+  function drive() {
+    var all = {
+      startup: state.startupAnim, drl: { style: state.drlStyle, color: state.drlColor },
+      blinker: { style: state.blinkerStyle, oneTouch: state.oneTouchBlinker, cycles: state.blinkerCycles, color: AMBER, rear: state.rearBlinker },
+      brake: { flash: brakeStyle() === "flash", color: RED, style: brakeStyle() },
+      tail: { style: state.tailStyle }
+    }, some = {};
+    if (state.blinkerStyle === "custom") all.blinker.mine = pack(state.using.blinker);
+    if (state.brakeStyle === "custom") all.brake.mine = pack(state.using.brake);
+    if (state.tailStyle === "custom") all.tail.mine = pack(state.using.tail);
+    [].forEach.call(arguments, function (k) { some[k] = all[k]; });
+    save(); send("driving", some);
   }
-  bindSelect(startupEl, "startupAnim");
-  bindSelect(drlStyleEl, "drlStyle");
-  function showBlinker() {
-    blinkerTabs.forEach(function (b) {
-      b.classList.toggle("active", b.dataset.blinker === state.blinkerStyle);
-      b.setAttribute("aria-pressed", String(b.dataset.blinker === state.blinkerStyle));
-    });
-  }
-  blinkerTabs.forEach(function (b) {
-    b.addEventListener("click", function () { state.blinkerStyle = b.dataset.blinker; showBlinker(); demoAt = performance.now(); save(); send("driving", buildDrivingPayload()); });
-  });
-
-  function bindColor(el, labelEl, key) {
-    el.addEventListener("input", function () {
-      state[key] = el.value;
-      labelEl.textContent = el.value.toUpperCase();
-      save();
-      send("driving", buildDrivingPayload());
-    });
-  }
-  bindColor(drlColorEl, drlColorLabel, "drlColor");
-  bindColor(blinkerColorEl, blinkerColorLabel, "blinkerColor");
-  bindColor(brakeColorEl, brakeColorLabel, "brakeColor");
-
+  function bindSelect(el, key, part) { el.addEventListener("change", function () { state[key] = el.value; drive(part); }); }
+  bindSelect(startupEl, "startupAnim", "startup");
+  bindSelect(drlStyleEl, "drlStyle", "drl");
+  drlColorEl.addEventListener("input", function () { state.drlColor = drlColorEl.value; drlColorLabel.textContent = drlColorEl.value.toUpperCase(); drive("drl"); });
   oneTouchEl.addEventListener("change", function () {
     state.oneTouchBlinker = oneTouchEl.checked;
     cyclesWrap.classList.toggle("hidden", !state.oneTouchBlinker);
-    save();
-    send("driving", buildDrivingPayload());
+    drive("blinker");
   });
-
-  brakeFlashEl.addEventListener("change", function () {
-    state.brakeFlash = brakeFlashEl.checked;
-    save();
-    send("driving", buildDrivingPayload());
-  });
-
-  // Blinker cycle segment buttons
   var cyclesBtns = document.querySelectorAll("#blinker-cycles .seg-btn");
   cyclesBtns.forEach(function (btn) {
     btn.addEventListener("click", function () {
       state.blinkerCycles = parseInt(btn.dataset.val, 10);
       cyclesBtns.forEach(function (b) { b.classList.toggle("active", b === btn); });
-      save();
-      send("driving", buildDrivingPayload());
+      drive("blinker");
     });
   });
 
-  function buildDrivingPayload() {
-    return {
-      startup: state.startupAnim,
-      drl: { style: state.drlStyle, color: state.drlColor },
-      blinker: {
-        style: state.blinkerStyle,
-        oneTouch: state.oneTouchBlinker,
-        cycles: state.blinkerCycles,
-        color: state.blinkerColor
-      },
-      brake: { flash: state.brakeFlash, color: state.brakeColor }
-    };
+  // ── Make your own blinker, brake or taillight ──
+  // Up to 16 rows, one after the other in time. A row is one side of the car in 8 pieces, from the middle to the outside, each 0-3 bright.
+  var AMBER = "#ff8800", RED = "#ff0000", LEVEL = [0, 40 / 255, 110 / 255, 1], TAIL = .35, colorsFixed = false;
+  var A = "00000000", Z = "33333333";
+  var KINDS = {
+    // least and most: how long all rows take together, in ms. rows: at least and at most.
+    blinker: { title: "blinker", least: 500, most: 1000, rows: [5, 16], starts: [
+      ["Sweep", 600, 0, ["33000000", "33330000", "33333300", Z, Z, Z, A, A, A, A]],
+      ["Split", 600, 0, ["00033000", "00333300", "03333330", Z, Z, Z, A, A, A, A]],
+      ["Close in", 600, 0, ["30000003", "33000033", "33300333", Z, Z, Z, A, A, A, A]],
+      ["Fill and wipe", 720, 0, ["33000000", "33330000", "33333300", Z, Z, "00333333", "00003333", "00000033", A, A, A, A]],
+      ["Every other", 640, 0, ["30303030", "30303030", "03030303", "03030303", Z, Z, Z, A, A, A]],
+      ["Glow", 800, 1, ["11111111", "22222222", Z, Z, Z, "22222222", "11111111", A, A, A]]] },
+    brake: { title: "brake light", least: 80, most: 400, rows: [2, 8], starts: [
+      ["Middle out", 250, 0, ["33000000", "33330000", "33333300", Z]],
+      ["Outside in", 250, 0, ["00000033", "00003333", "00333333", Z]],
+      ["Split", 250, 0, ["00033000", "00333300", "03333330", Z]],
+      ["Two flashes", 320, 0, [Z, A, Z, A, Z]],
+      ["Blocks", 320, 0, ["33000000", "00330000", "00003300", "00000033", "33333333"]]] },
+    tail: { title: "taillight", least: 400, most: 3200, rows: [2, 16], starts: [
+      ["Breathe", 2400, 1, ["11111111", "22222222", Z, Z, "22222222", "11111111"]],
+      ["Wave", 1600, 1, ["32111123", "23211112", "12321111", "11232111", "11123211", "11112321", "21111232", "32111123"]],
+      ["Scanner", 1800, 1, ["31111111", "13111111", "11311111", "11131111", "11113111", "11111311", "11111131", "11111113", "11111131", "11111311", "11113111", "11131111", "11311111", "13111111"]],
+      ["Two halves", 1200, 0, ["33331111", "33331111", "11113333", "11113333"]]] }
+  };
+  var editing = null, brush = 3;            // what the maker shows: { kind, name, ms, smooth, steps, was: the one it came from }
+  function signals() { return !conn || conn.info.signals || conn.info.fw === "demo"; }
+  function brakeStyle() { return state.brakeStyle === "custom" ? "custom" : state.brakeFlash ? "flash" : "solid"; }
+  // On the way to the controller a row is 4 hex digits, 2 bits a piece.
+  function pack(m) { return { name: m.name, ms: m.ms, smooth: !!m.smooth, steps: m.steps.map(function (r) { return ("000" + parseInt(r, 4).toString(16)).slice(-4); }).join("") }; }
+  function unpack(kind, m) {
+    if (!m || !/^([0-9a-f]{4}){1,16}$/i.test(m.steps || "")) return null;
+    return { kind: kind, name: shortName(String(m.name || "")) || "Custom", ms: Math.max(20, Math.min(200, Number(m.ms) || 50)), smooth: !!m.smooth,
+      steps: m.steps.match(/.{4}/g).map(function (h) { return ("0000000" + parseInt(h, 16).toString(4)).slice(-8); }) };
+  }
+  function sameMine(a, b) { return !!a && !!b && a.kind === b.kind && a.name === b.name && a.ms === b.ms && !a.smooth === !b.smooth && a.steps.join() === b.steps.join(); }
+  // What the controller uses, which someone may have made on another phone.
+  function readSignals(d) {
+    if (d.blinker.rear) state.rearBlinker = d.blinker.rear;
+    if (d.brake.style) state.brakeStyle = d.brake.style === "custom" ? "custom" : "";
+    if (d.tail) state.tailStyle = d.tail.style;
+    [["blinker", d.blinker], ["brake", d.brake], ["tail", d.tail]].forEach(function (k) {
+      var m = k[1] && k[1].style === "custom" && unpack(k[0], k[1].mine);
+      if (!m) return;
+      if (sameMine(m, state.using[k[0]])) return;
+      state.using[k[0]] = m;
+      if (!state.mine.some(function (x) { return x.kind === m.kind && x.name === m.name; })) state.mine.push(m);
+    });
+  }
+  function start(kind, s) { return { kind: kind, name: s[0], ms: Math.round(s[1] / s[3].length), smooth: !!s[2], steps: s[3].slice() }; }
+
+  function styleOf(kind) { return kind === "blinker" ? state.blinkerStyle : kind === "brake" ? brakeStyle() : state.tailStyle; }
+  function setStyle(kind, v) {
+    if (v === "custom" && !signals()) { toast("Update the controller's firmware to use your own."); return; }
+    if (v === "custom" && !state.using[kind]) state.using[kind] = state.mine.find(function (m) { return m.kind === kind; }) || start(kind, KINDS[kind].starts[kind === "blinker" ? 1 : 0]);
+    if (kind === "blinker") state.blinkerStyle = v;
+    else if (kind === "tail") state.tailStyle = v;
+    else { state.brakeStyle = v === "custom" ? v : ""; state.brakeFlash = v === "flash"; }
+    demoAt = performance.now(); if (kind === "brake") demoAt -= blinkTime() + 500;      // show it right away
+    showBlinker(); drive(kind);
+  }
+  function showBlinker() {
+    ["blinker", "brake", "tail"].forEach(function (kind) {
+      var style = styleOf(kind), box = document.getElementById(kind + "-mine");
+      document.querySelectorAll("[data-" + kind + "]").forEach(function (b) {
+        b.classList.toggle("active", b.dataset[kind] === style); b.setAttribute("aria-pressed", String(b.dataset[kind] === style));
+      });
+      box.classList.toggle("hidden", style !== "custom");
+      box.innerHTML = "";
+      if (style !== "custom") return;
+      var chips = make("div", "chips"), used = state.using[kind], list = state.mine.filter(function (m) { return m.kind === kind; });
+      if (!list.some(function (m) { return m.name === used.name; })) list.unshift(used);
+      list.forEach(function (m) {
+        var b = make("button", "chip" + (m.name === used.name ? " active" : ""), m.name);
+        b.dataset.mine = m.name; b.setAttribute("aria-pressed", String(m.name === used.name));
+        b.addEventListener("click", function () { state.using[kind] = m; setStyle(kind, "custom"); });
+        chips.appendChild(b);
+      });
+      box.appendChild(chips);
+      [["Edit", used], ["New", null]].forEach(function (e) {
+        var b = make("button", "btn", e[0]); b.dataset.make = kind; b.dataset.what = e[0].toLowerCase();
+        b.addEventListener("click", function () { openMaker(kind, e[1]); });
+        box.appendChild(b);
+      });
+    });
+    document.querySelectorAll("[data-rear]").forEach(function (b) { b.classList.toggle("active", b.dataset.rear === state.rearBlinker); b.setAttribute("aria-pressed", String(b.dataset.rear === state.rearBlinker)); });
+    document.getElementById("rear-row").classList.toggle("hidden", !signals());
+    document.getElementById("tail-part").classList.toggle("hidden", !signals());
+  }
+  ["blinker", "brake", "tail"].forEach(function (kind) {
+    document.querySelectorAll("[data-" + kind + "]").forEach(function (b) { b.addEventListener("click", function () { setStyle(kind, b.dataset[kind]); }); });
+  });
+  document.querySelectorAll("[data-rear]").forEach(function (b) { b.addEventListener("click", function () { state.rearBlinker = b.dataset.rear; demoAt = performance.now(); showBlinker(); drive("blinker"); }); });
+
+  // The maker itself.
+  var gridEl = document.getElementById("maker-grid"), makerRows = [], makerName = document.getElementById("maker-name"), makerSpeed = document.getElementById("maker-speed");
+  function openMaker(kind, from) {
+    var k = KINDS[kind], m = from || start(kind, k.starts[0]);
+    editing = { kind: kind, name: m.name, ms: m.ms, smooth: m.smooth, steps: m.steps.slice(), was: from ? from.name : "" };
+    if (!from) {
+      var n = 1, names = state.mine.map(function (x) { return x.name; });
+      while (names.indexOf("My " + k.title.split(" ")[0] + " " + n) >= 0) n++;
+      editing.name = shortName("My " + k.title.split(" ")[0] + " " + n);
+    }
+    var box = document.getElementById("maker-starts");
+    box.innerHTML = "";
+    k.starts.forEach(function (s) {
+      var b = make("button", "chip", s[0]);
+      b.addEventListener("click", function () { var x = start(kind, s); editing.ms = x.ms; editing.smooth = x.smooth; editing.steps = x.steps; demoAt = performance.now(); renderMaker(); });
+      box.appendChild(b);
+    });
+    makerName.value = editing.name; demoAt = performance.now();
+    showTab("maker"); renderMaker();
+  }
+  function makerTime() { return editing.ms * editing.steps.length; }
+  function setTime(t) { editing.ms = Math.max(20, Math.min(200, Math.round(t / editing.steps.length))); }
+  // What is still wrong with it, for the people who have to read it on the road.
+  function trouble(m) {
+    if (m.kind === "blinker" && m.steps.indexOf(Z) < 0) return "Light one row completely, so that everyone sees the blink.";
+    if (m.kind === "blinker" && m.steps.indexOf(A) < 0) return "Leave one row dark, so that it really blinks.";
+    if (m.kind === "brake" && m.steps[0] === A) return "Light something in the first row, so that the brakes show right away.";
+    if (m.kind === "tail" && m.steps.indexOf(A) >= 0) return "Light something in every row. Taillights never go dark.";
+    return "";
+  }
+  function renderMaker() {
+    var m = editing, k = KINDS[m.kind], bad = trouble(m), t = makerTime();
+    document.getElementById("tab-maker").style.setProperty("--lamp", m.kind === "blinker" && !(state.rearBlinker === "red" && !myFace()) ? "#ff9a1f" : "#ff2a2a");
+    while (makerRows.length > m.steps.length) gridEl.removeChild(makerRows.pop());
+    while (makerRows.length < m.steps.length) { var row = make("div", "maker-row"); for (var i = 0; i < 8; i++) row.appendChild(document.createElement("i")); makerRows.push(row); gridEl.appendChild(row); }
+    makerRows.forEach(function (row, y) { [].forEach.call(row.children, function (c, x) { c.dataset.v = m.steps[y][x]; }); });
+    var note = document.getElementById("maker-note");
+    note.classList.toggle("bad", !!bad);
+    note.textContent = bad || { blinker: "Each row is one moment, from top to bottom, and then it starts over.", brake: "Each row is one moment, from top to bottom. Then the brakes stay fully lit.", tail: "Each row is one moment, from top to bottom, and then it starts over. It shows dim on the road." }[m.kind];
+    document.getElementById("maker-save").disabled = !!bad;
+    document.getElementById("maker-delete").classList.toggle("hidden", !state.mine.some(function (x) { return x.kind === m.kind && x.name === m.was; }));
+    document.getElementById("maker-rows").textContent = m.steps.length;
+    document.getElementById("maker-less").disabled = m.steps.length <= k.rows[0]; document.getElementById("maker-more").disabled = m.steps.length >= k.rows[1];
+    document.getElementById("maker-smooth").checked = !!m.smooth;
+    var v = (k.most - t) / (k.most - k.least) * 100;
+    if (document.activeElement !== makerSpeed) makerSpeed.value = v;
+    makerSpeed.style.setProperty("--at", makerSpeed.value + "%");
+    document.getElementById("maker-speed-text").textContent = m.kind === "blinker" ? Math.round(60000 / t) + " blinks a minute" : m.kind === "brake" ? "fully lit after " + (t / 1000).toFixed(2) + " s" : "every " + (t / 1000).toFixed(1) + " s";
+    document.querySelectorAll("[data-brush]").forEach(function (b) { b.classList.toggle("active", Number(b.dataset.brush) === brush); b.setAttribute("aria-pressed", String(Number(b.dataset.brush) === brush)); });
+  }
+  // Paint by tapping or dragging; starting on a square that already has this brightness erases.
+  var stroke = -1;
+  function paintAt(e) {
+    var row = makerRows.findIndex(function (r) { var b = r.getBoundingClientRect(); return e.clientY >= b.top - 3 && e.clientY < b.bottom + 3; });
+    if (row < 0) return;
+    var a = makerRows[row].children[0].getBoundingClientRect(), z = makerRows[row].children[7].getBoundingClientRect(), x = Math.max(0, Math.min(7, Math.floor((e.clientX - a.left) / (z.right - a.left) * 8)));
+    var was = editing.steps[row];
+    if (stroke < 0) stroke = Number(was[x]) === brush ? 0 : brush;
+    if (Number(was[x]) === stroke) return;
+    editing.steps[row] = was.slice(0, x) + stroke + was.slice(x + 1);
+    renderMaker();
+  }
+  // Up and down scrolls the page, so a finger only paints once it moves sideways or lets go.
+  var finger = null;
+  gridEl.addEventListener("pointerdown", function (e) { finger = editing ? { clientX: e.clientX, clientY: e.clientY } : null; stroke = -1; });
+  gridEl.addEventListener("pointermove", function (e) {
+    if (!finger) return;
+    if (stroke < 0) {
+      if (Math.abs(e.clientX - finger.clientX) < 6) return;
+      try { gridEl.setPointerCapture(e.pointerId); } catch (x) {}
+      paintAt(finger);
+    }
+    paintAt(e);
+  });
+  gridEl.addEventListener("pointerup", function (e) { if (finger && stroke < 0) paintAt(e); finger = null; stroke = -1; });
+  gridEl.addEventListener("pointercancel", function () { finger = null; stroke = -1; });
+  // Both sides of the light, big: what it shows right now.
+  var liveEls = [], liveEl = document.getElementById("maker-live");
+  for (var c = 0; c < 17; c++) { var cell = document.createElement(c === 8 ? "span" : "i"); if (c !== 8) { cell.appendChild(document.createElement("b")); liveEls.push(cell.firstChild); } liveEl.appendChild(cell); }
+  function drawMaker(now) {
+    var m = editing, t = m.kind === "tail" ? now : m.kind === "brake" ? (now - demoAt) % 2600 : now - demoAt, n = m.steps.length, row = Math.floor(t / m.ms);
+    liveEls.forEach(function (el, i) { var x = i < 8 ? 7 - i : i - 8; el.style.opacity = m.kind === "brake" && t > 1900 ? 0 : Math.pow(mineAt(m, t, x / 8, (x + 1) / 8, m.kind === "brake"), .6); });
+    makerRows.forEach(function (el, i) { el.classList.toggle("now", i === (m.kind === "brake" ? row : row % n)); });
+  }
+  document.querySelectorAll("[data-brush]").forEach(function (b) { b.addEventListener("click", function () { brush = Number(b.dataset.brush); renderMaker(); }); });
+  function rowsBy(d) {
+    var t = makerTime(), s = editing.steps;
+    if (d > 0) s.push(s[s.length - 1]); else s.pop();
+    setTime(t); renderMaker();
+  }
+  document.getElementById("maker-less").addEventListener("click", function () { rowsBy(-1); });
+  document.getElementById("maker-more").addEventListener("click", function () { rowsBy(1); });
+  makerSpeed.addEventListener("input", function () { var k = KINDS[editing.kind]; setTime(k.most - (k.most - k.least) * makerSpeed.value / 100); renderMaker(); });
+  document.getElementById("maker-smooth").addEventListener("change", function () { editing.smooth = this.checked; renderMaker(); });
+  document.getElementById("maker-save").addEventListener("click", function () {
+    var e = editing, m = { kind: e.kind, name: shortName(makerName.value) || e.name, ms: e.ms, smooth: !!e.smooth, steps: e.steps };
+    if (trouble(m)) return;
+    // Under a new name it is a new one; the one it came from stays.
+    state.mine = state.mine.filter(function (x) { return x.kind !== m.kind || x.name !== m.name; }).concat(m);
+    state.using[m.kind] = m;
+    showTab("driving"); setStyle(m.kind, "custom");
+  });
+  document.getElementById("maker-delete").addEventListener("click", function () {
+    var e = editing;
+    if (!confirm("Delete \u201c" + e.was + "\u201d?")) return;
+    state.mine = state.mine.filter(function (x) { return x.kind !== e.kind || x.name !== e.was; });
+    delete state.using[e.kind];
+    showTab("driving");
+    if (state.mine.some(function (x) { return x.kind === e.kind; })) setStyle(e.kind, "custom");
+    else setStyle(e.kind, e.kind === "blinker" ? "sequential" : e.kind === "brake" ? "solid" : "off");
+  });
+  document.getElementById("maker-back").addEventListener("click", function () { showTab("driving"); });
+
+  // How bright the pieces from a to b (0-1 outwards) are after t ms. once: it plays one time and stays fully lit.
+  function mineAt(m, t, a, b, once) {
+    var n = m.steps.length, k = Math.max(0, t) / m.ms, i = Math.floor(k), f = m.smooth ? k - i : 0;
+    if (once && i >= n) return 1;
+    var now = m.steps[i % n], next = once && i + 1 >= n ? Z : m.steps[(i + 1) % n], from = Math.max(0, Math.min(7, Math.floor(a * 8))), to = Math.max(from + 1, Math.min(8, Math.ceil(b * 8 - .01))), sum = 0;
+    for (var x = from; x < to; x++) sum += LEVEL[now[x]] * (1 - f) + LEVEL[next[x]] * f;
+    return sum / (to - from);
   }
 
   // ── My animations ──
@@ -830,6 +1009,8 @@
   function spotOf(o) {
     return !o.leds ? null : spots().find(function (s) { return s.name && spotName(s) === o.name; }) || (o.jobs || o.side === "left" || o.side === "right") && spots().find(function (s) { return s.side === o.side && s.jobs === o.jobs; }) || null;
   }
+  // How far along its side it sits, 0-255 in the order of ENDS, so that two on one side run in the right order.
+  function along(id) { return id === "head-l" || id === "tail-r" ? 0 : id === "head-r" || id === "tail-l" ? 255 : 128; }
   function does(jobs) {
     var some = jobs & 3 ? [(jobs & 3) === 3 ? "blinkers" : jobs & 1 ? "left blinker" : "right blinker"] : [];
     if (jobs & 4) some.push("brakes");
@@ -895,7 +1076,7 @@
     if (s.step === "find") {
       if (s.put) trying(null);
       s.put = false;
-      if (s.spot !== s.had || s.fresh) conn.setOutput(s.n, { name: spotName(s.spot), side: s.spot.side, jobs: s.spot.jobs & conn.info.jobs });
+      if (s.spot !== s.had || s.fresh) conn.setOutput(s.n, Object.assign({ name: spotName(s.spot), side: s.spot.side, jobs: s.spot.jobs & conn.info.jobs }, conn.info.spots ? { spot: along(s.spot.id) } : {}));
       if (s.fresh) return step("count");
     }
     if (s.step === "count") return step("colors");
@@ -1369,23 +1550,34 @@
     var drl = times(rgb(state.drlColor), state.drlStyle === "breathing" ? .62 + .38 * Math.sin(now / 1000 * Math.PI) : 1);
     return function () { return drl; };
   }
-  // The same patterns as drawBlinker() in firmware/src/driving.cpp; p is 0-1 outwards.
-  function blinkerAt(p, t) {
+  // The same patterns as blinkerAt() in firmware/src/driving.cpp; p is 0-1 outwards, and w how much of the light this lamp stands for.
+  function faceNow() { return tab === "maker" && editing.kind !== "blinker" ? null : myFace(); }       // brakes are at the back
+  function customOf(kind) { return editing && tab === "maker" ? editing.kind === kind ? editing : null : styleOf(kind) === "custom" ? state.using[kind] : null; }
+  function blinkMs() { var m = customOf("blinker"); return m ? m.ms * m.steps.length : BLINK; }
+  function blinkTime() { return (state.oneTouchBlinker ? state.blinkerCycles : 3) * blinkMs(); }
+  function blinkerAt(p, t, w) {
+    var m = customOf("blinker"), color = rgb(state.rearBlinker === "red" && !myFace() ? RED : AMBER);
+    if (m) return times(color, mineAt(m, t, p - (w || 0) / 2, p + (w || 0) / 2));
     var phase = t % BLINK / BLINK, on = state.blinkerStyle === "standard" ? phase < .5
       : state.blinkerStyle === "chase" ? Math.abs(p - phase) < .2 : p <= phase / .7;
-    return on ? rgb(state.blinkerColor) : OFF;
+    return on ? color : OFF;
+  }
+  // The brakes, b ms after they came on.
+  function brakeAt(p, b, w) {
+    var m = customOf("brake");
+    return m ? times(rgb(RED), mineAt(m, b, p - w / 2, p + w / 2, true)) : brakeStyle() === "flash" && b < 300 && Math.floor(b / 50) % 2 ? OFF : rgb(RED);
   }
   // The boards in a headlight, seen from the front: every LED on its own, from left to right.
   function headlights(now) {
     var n = myFace().leds, all = conn ? conn.outputs.filter(function (o) { return o.leds; }) : [], list = [], i, t, blinks;
     // An output with the daytime job keeps that light while a scene plays on the rest.
     var at = all.some(function (o) { return o.jobs & 8; }) && state.power && state.drlStyle !== "off" ? daytime(now) : myLight(now), glow = myLight(now);
-    if (tab === "driving") {
+    if (tab === "driving" || tab === "maker") {
       // One tap of the blinker, then the light that was there. Without jobs all lights brake, so these too.
-      blinks = (state.oneTouchBlinker ? state.blinkerCycles : 3) * BLINK; t = (now - demoAt) % (blinks + 3300);
+      blinks = tab === "maker" ? Infinity : blinkTime(); t = tab === "maker" ? now - demoAt : (now - demoAt) % (blinks + 3300);
       if (t < blinks) at = function (i) { return blinkerAt((i < n / 2 ? n / 2 - i - .5 : i - n / 2 + .5) / (n / 2), t); };
       else if (all.length && !all.some(function (o) { return o.jobs & 7; }) && t > blinks + 700 && t < blinks + 2600)
-        at = glow = function () { return state.brakeFlash && t - blinks < 1000 && Math.floor((t - blinks - 700) / 50) % 2 ? OFF : rgb(state.brakeColor); };
+        at = glow = function (i, n) { return brakeAt(Math.abs((i + .5) / n * 2 - 1), t - blinks - 700, 0); };
     }
     for (i = 0; i < n; i++) list.push(at(i, n));
     if (state.lightsAt !== "both") return list;
@@ -1396,17 +1588,27 @@
     return pairs;
   }
   function lights(now) {
-    if (myFace()) return headlights(now);
+    if (faceNow()) return headlights(now);
     var at = myLight(now), list = [], i, k;
     if (tab === "scenes" || tab === "car") {
       for (i = 0; i < 9; i++) list.push(mean([0, 1, 2, 3].map(function (k) { return at(i * 4 + k, 36); })));
       return list;
     }
-    if (tab === "driving") {
-      // One tap of the blinker, then the brakes, over and over.
-      var blinks = (state.oneTouchBlinker ? state.blinkerCycles : 3) * BLINK, t = (now - demoAt) % (blinks + 3300), b = t - blinks - 700;
-      for (k = 0; k < 2; k++) for (i = 0; i < 3; i++) list.push(t < blinks ? blinkerAt((i + .5) / 3, t) : OFF);
-      list.push(b < 0 || b > 1900 || state.brakeFlash && b < 300 && Math.floor(b / 50) % 2 ? OFF : rgb(state.brakeColor));
+    if (tab === "driving" || tab === "maker") {
+      // One tap of the blinker, then the brakes, over and over. In the maker just the one being made.
+      var only = tab === "maker" ? editing.kind : "", t = now - demoAt, blinks = blinkTime(), b, tail = OFF, tails = null;
+      if (only === "blinker") blinks = Infinity;
+      else if (only) { blinks = -700; t = only === "brake" ? t % 2600 : -1e9; }
+      else t %= blinks + 3300;
+      b = t - blinks - 700;
+      var braking = only !== "tail" && b >= 0 && b <= 1900, mine = customOf("tail"), calm = only === "tail" || !only && state.tailStyle !== "off";
+      if (calm) tails = function (p) { return times(rgb(RED), TAIL * (mine ? mineAt(mine, now, p - 1 / 6, p + 1 / 6) : 1)); };
+      // Three lamps a side, from the middle outwards, and one for the whole brake light.
+      for (k = 0; k < 2; k++) for (i = 0; i < 3; i++) {
+        var p = (i + .5) / 3;
+        list.push(t >= 0 && t < blinks ? blinkerAt(p, t, 1 / 3) : braking && customOf("brake") && b < customOf("brake").ms * customOf("brake").steps.length ? brakeAt(p, b, 1 / 3) : tails && !braking ? tails(p) : OFF);
+      }
+      list.push(braking ? brakeAt(.5, b, 1) : tails && !(t >= 0 && t < blinks) ? times(mean([tails(.17), tails(.5), tails(.83)]), .6) : OFF);
       list.push(times(mean([0, 1, 2, 3, 4, 5, 6, 7].map(function (k) { return at(k, 8); })), .85));
       return list;
     }
@@ -1443,9 +1645,9 @@
     });
   }
   function drawCar() {
-    var car = cars[tab], now = performance.now();
+    var car = cars[tab === "maker" ? "driving" : tab], now = performance.now();
     clock += Math.min(200, now - clockAt) * RATE[state.speed - 1]; clockAt = now;
-    if (!car || document.hidden || lent || tab !== "scenes" && tab !== "car" && window.scrollY > 420) return;
+    if (!car || document.hidden || lent || tab !== "scenes" && tab !== "car" && tab !== "maker" && window.scrollY > 420) return;
     var together = tab === "friends" && !!conn && state.friendSync && state.syncCode > 0 && group && group.mates && group.mates.length > 0;
     var level = state.brightness ? .25 + state.brightness / 100 * .95 : 0;
     if (tab === "friends" && carRoom.classList.contains("hidden") === together) {
@@ -1466,8 +1668,10 @@
       car.draw(mine, level);
       return;
     }
-    car.show(tab !== "driving" || myFace() ? myView().id : myCar().back || "rear");
-    car.draw(lights(now), tab === "driving" ? 1 : level);
+    var rear = tab === "driving" || tab === "maker";
+    car.show(!rear || faceNow() ? myView().id : myCar().back || "rear");
+    car.draw(lights(now), rear ? 1 : level);
+    if (tab === "maker") drawMaker(now);
   }
   (function frame() { requestAnimationFrame(frame); if (performance.now() - clockAt > 30) { drawCar(); drawMap(performance.now()); } })();
 
