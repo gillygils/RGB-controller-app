@@ -96,7 +96,8 @@
             <button data-tail="off">Off</button><button data-tail="on">On</button><button data-tail="custom">Custom</button>
           </div>
           <div class="mine hidden" id="tail-mine"></div>
-          <p class="hint">Dim red at the back, also while a scene plays on the rest. The brakes shine over it.</p>
+          <div class="row pick-speed-row hidden" id="tail-level-row"><label for="tail-level">Brightness<span class="value" id="tail-level-text"></span></label><input type="range" id="tail-level" min="10" max="80" step="5"></div>
+          <p class="hint">Dim red at the back, also while a scene plays on the rest. The brakes shine over it at full brightness.</p>
         </div>
         <p class="hint">Front blinkers are always amber, and brakes and taillights always red.</p>
 
@@ -169,6 +170,7 @@
 
         <div id="group-panel" class="hidden">
           <p class="hint" id="lineup-note"></p>
+          <div class="hidden" id="joins-note"><p class="hint">None of your lights take part yet. Mark one as underglow or DRL only under Outputs, or turn on Show mode while you're parked.</p><div class="btn-row"><button class="btn" id="joins-btn">Open Settings</button></div></div>
           <div class="mode-list" id="mode-list"></div>
           <p class="hint" id="mode-text"></p>
           <div class="row">Formation
@@ -221,6 +223,12 @@
         <button class="row car-row" id="car-btn"><img id="car-small" alt=""><span id="car-name"></span><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
 
         <div class="hidden" id="power-card">
+          <div class="hidden" id="show-part">
+            <h2>Show mode</h2>
+            <div class="row"><div>Every light plays the show<small>For when you're parked, also with friends</small></div><label class="toggle"><input type="checkbox" id="show-mode" aria-label="Show mode"><span class="toggle-track"></span></label></div>
+            <p class="hint">Off, friends only change your underglow, accent lights and DRL-only lights. Brakes, blinkers and reverse always work. It turns itself off when the controller loses power.</p>
+          </div>
+
           <h2>Outputs</h2>
           <div id="setup-card"><p class="hint">Each connector blinks in turn, and you tap where you see it.</p>
             <button class="btn btn-primary btn-full" id="setup-btn">Set up my lights</button></div>
@@ -238,7 +246,7 @@
         </div>
 
         <h2>About</h2>
-        <div class="row">App version<span class="value" id="app-build">16a2c0</span></div>
+        <div class="row">App version<span class="value" id="app-build">3b1577</span></div>
         <div class="row">Firmware<span class="value" id="firmware-ver">--</span></div>
         <div class="row">Controller<span class="value" id="hw-name">--</span></div>
         <button class="row" id="credits-btn">Credits<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -288,6 +296,7 @@
             <div class="tabs" id="wheel"><button data-wheel="">Left</button><button data-wheel="right">Right</button></div>
           </div>
         </div>
+        <div class="row hidden" id="setup-drl" data-step="find">This light is<div class="tabs" role="group" aria-label="What this light does"><button data-drl="">DRL and blinker</button><button data-drl="1">DRL only</button></div></div>
         <div class="setup-more" id="setup-more" data-step="find"></div>
         <div data-step="count">
           <div class="setup-count"><button data-add="-10">&minus;10</button><button data-add="-1">&minus;1</button><input type="number" id="setup-leds" inputmode="numeric" min="1" max="800" aria-label="Number of LEDs"><button data-add="1">+1</button><button data-add="10">+10</button></div>
@@ -340,6 +349,8 @@
             <div class="row"><div>Brake light</div><label class="toggle"><input type="checkbox" data-job="4" aria-label="Brake light"><span class="toggle-track"></span></label></div>
             <div class="row" id="job-reverse"><div>Reverse light<small>White while you're in reverse</small></div><label class="toggle"><input type="checkbox" data-job="16" aria-label="Reverse light"><span class="toggle-track"></span></label></div>
             <div class="row"><div>Daytime light<small>Stays on while scenes play on the rest</small></div><label class="toggle"><input type="checkbox" data-job="8" aria-label="Daytime light"><span class="toggle-track"></span></label></div>
+            <div class="row job-new"><div>DRL only<small>A daytime light that never blinks, like on off-road cars. It joins friends' shows</small></div><label class="toggle"><input type="checkbox" id="job-drl" aria-label="DRL only"><span class="toggle-track"></span></label></div>
+            <div class="row job-new"><div>Underglow or accent light<small>Joins friends' shows. No blinker or brake on it</small></div><label class="toggle"><input type="checkbox" data-job="32" aria-label="Underglow or accent light"><span class="toggle-track"></span></label></div>
 
             <h2>Place</h2>
             <div class="row"><label for="out-side">Where it is<small>Left and right from the driver's seat</small></label>
@@ -399,10 +410,10 @@
 
 <script src="effects.js?v=5d7e1040"></script>
 <script src="looks.js?v=4eb38445"></script>
-<script src="signals.js?v=2e49fb58"></script>
+<script src="signals.js?v=b6afb69d"></script>
 <script src="controller.js?v=3acba446"></script>
 <script src="garage.js?v=27fad69b"></script>
 <script src="car.js?v=be65bfea"></script>
-<script src="app.js?v=bd28bb43"></script>
+<script src="app.js?v=cbd10629"></script>
 </body>
 </html>

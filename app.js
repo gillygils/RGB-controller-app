@@ -28,6 +28,7 @@
       rearBlinker: "amber",     // or "red"; the front is always amber
       brakeStyle: "",           // "custom"; else brakeFlash says which
       tailStyle: "off",
+      tailLevel: 50,            // percent
       backStyle: "off",         // how the daytime light returns after a blinker
       using: {},                // the Studio animation in use for each of SLOTS: { file: its name in the library, ms, both, flip, same, where }
       brakeFlash: true,
@@ -88,6 +89,10 @@
         if (c.outputs[t.n] && c.outputs[t.n].leds === t.leds && !c.outputs[t.n].name) c.setOutput(t.n, { leds: 0 });
         trying(null);
       }
+      // Lights that were named as underglow or accent before the controller knew that job.
+      if (newJobs()) c.outputs.forEach(function (o, n) {
+        if (o.leds && !o.jobs && o.name && SPOTS.some(function (s) { return s.jobs === 32 && s.name && [true, false].some(function (q) { return s.name.replace("@", q ? "Driver" : "Pass.") === o.name || s.name.replace("@", q ? "Left" : "Right") === o.name; }); })) c.setOutput(n, { jobs: 32 });
+      });
       await refreshAnims();
     } finally { updateConnectionUI(); }
   }
@@ -512,6 +517,8 @@
       document.getElementById("max-ma-row").classList.toggle("hidden", has12 && on.every(function (t) { return t === "rgb12"; }));
       renderOutputs();
     }
+    document.getElementById("show-part").classList.toggle("hidden", !conn || conn.state.show === undefined);
+    document.getElementById("show-mode").checked = !!conn && !!conn.state.show;
     renderCode();
     renderGroup();
     cards.forEach(resample);
@@ -525,7 +532,7 @@
       startup: state.startupAnim, drl: { style: state.drlStyle, color: state.drlColor },
       blinker: { style: state.blinkerStyle, oneTouch: state.oneTouchBlinker, cycles: state.blinkerCycles, color: AMBER, rear: state.rearBlinker },
       brake: { flash: brakeStyle() === "flash", color: RED, style: brakeStyle() },
-      tail: { style: state.tailStyle },
+      tail: { style: state.tailStyle, level: state.tailLevel },
       back: { style: state.backStyle }
     }, some = {};
     [].forEach.call(arguments, function (k) { some[k] = all[k]; });
@@ -551,14 +558,14 @@
 
   // ── Custom blinkers, brakes, taillights, startup and switchback: animations from the Studio ──
   // The colors are fixed, for the road. least and most: how long one may take, in ms.
-  var AMBER = "#ff8800", RED = "#ff0000", TAIL = .35, colorsFixed = false;
+  var AMBER = "#ff8800", RED = "#ff0000", colorsFixed = false;
   var KINDS = { blinker: { least: 500, most: 1000 }, brake: { least: 80, most: 400 }, tail: { least: 400, most: 10000 }, startup: { least: 300, most: 10000 }, back: { least: 100, most: 3000 } };
   function signals() { return !conn || conn.info.signals || conn.info.fw === "demo"; }
   function brakeStyle() { return state.brakeStyle === "custom" ? "custom" : state.brakeFlash ? "flash" : "solid"; }
   function readSignals(d) {
     if (d.blinker.rear) state.rearBlinker = d.blinker.rear;
     if (d.brake.style) state.brakeStyle = d.brake.style === "custom" ? "custom" : "";
-    if (d.tail) state.tailStyle = d.tail.style;
+    if (d.tail) { state.tailStyle = d.tail.style; if (d.tail.level) state.tailLevel = d.tail.level; }
     if (d.back) state.backStyle = d.back.style;
     sendDesigns();
   }
@@ -572,7 +579,7 @@
       var use = state.using[kind], back = design(use), d = conn && conn.state.driving, there = d && (kind === "startup" ? d.startupMine : (d[kind] || {}).mine), blob = null;
       if (!conn || styleOf(kind) !== "custom" || !back) continue;
       try {
-        blob = SIGNALS.compile(conn.outputs, kind, { back: back, front: design(state.using.front) }, use.ms, use.file);
+        blob = SIGNALS.compile(conn.outputs, kind, { back: back, front: design(state.using.front) }, use.ms, use.file, givenJobs());
         if (!blob || blob.name === there || refused[blob.name]) continue;
         await conn.upload(blob, null, kind);
         var on = {}; on[kind] = kind === "startup" ? "custom" : { style: "custom" }; send("driving", on);
@@ -621,11 +628,16 @@
     });
     document.querySelectorAll("[data-rear]").forEach(function (b) { b.classList.toggle("active", b.dataset.rear === state.rearBlinker); b.setAttribute("aria-pressed", String(b.dataset.rear === state.rearBlinker)); });
     document.getElementById("rear-row").classList.toggle("hidden", !signals());
+    var level = signals() && state.tailStyle !== "off" && (!conn || (conn.state.driving.tail || {}).level !== undefined), el = document.getElementById("tail-level");
+    document.getElementById("tail-level-row").classList.toggle("hidden", !level);
+    if (document.activeElement !== el) el.value = state.tailLevel;
+    el.style.setProperty("--at", (el.value - 10) / 70 * 100 + "%"); document.getElementById("tail-level-text").textContent = el.value + "%";
     ["tail-part", "back-part"].forEach(function (id) { document.getElementById(id).classList.toggle("hidden", !signals()); });
   }
   Object.keys(KINDS).forEach(function (kind) {
     document.querySelectorAll("[data-" + kind + "]").forEach(function (b) { b.addEventListener("click", function () { setStyle(kind, b.dataset[kind]); }); });
   });
+  document.getElementById("tail-level").addEventListener("input", function () { state.tailLevel = Number(this.value); showBlinker(); drive("tail"); });
   document.querySelectorAll("[data-rear]").forEach(function (b) { b.addEventListener("click", function () { state.rearBlinker = b.dataset.rear; demoAt = performance.now(); showBlinker(); drive("blinker"); }); });
 
   // ── Which design ──
@@ -893,8 +905,11 @@
   function endName(side, i) { var e = ENDS[side][i]; return (e === "left" || e === "right") && myCar().make !== "Bikes" ? who(e === "left").toLowerCase() + " side" : e; }
   // Where the first LED is, and where it is when the strip is turned around.
   var ENDS = { none: ["start", "end"], front: ["left", "right"], right: ["front", "back"], rear: ["right", "left"], left: ["back", "front"] };
-  var JOBS = [[1, "left blinker"], [2, "right blinker"], [4, "brake"], [16, "reverse"], [8, "daytime light"]];
-  function jobsOf(o) { return JOBS.filter(function (j) { return o.jobs & j[0]; }).map(function (j) { return j[1]; }); }
+  // 32 and 8 on its own are the lights that friends may change while driving; the rest only in show mode.
+  var JOBS = [[1, "left blinker"], [2, "right blinker"], [4, "brake"], [16, "reverse"], [8, "daytime light"], [32, "underglow or accent"]];
+  function newJobs() { return !!conn && !!(conn.info.jobs & 32); }
+  function givenJobs() { return !conn || newJobs() ? 63 : 7; }
+  function jobsOf(o) { return newJobs() && o.jobs === 8 ? ["DRL only"] : JOBS.filter(function (j) { return o.jobs & j[0]; }).map(function (j) { return j[1]; }); }
 
   function renderOutputs() {
     var box = document.getElementById("output-list"), many = !!conn.info.outputs;
@@ -916,7 +931,7 @@
       var names = on.filter(function (n) { return conn.outputs[n].jobs & j[1]; }).map(outName);
       return j[1] === 16 && !names.length ? "" : j[0] + ": " + (names.join(", ") || "none") + ".";
     }).filter(Boolean);
-    note.textContent = on.some(function (n) { return conn.outputs[n].jobs & 7; }) ? who.join(" ") + " Change this in Settings, Outputs."
+    note.textContent = on.some(function (n) { return conn.outputs[n].jobs & givenJobs(); }) ? who.join(" ") + " Change this in Settings, Outputs."
       : "No output has a job yet, so all lights brake and each half blinks its way. Pick them in Settings, Outputs.";
   }
 
@@ -935,6 +950,8 @@
     flipEl.value = o.flip ? "1" : "0";
     document.getElementById("job-reverse").classList.toggle("hidden", !(conn.info.jobs & 16));
     document.querySelectorAll("[data-job]").forEach(function (el) { el.checked = !!(o.jobs & Number(el.dataset.job)); });
+    document.querySelectorAll(".job-new").forEach(function (el) { el.classList.toggle("hidden", !newJobs()); });
+    document.getElementById("job-drl").checked = o.jobs === 8;
     renderScenes();
   }
   function setOutput(change) {
@@ -950,9 +967,13 @@
   document.querySelectorAll("[data-job]").forEach(function (el) {
     el.addEventListener("change", function () {
       var bit = Number(el.dataset.job), jobs = conn.outputs[output].jobs;
-      setOutput({ jobs: el.checked ? jobs | bit : jobs & ~bit });
+      // Underglow stands alone: a light that friends change can't be a signal.
+      setOutput({ jobs: !el.checked ? jobs & ~bit : bit === 32 ? 32 : (jobs | bit) & ~32 });
     });
   });
+  document.getElementById("job-drl").addEventListener("change", function () { setOutput({ jobs: this.checked ? 8 : 0 }); });
+  document.getElementById("show-mode").addEventListener("change", function () { send("set", { show: this.checked }); });
+  document.getElementById("joins-btn").addEventListener("click", function () { showTab("settings"); document.getElementById("show-part").scrollIntoView(); window.scrollBy(0, -70); });
   // The controller keeps 16 bytes of a name.
   function shortName(text) {
     var out = "";
@@ -993,22 +1014,22 @@
   // Where lights can be. @ is Driver or Passenger, see who(). name is what the controller keeps, 16 letters at most; jobs as in JOBS.
   var SPOTS = [
     { id: "head-l", left: true, name: "@ headlight", side: "front", jobs: 9, at: ["l", 15] },
-    { id: "under-l", left: true, name: "@ underglow", side: "left", jobs: 0, at: ["l", 50] },
+    { id: "under-l", left: true, name: "@ underglow", side: "left", jobs: 32, at: ["l", 50] },
     { id: "tail-l", left: true, name: "@ taillight", side: "rear", jobs: 5, at: ["l", 85] },
-    { id: "under-f", name: "Front underglow", side: "front", jobs: 0, at: ["c", 5] },
+    { id: "under-f", name: "Front underglow", side: "front", jobs: 32, at: ["c", 5] },
     { id: "head-r", left: false, name: "@ headlight", side: "front", jobs: 10, at: ["r", 15] },
-    { id: "under-r", left: false, name: "@ underglow", side: "right", jobs: 0, at: ["r", 50] },
+    { id: "under-r", left: false, name: "@ underglow", side: "right", jobs: 32, at: ["r", 50] },
     { id: "tail-r", left: false, name: "@ taillight", side: "rear", jobs: 6, at: ["r", 85] },
-    { id: "under-b", name: "Rear underglow", side: "rear", jobs: 0, at: ["c", 95] },
-    { id: "under", text: "Underglow, all around", name: "Underglow", side: "none", jobs: 0 },
+    { id: "under-b", name: "Rear underglow", side: "rear", jobs: 32, at: ["c", 95] },
+    { id: "under", text: "Underglow, all around", name: "Underglow", side: "none", jobs: 32 },
     { id: "heads", name: "Both headlights", side: "front", jobs: 11 },
     { id: "tails", name: "Both taillights", side: "rear", jobs: 7 },
-    { id: "grille", text: "Grille or bumper", name: "Grille", side: "front", jobs: 0, car: true },
+    { id: "grille", text: "Grille or bumper", name: "Grille", side: "front", jobs: 32, car: true },
     { id: "brake", text: "Third brake light", name: "3rd brake light", side: "rear", jobs: 4, car: true },
     { id: "reverse", name: "Reverse light", side: "rear", jobs: 16, car: true },
-    { id: "inside", name: "Inside", side: "none", jobs: 0, car: true },
-    { id: "wheels", name: "Wheels", side: "none", jobs: 0 },
-    { id: "other", text: "Something else", name: "", side: "none", jobs: 0 }
+    { id: "inside", name: "Inside", side: "none", jobs: 32, car: true },
+    { id: "wheels", name: "Wheels", side: "none", jobs: 32 },
+    { id: "other", text: "Something else", name: "", side: "none", jobs: 32 }
   ];
   var setup = null;          // { n: connector, step, spot, fresh: never set up, put: waits for a yes, was: power before, empty: [connectors] }
   var setupMap = null;       // the car from above, and where its edges are
@@ -1021,6 +1042,7 @@
   // How far along its side it sits, 0-255 in the order of ENDS, so that two on one side run in the right order.
   function along(id) { return id === "head-l" || id === "tail-r" ? 0 : id === "head-r" || id === "tail-l" ? 255 : 128; }
   function does(jobs) {
+    if (newJobs() && (jobs === 8 || jobs === 32)) return "Plays your scenes, also with friends.";
     var some = jobs & 3 ? [(jobs & 3) === 3 ? "blinkers" : jobs & 1 ? "left blinker" : "right blinker"] : [];
     if (jobs & 4) some.push("brakes");
     if (jobs & 16) some.push("reverse light");
@@ -1058,6 +1080,8 @@
     if (!o) { s.n = conn.outputs.length; s.step = "done"; closeSetup(s); renderSetup(); renderOutputs(); return; }
     s.fresh = !o.leds || !o.name && !o.jobs && o.side === "none";
     s.spot = spotOf(o); s.had = s.spot; s.step = "find";
+    // A headlight board that can't blink: on bikes that have those it is the first guess.
+    s.drl = s.hadDrl = s.spot ? o.jobs === 8 : !!myCar().face;
     // An unused connector needs some LEDs to blink. They go again if nothing is there.
     if (!o.leds) { s.put = true; trying({ on: conn.info.name, n: n, leds: Math.min(30, room) }); conn.setOutput(n, { leds: Math.min(30, room) }); }
     send("set", { power: false });             // everything else dark, so that the blinking stands out
@@ -1085,7 +1109,7 @@
     if (s.step === "find") {
       if (s.put) trying(null);
       s.put = false;
-      if (s.spot !== s.had || s.fresh) conn.setOutput(s.n, Object.assign({ name: spotName(s.spot), side: s.spot.side, jobs: s.spot.jobs & conn.info.jobs }, conn.info.spots ? { spot: along(s.spot.id) } : {}));
+      if (s.spot !== s.had || s.fresh || s.drl !== s.hadDrl) conn.setOutput(s.n, Object.assign({ name: spotName(s.spot), side: s.spot.side, jobs: jobsAt() & conn.info.jobs }, conn.info.spots ? { spot: along(s.spot.id) } : {}));
       if (s.fresh) return step("count");
     }
     if (s.step === "count") return step("colors");
@@ -1095,6 +1119,8 @@
     clearInterval(s.timer);
     connector(s.n + 1);
   }
+  function canDrl() { return !!setup.spot && !!(setup.spot.jobs & 8) && newJobs(); }
+  function jobsAt() { return canDrl() && setup.drl ? 8 : setup.spot.jobs; }
   function nothingThere() {
     var s = setup;
     clearInterval(s.timer);
@@ -1128,7 +1154,7 @@
     var no = document.getElementById("setup-no"), next = document.getElementById("setup-next"), set = used().length;
     var text = {
       start: ["Set up my lights", "Your connectors light up one by one. Tap where on your " + (myCar().make === "Bikes" ? "bike" : "car") + " you see it." + (onController.length ? " If an LED count changes, send your animations again from the Studio." : ""), "", "Start"],
-      find: [s.spot ? spotText(s.spot) : "Where is it blinking?", s.spot ? does(s.spot.jobs) : "Connector " + (s.n + 1) + " is flashing white. Tap the spot.", "Nothing blinks", "Next"],
+      find: [s.spot ? spotText(s.spot) : "Where is it blinking?", s.spot ? does(jobsAt()) : "Connector " + (s.n + 1) + " is flashing white. Tap the spot.", "Nothing blinks", "Next"],
       count: ["How many LEDs?", "Keep adding until the last one is white.", "", "Next"],
       colors: [s.seen ? "And now?" : "What color is it?", "Tap the color you see on your lights.", "None of these", ""],
       way: ["Which way?", "Watch the light and tap the way it goes.", "", "Next"],
@@ -1139,6 +1165,8 @@
     no.classList.toggle("hidden", !text[2]); next.classList.toggle("hidden", !text[3]);
     next.disabled = s.step === "find" && !s.spot;
     mapEl.parentNode.classList.toggle("small", s.step === "count" || s.step === "colors" || s.step === "way");
+    if (s.step === "find") document.getElementById("setup-drl").classList.toggle("hidden", !canDrl());
+    document.querySelectorAll("[data-drl]").forEach(function (b) { var on = !!b.dataset.drl === !!s.drl; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); });
     // The spots: around the car, and the rest below it.
     var on = document.getElementById("setup-spots"), more = document.getElementById("setup-more");
     on.innerHTML = ""; more.innerHTML = "";
@@ -1177,6 +1205,7 @@
   document.getElementById("setup-btn").addEventListener("click", startSetup);
   document.getElementById("setup-next").addEventListener("click", function () { if (conn && setup) nextStep(); });
   document.getElementById("setup-no").addEventListener("click", function () { if (!conn || !setup) return; if (setup.step === "done") startSetup(); else nothingThere(); });
+  document.querySelectorAll("[data-drl]").forEach(function (b) { b.addEventListener("click", function () { if (setup) { setup.drl = !!b.dataset.drl; renderSetup(); } }); });
   document.querySelectorAll("[data-wheel]").forEach(function (b) { b.addEventListener("click", function () {
     if (!conn || !setup || state.wheel === b.dataset.wheel) return;
     // What was the driver's side is the passenger's now, so the names swap.
@@ -1516,6 +1545,7 @@
     document.getElementById("lineup-note").textContent = demo && !group.mates.length ? "Add a friend and pick their car." : !group.mates.length
       ? "No friends heard yet. They need the same code, sync turned on, and a scene from the app rather than a Studio animation."
       : shared ? "Someone else is on spot " + group.pos + " too. One of you should move." : (group.convoy ? "From the front of the line to the back." : "Left to right, seen by the people watching you.") + (line.all.length > 4 ? " Showing 4 of " + line.all.length + "." : "");
+    document.getElementById("joins-note").classList.toggle("hidden", demo || group.joins !== 0 || !!(conn && conn.state.show));
     document.getElementById("spot").textContent = group.pos;
     document.getElementById("group-flip").checked = !!group.flip;
     // Firmware 1.8 and up. While a friend has the lights, it can't be turned on.
@@ -1649,7 +1679,7 @@
       // One tap of the blinker, then the light that was there. Without jobs all lights brake, so these too.
       blinks = onlyOne() ? Infinity : blinkTime(); t = onlyOne() ? now - demoAt : (now - demoAt) % (blinks + 3300);
       if (t < blinks) at = function (i) { return blinkerAt(i < n / 2 ? 1 : 0, (i < n / 2 ? n / 2 - i - .5 : i - n / 2 + .5) / (n / 2), t); };
-      else if (all.length && !all.some(function (o) { return o.jobs & 7; }) && t > blinks + 700 && t < blinks + 2600)
+      else if (all.length && !all.some(function (o) { return o.jobs & givenJobs(); }) && t > blinks + 700 && t < blinks + 2600)
         at = glow = function (i, n) { return brakeAt(i < n / 2 ? 1 : 0, Math.abs((i + .5) / n * 2 - 1), t - blinks - 700, 0); };
     }
     for (i = 0; i < n; i++) list.push(at(i, n));
@@ -1675,7 +1705,7 @@
       else t %= blinks + 3300;
       b = t - blinks - 700;
       var braking = only !== "tail" && b >= 0 && b <= 1900, mine = customOf("tail"), calm = only === "tail" || !only && state.tailStyle !== "off";
-      if (calm) tails = function (p, side) { return times(rgb(RED), TAIL * (mine ? mineAt(mine, "tail", side || 0, now, p - 1 / 6, p + 1 / 6) : 1)); };
+      if (calm) tails = function (p, side) { return times(rgb(RED), state.tailLevel / 100 * (mine ? mineAt(mine, "tail", side || 0, now, p - 1 / 6, p + 1 / 6) : 1)); };
       // Three lamps a side, from the middle outwards, and one for the whole brake light.
       for (k = 0; k < 2; k++) for (i = 0; i < 3; i++) {
         var p = (i + .5) / 3;

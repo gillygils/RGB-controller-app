@@ -142,8 +142,9 @@ var SIGNALS = (function () {
   // One clip in its own animation format (OCA3, firmware/src/anim.h) on its address list: for every LED of the outputs with
   // this job, which LED of the design it copies. Gray, for the controller turns it into amber or red; only a startup has its colors.
   // outs: its outputs. use: { back, front }, designs with their d. ms: how long it takes, all in all.
-  function compile(outs, kind, use, ms, name) {
-    var runs = [], cols = [], colOf = {}, first = 0, any = outs.some(function (o) { return o.leds && o.jobs & 7; }), m0 = use.back;
+  // given: the jobs that count for "nobody has a job yet, so the whole strip does everything"; before firmware 1.10 only blinkers and brakes.
+  function compile(outs, kind, use, ms, name, given) {
+    var runs = [], cols = [], colOf = {}, first = 0, any = outs.some(function (o) { return o.leds && o.jobs & (given || 63); }), m0 = use.back;
     // how: 0 as it is, 1 always lit, 2 with a little light kept on
     function col(m, which, i, how) { var key = which + how + "/" + (how === 1 ? "" : i); if (!(key in colOf)) { colOf[key] = cols.length; cols.push([m, i, how]); } return colOf[key]; }
     function isRear(o) { return o.side === "rear" || !!(o.jobs & 4); }

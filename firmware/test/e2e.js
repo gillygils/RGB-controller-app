@@ -885,7 +885,7 @@ function fakePorts(ids) {
       await ph.reload(); await ph.click("[data-tab=friends]"); assert.strictEqual(await ph.locator("[data-friend]").count(), 3, "friends are remembered"); assert.strictEqual(await ph.textContent("#spot"), "2");
       await ph.click("[data-friend='0']"); await ph.click("#friend-remove"); assert.strictEqual(await ph.locator("[data-friend]").count(), 2); assert(!/Mike/.test(await ph.textContent("#lineup")));
       await ph.click("[data-tab=settings]"); await ph.click("#car-btn"); assert.strictEqual(await ph.textContent("#car-title"), "Your car"); assert(!(await ph.isVisible("#friend-row"))); await ph.click("#car-back"); assert(await ph.isVisible("#car-btn"));
-      await ph.click("[data-tab=friends]"); await ph.click(".toggle:has(#pretend-on)"); assert(await ph.isVisible("#car-row") && !(await ph.isVisible("#car-room")) && !(await ph.isVisible("#pretend-list")));
+      await ph.click("[data-tab=friends]"); await ph.click(".toggle:has(#pretend-on)"); await until("only my car", async () => await ph.isVisible("#car-row") && !(await ph.isVisible("#car-room")) && !(await ph.isVisible("#pretend-list")));
       await ph.click("[data-tab=settings]"); await ph.click("[data-connect=Demo]"); await until("demo once more", async () => /Demo controller/.test(await ph.textContent("#conn-device")));
       // Friends: just my car until someone is there, then everyone's car in the showroom.
       await ph.click("[data-tab=scenes]"); await ph.click("[data-cat=All]"); await ph.click("[data-scene=Fire]"); await ph.click("[data-tab=friends]"); assert(await ph.isVisible("#car-row") && !(await ph.isVisible("#car-room")));
