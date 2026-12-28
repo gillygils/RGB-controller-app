@@ -85,10 +85,10 @@ controller {"f":1}
 | `stop` | with `out`, that output plays along with the rest again |
 | `driving` | `startup`, `drl`, `blinker`, `brake` |
 | `out.list` | the 8 outputs. Ask again when `outRev` in the state changes |
-| `out.set` | `n` 0-7 and any of `leds`, `type` "rgb" "rgbw" "rgb12", `order`, `side` "none" "front" "right" "rear" "left", `flip`, `jobs` (1 left blinker, 2 right blinker, 4 brake, 8 daytime light, 16 reverse), `name` |
+| `out.set` | `n` 0-7 and any of `leds`, `type` "rgb" "rgbw" "rgb12", `order`, `side` "none" "front" "right" "rear" "left", `flip`, `jobs` (1 left blinker, 2 right blinker, 4 brake, 8 daytime light, 16 reverse), `name`, `spot` 0-255 (where along its side, in lap order; 128 = middle) |
 | `out.find` | `n`: blinks that output for 3 seconds |
 | `config` | `leds` 1-300, `maxMa`, `rgbw`, `volts` 5 or 12, `order` "GRB" |
-| `up.begin` / `up.data` / `up.end` | `size`, `crc` / `off`, `d` (base64) / `play` |
+| `up.begin` / `up.data` / `up.end` | `size`, `crc`, `signal` / `off`, `d` (base64) / `play` |
 | `anim.list`, `anim.play`, `anim.delete` | `name` |
 | `live.stop` | |
 | `sync` | `on`, `code`, `pos` 1-8 from the left, `flip`, `convoy`, `mode` 0-5 (`GroupMode` in `src/config.h`), `car` (up to 63 plain characters friends get as they are; only the app knows what they mean), `lead` true = only this one can change the shared lights |
@@ -101,6 +101,22 @@ What shows, highest first: turn signals, brake, live preview, startup animation,
 an output's own scene or daytime light, custom animation or scene. Switched off in the
 app, only the turn signals and brake show. Signals use the outputs with that job; until
 any output has one, every LED brakes and each half blinks its way.
+
+## Signals of your own
+
+`up.begin` with `signal` "blinker", "brake", "tail", "startup" or "back" stores an
+animation as that signal instead of in the list. `driving` then chooses it: `blinker`,
+`brake`, `tail` and `back` have a `style` "custom", `startup` is "custom" itself.
+
+- Colors are fixed: amber in front, red for brake and taillight, `blinker.rear` "amber"
+  or "red" at the rear. Only the brightness of the design counts. A startup keeps its colors.
+- `back` is how the daytime light, or whatever plays in front, returns after a blinker.
+- The taillight is on the outputs with the brake job, at about a third of the brake.
+- Refused: a blinker outside 0.5-1 s, or that never lights half its LEDs or never goes
+  dark; a brake that isn't lit at once or takes over 0.4 s; a taillight that goes dark.
+- When LEDs, jobs or places of the outputs change, a design may light the wrong LEDs. Then
+  the built-in signal plays and `mine` in the state is "", until it is sent again.
+- Up to 8 KB each and 20 KB together, always in memory.
 
 LEDs share one list of addresses: output 1 first, then output 2 and so on. The main
 scene runs front, right side, rear, left side when outputs have a place.

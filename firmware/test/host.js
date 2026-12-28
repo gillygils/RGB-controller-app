@@ -7,7 +7,7 @@ exports.build = function () {
   if (process.env.HOST_BIN) return process.env.HOST_BIN;
   const json = process.env.ARDUINOJSON || path.join(__dirname, "../.pio/libdeps/esp32s3/ArduinoJson/src");
   const bin = path.join(os.tmpdir(), "rgb-host-" + process.pid);
-  const src = ["anim", "driving", "looks", "outputs", "rgb_controller"].map(f => path.join(__dirname, "../src", f + ".cpp"));
+  const src = ["anim", "driving", "looks", "outputs", "rgb_controller", "signals"].map(f => path.join(__dirname, "../src", f + ".cpp"));
   execFileSync("g++", ["-std=c++17", "-O1", "-g", "-w", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined",
     "-I" + path.join(__dirname, "host"), "-I" + json, ...src, path.join(__dirname, "host/host.cpp"), "-o", bin], { stdio: "inherit" });
   return bin;
