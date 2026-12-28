@@ -244,7 +244,7 @@ function fakePorts(ids) {
       };
       await setup(0, 30, "Tail", "rear", [1, 2, 4]); await setup(1, 10, "Front left", "front", [1]); await setup(2, 10, "Front right", "front", [2]); await setup(3, 40, "Underglow", "left", [16], true);
       await until("on the controller", async () => h.last.leds === 90 && h.last.sync.placed);
-      assert(/40 LEDs, 5V RGB, Left side, reverse/.test(await ph.textContent("[data-output='3']"))); assert(/left blinker, right blinker, brake/.test(await ph.textContent("[data-output='0']")));
+      assert(/40 LEDs, 5V RGB, Driver side, reverse/.test(await ph.textContent("[data-output='3']"))); assert(/left blinker, right blinker, brake/.test(await ph.textContent("[data-output='0']")));
       if (shots) await ph.screenshot({ path: shots + "/phone-outputs.png", fullPage: true });
       const f = async () => { const l = (await h.dump()).leds; return { tail: l.slice(0, 30), fl: l.slice(30, 40), fr: l.slice(40, 50), glow: l.slice(50) }; }, all = (l, x) => l.every(v => v === x);
       // One scene for everything, then another on one output.
@@ -273,6 +273,44 @@ function fakePorts(ids) {
       if (shots) await st.screenshot({ path: shots + "/studio-map.png" });
       await st.click("#btn-scan-stop"); await st.selectOption("#ctl-type", "rgb12"); await until("its type changed", async () => /12V/.test(await ph.textContent("[data-output='2']")));
       await until("12V limit appears", () => ph.isVisible("#max-ma12"));
+      await h.end();
+    },
+
+    async "set up my lights: tap where each connector blinks"() {
+      const h = await board(), ph = await open(await browser.newContext(devices["Pixel 7"]), "phone setup", "/", h, [2]);
+      await ph.click("[data-tab=settings]"); await ph.click("[data-connect=BLE]"); await until("connected", async () => (await ph.textContent("#conn-device")) === "OCC-RGB-TEST");
+      await ph.click("[data-tab=scenes]"); await ph.click("[data-cat=Solid]"); await ph.click('[data-scene="Solid Blue"]'); await until("blue", async () => (await h.dump()).leds.every(x => x === "0000ff"));
+      const step = () => ph.textContent("#setup-step"), leds = async () => (await h.dump()).leds, all = (l, x) => l.length && l.every(v => v === x);
+      const blinks = async (from, to) => { const l = await leds(); return all(l.slice(from, to), "ffffff") && l.every((x, i) => i >= from && i < to || x === "000000"); };
+      await ph.click("[data-tab=settings]"); await ph.click("#setup-btn"); assert.strictEqual(await step(), "8 connectors"); await ph.click("#setup-next");
+      // Connector 1 still has its first 120 LEDs, so it counts as new: where, how many, which colors, which way.
+      await until("1 blinks alone", () => blinks(0, 120)); assert(await ph.isDisabled("#setup-next"));
+      await ph.click("[data-spot=tail-l]"); assert.strictEqual(await ph.textContent("#setup-title"), "Driver taillight"); await ph.click("#setup-next");
+      await ph.fill("#setup-leds", "11"); await ph.press("#setup-leds", "Enter"); await ph.click("[data-add='1']"); await until("12 white", async () => { const l = await leds(); return l.length === 12 && all(l, "ffffff"); });
+      await ph.click("#setup-next"); await until("red", async () => all(await leds(), "ff0000")); await ph.click("[data-see=G]"); await until("green", async () => all(await leds(), "00ff00")); await ph.click("[data-see=R]");
+      await until("a light runs", async () => { const l = await leds(); return l.includes("000000") && l.some(x => x !== "000000"); }); await ph.click("[data-way='1']"); await ph.click("#setup-next");
+      // Connector 2 is not in use: it gets LEDs to blink, and none again when nothing is there.
+      await until("2 blinks alone", () => blinks(12, 42)); assert.strictEqual(await step(), "Connector 2 of 8"); await ph.click("#setup-no");
+      await until("3 blinks alone", () => blinks(12, 42)); assert.strictEqual(await step(), "Connector 3 of 8");
+      await ph.click("[data-spot=under]"); await ph.click("#setup-next"); await ph.click("#setup-next"); await ph.click("#setup-no"); await ph.selectOption("#setup-type", "rgbw"); await ph.click("#setup-next"); await ph.click("[data-see=R]"); await ph.click("[data-see=G]");
+      await until("4 blinks", () => blinks(42, 72));
+      if (shots) { await ph.click("[data-spot=head-r]"); await sleep(300); await ph.screenshot({ path: shots + "/phone-setup.png" }); }
+      // Leaving halfway: 4 is empty again, and the scene is back.
+      await ph.click("#setup-back"); await until("the scene is back", async () => { const l = await leds(); return l.length === 42 && all(l, "0000ff"); });
+      const row = n => ph.textContent(`[data-output='${n}']`);
+      assert(/Driver taillight.*12 LEDs, 5V RGB, Rear, left blinker, brake/.test(await row(0)), await row(0)); assert(/Not used/.test(await row(1))); assert(/Underglow.*30 LEDs, 5V RGBW/.test(await row(2)), await row(2)); assert(/Not used/.test(await row(3)));
+      await ph.click("[data-output='0']"); assert.strictEqual(await ph.inputValue("#led-order"), "RGB"); assert.strictEqual(await ph.inputValue("#out-flip"), "1"); assert.strictEqual(await ph.inputValue("#out-side"), "rear");
+      // The app closes while it tries out an unused connector: the next connection empties it.
+      await ph.click("#output-back"); await ph.click("#setup-btn"); await ph.click("#setup-next"); await until("known", async () => await ph.locator("[data-spot=tail-l].active").count()); await ph.click("#setup-next"); await until("2 is tried", () => blinks(12, 42));
+      await ph.reload(); await ph.click("[data-tab=settings]"); await ph.click("[data-connect=BLE]"); await until("emptied", async () => /Not used/.test(await row(1)) && (await leds()).length === 42);
+      await ph.click("#power-btn"); await ph.click("[data-output='0']");
+      // The second time it only asks where, and all the way through ends with the list.
+      await ph.click("#output-back"); await ph.click("#setup-btn"); await ph.click("#setup-next"); await until("known", async () => await ph.locator("[data-spot=tail-l].active").count()); await ph.click("#setup-next");
+      for (let n = 2; n <= 8; n++) { await until("connector " + n, async () => (await step()) === `Connector ${n} of 8`); await ph.click(n === 3 ? "#setup-next" : "#setup-no"); }
+      await until("all set", async () => (await ph.textContent("#setup-title")) === "All set"); await until("two in the list", async () => await ph.locator("#setup-list .row").count() === 2);
+      // With the wheel on the other side, driver and passenger swap.
+      await ph.click("#setup-no"); await ph.click("[data-wheel=right]"); await ph.click("#setup-back"); await until("renamed", async () => /Passenger taillight/.test(await row(0)));
+      await until("the scene is back again", async () => { const l = await leds(); return l.length === 42 && all(l, "0000ff"); });
       await h.end();
     },
 
@@ -676,6 +714,7 @@ function fakePorts(ids) {
       await ph.click("[data-tab=settings]"); assert(/Golf/.test(await ph.textContent("#car-name")));
       await ph.click("#car-btn"); assert.strictEqual(await ph.locator(".car-item.active").getAttribute("data-car"), "front");
       assert.deepStrictEqual(await ph.evaluate(async () => { const bad = []; for (const c of GARAGE) await Promise.all([c.id, c.id + "-lights", "small/" + c.id, "paint/" + c.id, "crew/" + c.id].concat(c.back ? [c.back, c.back + "-lights", "paint/" + c.back] : [], c.face ? [c.face.id, c.face.both.id].flatMap(f => [f, f + "-lights", "paint/" + f, "small/" + f]).concat("crew/" + c.face.both.id) : [], c.wheels ? [...document.querySelectorAll("#rim-styles [data-rims]")].map(b => b.dataset.rims || c.own && "stock").filter(Boolean).map(r => "rims/" + c.id + "-" + r) : []).map(async f => { if (!(await fetch("car/" + f + ".jpg", { method: "HEAD" })).ok) bad.push(f); })); return bad; }), [], "every car has its pictures, its paint and its rims");
+      assert.deepStrictEqual(await ph.evaluate(async () => { const bad = []; await Promise.all(GARAGE.map(async c => { if (!(await fetch(`car/top/${c.id}.webp`)).ok) bad.push(c.id); })); return bad; }), [], "every car has a picture from above");
       assert.deepStrictEqual(await ph.evaluate(() => GARAGE.filter(c => !c.wheels !== (c.make === "Bikes")).map(c => c.id)), [], "every car can change its rims, bikes cannot");
       assert.deepStrictEqual(await ph.evaluate(() => GARAGE.filter(c => !c.spot || c.face && !c.face.both.spot).map(c => c.id)), [], "every car has its place in the showroom");
       await ph.fill("#car-search", "audi r8"); assert(await ph.locator(".car-item:not(.hidden)").count() === 2); await ph.fill("#car-search", "zzz"); assert(await ph.isVisible("#car-empty")); await ph.fill("#car-search", "rx-7 fd");

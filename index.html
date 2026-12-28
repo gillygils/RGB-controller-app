@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>RGB Controller</title>
-<link rel="stylesheet" href="style.css?v=e09cbebc">
+<link rel="stylesheet" href="style.css?v=8a4767a2">
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -175,7 +175,9 @@
 
         <div class="hidden" id="power-card">
           <h2>Outputs</h2>
-          <p class="hint" id="outputs-hint">Each connector on your controller. Tap one to set what is plugged in.</p>
+          <div id="setup-card"><p class="hint">Each connector blinks in turn, and you tap where you see it.</p>
+            <button class="btn btn-primary btn-full" id="setup-btn">Set up my lights</button></div>
+          <p class="hint" id="outputs-hint">Tap a connector to set what is plugged in yourself.</p>
           <div id="output-list"></div>
 
           <h2>Power</h2>
@@ -189,7 +191,7 @@
         </div>
 
         <h2>About</h2>
-        <div class="row">App version<span class="value" id="app-build">5c5456</span></div>
+        <div class="row">App version<span class="value" id="app-build">738604</span></div>
         <div class="row">Firmware<span class="value" id="firmware-ver">--</span></div>
         <div class="row">Controller<span class="value" id="hw-name">--</span></div>
         <button class="row" id="credits-btn">Credits<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -223,6 +225,30 @@
           <div id="lights-list" role="group" aria-label="Where your lights are"></div>
           <p class="hint">Pick where the lights are on yours. Scenes and Driving show them there.</p>
         </div>
+      </div>
+    </section>
+
+    <!-- ===== SET UP MY LIGHTS, opened from Settings: the script changes it for every step ===== -->
+    <section class="tab-content plain" id="tab-setup">
+      <div class="page">
+        <span class="setup-step" id="setup-step"></span><button class="back" id="setup-back"><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Settings</button>
+        <h1 id="setup-title"></h1>
+        <p class="hint" id="setup-text" aria-live="polite"></p>
+        <div class="setup-map"><canvas id="setup-canvas" role="img" aria-label="Your car from above"></canvas><div id="setup-spots"></div></div>
+        <div data-step="start">
+          <div class="row" id="wheel-row">Steering wheel
+            <div class="tabs" id="wheel"><button data-wheel="">Left</button><button data-wheel="right">Right</button></div>
+          </div>
+        </div>
+        <div class="setup-more" id="setup-more" data-step="find"></div>
+        <div data-step="count">
+          <div class="setup-count"><button data-add="-10">&minus;10</button><button data-add="-1">&minus;1</button><input type="number" id="setup-leds" inputmode="numeric" min="1" max="800" aria-label="Number of LEDs"><button data-add="1">+1</button><button data-add="10">+10</button></div>
+          <div class="row"><label for="setup-type">LED type</label><select id="setup-type"></select></div>
+        </div>
+        <div class="setup-colors" data-step="colors"><button data-see="R"><i style="background:#ff2a2a"></i>Red</button><button data-see="G"><i style="background:#25e05a"></i>Green</button><button data-see="B"><i style="background:#3a6bff"></i>Blue</button></div>
+        <div class="setup-ways" data-step="way"><button class="btn" data-way="0"></button><button class="btn" data-way="1"></button></div>
+        <div id="setup-list" data-step="done"></div>
+        <div class="setup-foot"><button class="btn" id="setup-no"></button><button class="btn btn-primary" id="setup-next"></button></div>
       </div>
     </section>
 
@@ -328,6 +354,6 @@
 <script src="controller.js?v=1d495ae2"></script>
 <script src="garage.js?v=27fad69b"></script>
 <script src="car.js?v=be65bfea"></script>
-<script src="app.js?v=230d0e77"></script>
+<script src="app.js?v=7ce4748c"></script>
 </body>
 </html>
