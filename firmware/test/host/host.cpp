@@ -78,7 +78,18 @@ void syncSend(const SyncPacket& p) {
     for (size_t i = 0; i < sizeof(p); i++) printf("%02x", ((const uint8_t*)&p)[i]);
     printf("\n");
 }
-static std::string airIn;
+static std::string airIn, cardIn;
+void syncSendCard(const CardPacket& p) {
+    printf("Y ");
+    for (size_t i = 0; i < sizeof(p); i++) printf("%02x", ((const uint8_t*)&p)[i]);
+    printf("\n");
+}
+bool syncReceiveCard(CardPacket& p) {
+    if (!syncOn || cardIn.size() < sizeof(p)) return false;
+    memcpy((void*)&p, cardIn.data(), sizeof(p));
+    cardIn.erase(0, sizeof(p));
+    return true;
+}
 bool syncReceive(SyncPacket& p) {
     if (!syncOn || airIn.size() < sizeof(p)) return false;
     memcpy(&p, airIn.data(), sizeof(p));
@@ -107,7 +118,12 @@ int main(int argc, char** argv) {
             case 'M': loudness = atoi(line + 2); break;
             case 'X': controllerLinkReset(line[2] - '0'); break;
             case 'I': inputs = { line[2] == '1', line[3] == '1', line[4] == '1', line[5] == '1' }; break;
-            case 'Y': airIn += unhex(line + 2); break;
+            case 'Y': {                     // told apart by length, like on the chip
+                std::string b = unhex(line + 2);
+                if (b.size() == sizeof(SyncPacket)) airIn += b;
+                if (b.size() == sizeof(CardPacket)) cardIn += b;
+                break;
+            }
             case 'T':
                 for (int left = atoi(line + 2); left > 0; left -= 4) {
                     hostNow += min(left, 4);

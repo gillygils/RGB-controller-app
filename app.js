@@ -952,6 +952,7 @@
   document.querySelectorAll("[data-convoy]").forEach(function (b) {
     b.addEventListener("click", function () { group.convoy = b.dataset.convoy === "1"; renderGroup(); send("sync", { convoy: group.convoy }); });
   });
+  document.getElementById("group-lead").addEventListener("change", function () { group.lead = this.checked; renderGroup(); send("sync", { lead: this.checked }); });
   document.getElementById("group-flip").addEventListener("change", function () { group.flip = this.checked; send("sync", { flip: this.checked }); });
 
   function renderGroup() {
@@ -979,6 +980,12 @@
       : shared ? "Someone else is on spot " + group.pos + " too. One of you should move." : (group.convoy ? "From the front of the line to the back." : "Left to right, seen by the people watching you.") + (line.all.length > 4 ? " Showing 4 of " + line.all.length + "." : "");
     document.getElementById("spot").textContent = group.pos;
     document.getElementById("group-flip").checked = !!group.flip;
+    // Firmware 1.8 and up. While a friend has the lights, it can't be turned on.
+    var leadEl = document.getElementById("group-lead");
+    document.getElementById("lead-row").classList.toggle("hidden", group.lead === undefined);
+    leadEl.checked = !!group.lead; leadEl.disabled = !!group.leader;
+    document.getElementById("lead-text").textContent = group.leader ? group.leader + " is running the lights for everyone. This ends when they turn it off or leave."
+      : group.lead ? "Friends follow you until you turn this off or leave" : "Off: anyone in the group can change them";
     modeEls.forEach(function (el, i) { el.classList.toggle("active", group.mode === i); });
     document.getElementById("mode-text").textContent = (MODES[group.mode] || MODES[0]).text + "." +
       (group.mode === 5 && !group.placed ? " To join in, set where each of your outputs is in Settings, Outputs." : "");

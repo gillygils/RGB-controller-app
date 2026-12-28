@@ -461,6 +461,60 @@ const tests = {
     for (const c of cars) await finish(c.h);
   },
 
+  async "friends' cars, and one person running the lights"() {
+    const ids = [0x3330, 0x1110, 0x2220], cars = []; for (const id of ids) cars.push(await fresh(tmp(), id));
+    const cut = new Set(), link = () => cars.forEach((c, i) => c.h.onSync = p => cars.forEach((o, j) => j !== i && !cut.has(i) && !cut.has(j) && o.h.cmd("Y " + p))); link();
+    const step = async ms => { for (let t = 0; t < ms; t += 20) { cars.forEach(c => c.h.tick(20)); await Promise.all(cars.map(c => c.h.dump())); } };
+    const st = async i => (await cars[i].c("hello")).state, scene = async () => (await Promise.all([0, 1, 2].map(st))).map(s => s.look?.name), no = async (r, why) => { r = await r; assert(!r.ok && (why || /OCC-RGB-3330 is running the lights/).test(r.err), JSON.stringify(r)); };
+    const [a, b, c] = cars.map(x => x.c);
+    assert((await a("hello")).cars); await no(a("sync", { lead: true }), /Turn on sync/);
+    const skyline = "nissan-skyline-gt-r-r34,1648b8,six,80522a,", long = "x".repeat(63);
+    for (const x of [a, b, c]) assert((await x("sync", { on: true, code: 123456 })).ok);
+    assert((await a("sync", { car: skyline })).ok && (await b("sync", { car: long })).ok);
+    for (const bad of ["x".repeat(64), "caf\u00e9", "a\nb"]) assert(!(await b("sync", { car: bad })).ok); assert.strictEqual((await st(1)).sync.car, long);
+    await step(1500);
+    const seen = async i => Object.fromEntries((await st(i)).sync.mates.map(m => [m.name.slice(-4), m.car]));
+    assert.deepStrictEqual([await seen(0), await seen(1), await seen(2)], [{ 1110: long, 2220: "" }, { 3330: skyline, 2220: "" }, { 3330: skyline, 1110: long }]);
+    await c("sync", { car: "front,,,,under" }); await step(100); assert.strictEqual((await seen(0))[2220], "front,,,,under", "a new pick shows right away");
+    // Anyone, until someone takes the lights.
+    await play(b, "Fire"); await step(200); assert.deepStrictEqual(await scene(), ["Fire", "Fire", "Fire"]);
+    assert((await a("sync", { lead: true })).ok); await step(100);
+    assert.deepStrictEqual([await st(0), await st(1), await st(2)].map(s => [s.sync.lead, s.sync.leader]), [[true, ""], [false, "OCC-RGB-3330"], [false, "OCC-RGB-3330"]]);
+    await no(play(b, "Comet")); await no(b("stop")); await no(b("set", { brightness: 5 })); await no(b("set", { speed: 9 })); await no(b("sync", { mode: 1 })); await no(b("sync", { convoy: true })); await no(b("sync", { lead: true }));
+    b.events.length = 0; await no(play(b, "Comet")); await step(200); assert(b.events.some(e => e.ev === "state" && e.look.name === "Fire"), "the app is put right");
+    assert((await b("sync", { pos: 3, flip: true })).ok && (await b("config", { maxMa: 900 })).ok, "your own setup stays yours");
+    await play(a, "Strobe"); await a("set", { brightness: 33 }); await a("sync", { mode: 1 }); await step(200);
+    assert.deepStrictEqual([await scene(), (await st(2)).brightness, (await st(1)).sync.mode], [["Strobe", "Strobe", "Strobe"], 33, 1]);
+    // Your own lights can always go off, and back on they join in again.
+    assert((await b("set", { power: false })).ok); await step(3500); assert.strictEqual((await st(0)).sync.mates.length, 1); await play(a, "Twinkle"); await step(100);
+    assert((await b("set", { power: true })).ok); await step(400); assert.deepStrictEqual(await scene(), ["Twinkle", "Twinkle", "Twinkle"]);
+    // The leader out of reach: free after 3 seconds, and theirs again once back.
+    cut.add(0); await step(1000); await no(play(b, "Comet")); await step(2500); assert.strictEqual((await st(1)).sync.leader, "");
+    assert((await play(b, "Comet")).ok); await play(b, "Fire"); await step(200); assert.deepStrictEqual(await scene(), ["Twinkle", "Fire", "Fire"]);
+    cut.clear(); await step(1500); assert.deepStrictEqual(await scene(), ["Twinkle", "Twinkle", "Twinkle"]); await no(play(b, "Comet"));
+    // Two who each took the lights while apart: one keeps them.
+    cut.add(0); await step(3500); assert((await c("sync", { lead: true })).ok); await step(100); cut.clear(); await step(1500);
+    assert.deepStrictEqual([await st(0), await st(1), await st(2)].map(s => [s.sync.lead, s.sync.leader]), [[false, "OCC-RGB-2220"], [false, "OCC-RGB-2220"], [true, ""]]);
+    const agreed = await scene(); assert(agreed.every(x => x === agreed[2]), agreed.join());
+    // Given back; and it ends with a new code or a power cycle, while the car is kept.
+    await c("sync", { lead: false }); await step(100); assert((await play(b, "Ocean Wave")).ok); await step(200); assert.deepStrictEqual(await scene(), ["Ocean Wave", "Ocean Wave", "Ocean Wave"]);
+    await a("sync", { lead: true }); await a("sync", { code: 654321 }); assert.strictEqual((await st(0)).sync.lead, false);
+    await a("sync", { lead: true }); await step(2500); await finish(cars[0].h); cars[0] = await fresh(cars[0].dir, ids[0]);
+    assert.deepStrictEqual([(await st(0)).sync.lead, (await st(0)).sync.car, (await st(0)).sync.on], [false, skyline, true]);
+    for (const x of cars) await finish(x.h);
+  },
+  async "your own animation while a friend runs the lights"() {
+    const a = await fresh(tmp(), 0x10), b = await fresh(tmp(), 0x20); a.h.onSync = p => b.h.cmd("Y " + p); b.h.onSync = p => a.h.cmd("Y " + p);
+    const step = async ms => { for (let t = 0; t < ms; t += 20) { a.h.tick(20); b.h.tick(20); await a.h.dump(); await b.h.dump(); } }, st = async () => (await b.c("hello")).state;
+    const own = async () => RGB.animToBlob(project(120, 3)).bytes, ok = await b.c.upload(await own()); assert(ok.ok, ok.err);
+    for (const x of [a, b]) await x.c("sync", { on: true, code: 5 }); await play(a.c, "Fire"); await a.c("sync", { lead: true }); await step(1300);
+    assert.strictEqual((await st()).sync.leader, "OCC-RGB-0010");
+    const n = (await b.c("anim.list")).items.length, r = await b.c.upload(await own()); assert(!r.ok && /^Saved, but/.test(r.err)); assert.strictEqual((await b.c("anim.list")).items.length, n + 1);
+    if ((await st()).anim) assert((await b.c("stop")).ok, "out of your own animation"); await step(500); assert.strictEqual((await st()).look.name, "Fire");
+    assert(!(await b.c("anim.play", { name: (await b.c("anim.list")).items[0].name })).ok); assert(!(await b.c("stop")).ok);
+    await b.c("sync", { on: false }); assert((await b.c("anim.play", { name: (await b.c("anim.list")).items[0].name })).ok, "leaving is always possible");
+    await finish(a.h); await finish(b.h);
+  },
   async "two cars in sync settle on the latest change"() {
     const a = await fresh(tmp(), 0x2222), b = await fresh(tmp(), 0x1111);
     const step = async n => { for (let i = 0; i < n; i++) { a.h.tick(100); b.h.tick(100); await a.h.dump(); await b.h.dump(); } };
