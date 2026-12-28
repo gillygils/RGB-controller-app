@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>RGB Controller</title>
-<link rel="stylesheet" href="style.css?v=b7e08b81">
+<link rel="stylesheet" href="style.css?v=e09cbebc">
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -111,7 +111,8 @@
     <!-- ===== FRIENDS TAB ===== -->
     <section class="tab-content" id="tab-friends">
       <div class="row-car">
-        <canvas class="car wide" id="car-row" role="img" aria-label="Your line-up, lit by the show you share"></canvas>
+        <canvas class="car wide" id="car-row" role="img" aria-label="Your car, lit by what is playing"></canvas>
+        <canvas class="car hidden" id="car-room" role="img" aria-label="Your line-up in a showroom, lit by the show you share"></canvas>
         <div id="lineup" class="lineup"></div>
       </div>
       <div class="page">
@@ -187,7 +188,7 @@
         </div>
 
         <h2>About</h2>
-        <div class="row">App version<span class="value" id="app-build">6ae4c6</span></div>
+        <div class="row">App version<span class="value" id="app-build">854c9e</span></div>
         <div class="row">Firmware<span class="value" id="firmware-ver">--</span></div>
         <div class="row">Controller<span class="value" id="hw-name">--</span></div>
         <button class="row" id="credits-btn">Credits<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -205,7 +206,7 @@
         <input type="search" id="car-search" class="car-search" placeholder="Search make or model" aria-label="Search cars" autocomplete="off">
         <div id="car-list"></div>
         <p class="hint hidden" id="car-empty">No car matches that yet.</p>
-        <p class="hint">Your car shows on Scenes and Driving. Friend line-ups show the Golf for now.</p>
+        <p class="hint">Your car shows on Scenes and Driving, and to friends you sync with.</p>
         </div>
         <div id="part-paint" class="hidden">
           <div class="paints" id="paints" role="group" aria-label="Paint color"></div>
@@ -324,8 +325,8 @@
 <script src="effects.js?v=5d7e1040"></script>
 <script src="looks.js?v=4eb38445"></script>
 <script src="controller.js?v=4535fc09"></script>
-<script src="garage.js?v=a423d244"></script>
-<script src="car.js?v=a7d632df"></script>
-<script src="app.js?v=cdfcf7be"></script>
+<script src="garage.js?v=27fad69b"></script>
+<script src="car.js?v=be65bfea"></script>
+<script src="app.js?v=4988bbfc"></script>
 </body>
 </html>

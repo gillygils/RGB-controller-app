@@ -255,7 +255,9 @@ input[type="range"]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bo
 /* ── Friends ── */
 .row-car { position: relative; }
 .car.wide { height: calc(clamp(200px, 31vh, 265px) + var(--safe-top)); }
+#car-room { height: calc(min(66vw, 42vh, 430px) + var(--safe-top)); }
 .lineup { position: absolute; left: 3%; right: 3%; bottom: 10px; display: flex; text-align: center; font-size: .95rem; color: var(--muted); }
+.lineup.two { left: 10%; right: 12%; }
 .lineup-item { flex: 1 1 0; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lineup-item.me { color: #fff; font-weight: 600; }
 .lineup-spot { display: none; }

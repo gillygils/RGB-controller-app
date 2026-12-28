@@ -149,6 +149,8 @@
     state.brakeFlash = d.brake.flash; state.brakeColor = d.brake.color;
     state.friendSync = s.sync.on; state.syncCode = s.sync.code;
     group = s.sync;
+    if (conn.info.fw === "demo") group.mates.forEach(function (m) { m.car = m.car || "nissan-skyline-gt-r-r34,1648b8,six,80522a,"; });
+    tellCar();
     save();
     renderControls();
     if (playing !== playingAnim) {
@@ -965,11 +967,12 @@
     box.innerHTML = "";
     if (!on || !able) return;
     var line = lineUp();
+    box.classList.toggle("two", line.all.length === 2);
     line.all.forEach(function (m, i) {
       var el = document.createElement("div"), n = document.createElement("span"), t = document.createElement("span");
       el.className = "lineup-item" + (m.me ? " me" : "") + (i < line.from || i >= line.from + 4 ? " hidden" : "");
       n.className = "lineup-spot"; n.textContent = m.pos;
-      t.textContent = m.name;
+      t.textContent = m.me || !crewCar(m).known ? m.name : crewCar(m).name;
       el.appendChild(n); el.appendChild(t);
       box.appendChild(el);
     });
@@ -1003,7 +1006,7 @@
   // ── The car, lit by what is really playing ──
   var RATE = [.25, .4, .6, .8, 1, 1.3, 1.7, 2.1, 2.5, 3];      // the controller's speeds, see rgb_controller.cpp
   var BLINK = 500, OFF = [0, 0, 0];                            // BLINK_PERIOD_MS in firmware/src/config.h
-  var carFront = document.getElementById("car-front"), carRear = document.getElementById("car-rear"), carRow = document.getElementById("car-row");
+  var carFront = document.getElementById("car-front"), carRear = document.getElementById("car-rear"), carRow = document.getElementById("car-row"), carRoom = document.getElementById("car-room"), room = null;
   var cars = { scenes: CAR.Car(carFront), driving: CAR.Car(carRear), friends: CAR.Car(carRow), car: CAR.Car(document.getElementById("car-preview")) };
   var clock = 0, clockAt = 0, demoAt = 0, carLook = null, carKey = "";
 
@@ -1057,7 +1060,7 @@
     return pairs;
   }
   function lights(now) {
-    if (tab !== "friends" && myFace()) return headlights(now);
+    if (myFace()) return headlights(now);
     var at = myLight(now), list = [], i, k;
     if (tab === "scenes" || tab === "car") {
       for (i = 0; i < 9; i++) list.push(mean([0, 1, 2, 3].map(function (k) { return at(i * 4 + k, 36); })));
@@ -1071,14 +1074,37 @@
       list.push(times(mean([0, 1, 2, 3, 4, 5, 6, 7].map(function (k) { return at(k, 8); })), .85));
       return list;
     }
-    var line = lineUp(), n = line.all.length, shown = Math.min(4, n), look = playingLook(), parts = { 2: 4, 3: 3, 4: 2 }[shown];
-    for (var v = 0; v < shown; v++) for (i = 0; i < parts; i++) {
-      var some = [];
-      for (k = Math.floor(i * CAR_LEDS / parts); k < Math.ceil((i + 1) * CAR_LEDS / parts); k++)
-        some.push(look && state.power ? groupDot(look.draw, look, group.mode, line.from + v, n, k, Math.floor(clock)) : at(k, CAR_LEDS));
-      list.push(mean(some));
-    }
     return list;
+  }
+  // ── Friends: everyone's car, in one showroom ──
+  // Each controller passes on a short text that says what its owner drives: picture, paint, rims, their color, and where the lights are.
+  function carText() { return [myCar().id, state.paint.slice(1), state.rims, state.rimColor.slice(1), state.lightsAt].join(","); }
+  function tellCar() {
+    if (!conn || !group || group.car === undefined || group.car === carText()) return;      // older controllers don't pass it on
+    group.car = carText(); send("sync", { car: group.car });
+  }
+  function crewCar(m) {
+    var t = (m.me ? carText() : String(m.car || "")).split(","), known = carById(t[0]), c = known || carById("front");
+    function color(v) { return known && /^[0-9a-f]{6}$/i.test(v || "") ? "#" + v.toLowerCase() : ""; }
+    var paint = color(t[1]), boards = !!c.face && t[4] !== "under";
+    return { known: !!known, name: c.name, boards: boards, under: !boards || t[4] === "both",
+      look: { view: boards ? c.face.both.id : c.id, paint: !c.coat && paint === GRAPHITE ? "" : paint, rims: known && RIMS.some(function (r) { return r[0] === t[2]; }) ? t[2] : "", rimColor: color(t[3]) } };
+  }
+  function crewLights(now, line, shown) {
+    var look = playingLook(), at = myLight(now), n = line.all.length;
+    // Lamp i of parts, on the car in place v: what the LEDs along that part of it show.
+    function lamp(v, i, parts) {
+      var some = [];
+      for (var k = Math.floor(i * CAR_LEDS / parts); k < Math.ceil((i + 1) * CAR_LEDS / parts); k++)
+        some.push(look && state.power ? groupDot(look.draw, look, group.mode, line.from + v, n, k, Math.floor(clock)) : at(k, CAR_LEDS));
+      return mean(some);
+    }
+    return shown.map(function (c, v) {
+      var list = [], i;
+      if (!c.boards) for (i = 0; i < 9; i++) list.push(lamp(v, i, 9));
+      else for (i = 0; i < 9; i++) list.push(i < 4 ? lamp(v, i, 4) : c.under ? lamp(v, i - 4, 5) : OFF);
+      return list;
+    });
   }
   function drawCar() {
     var car = cars[tab], now = performance.now();
@@ -1086,7 +1112,17 @@
     if (!car || document.hidden || lent || tab !== "scenes" && tab !== "car" && window.scrollY > 420) return;
     var together = tab === "friends" && !!conn && state.friendSync && state.syncCode > 0 && group && group.mates && group.mates.length > 0;
     var level = state.brightness ? .25 + state.brightness / 100 * .95 : 0;
-    if (tab === "friends" && !together) {
+    if (tab === "friends" && carRoom.classList.contains("hidden") === together) {
+      carRow.classList.toggle("hidden", together); carRoom.classList.toggle("hidden", !together);
+    }
+    if (tab === "friends" && together) {
+      var line = lineUp(), shown = line.all.slice(line.from, line.from + 4).map(crewCar);
+      room = room || CAR.Room(carRoom);
+      room.show(shown.map(function (c) { return c.look; }));
+      room.draw(crewLights(now, line, shown), level);
+      return;
+    }
+    if (tab === "friends") {
       // On my own: just my car.
       car.show(myView().id);
       var at = myLight(now), mine = myFace() ? headlights(now) : [];
@@ -1094,13 +1130,14 @@
       car.draw(mine, level);
       return;
     }
-    car.show(tab !== "friends" && myFace() || tab === "scenes" || tab === "car" ? myView().id : tab === "driving" ? myCar().back || "rear" : "row" + Math.min(4, 1 + group.mates.length));
+    car.show(tab !== "driving" || myFace() ? myView().id : myCar().back || "rear");
     car.draw(lights(now), tab === "driving" ? 1 : level);
   }
   (function frame() { requestAnimationFrame(frame); if (performance.now() - clockAt > 30) drawCar(); })();
 
   // ── Your car ──
-  function myCar() { return GARAGE.find(function (c) { return c.id === state.car || c.was && c.was === state.car; }) || GARAGE.find(function (c) { return c.id === "front"; }); }
+  function carById(id) { return GARAGE.find(function (c) { return c.id === id || c.was && c.was === id; }); }
+  function myCar() { return carById(state.car) || carById("front"); }
   // Its headlight boards, for bikes that have them, unless the lights are only under it. And the picture that shows them.
   function myFace() { var c = myCar(); return c.face && state.lightsAt !== "under" ? c.face : null; }
   function myView() { var f = myFace(); return f ? state.lightsAt === "both" ? f.both : f : myCar(); }
@@ -1118,7 +1155,7 @@
     img.loading = "lazy"; img.alt = ""; img.width = 104; img.height = 56; img.src = "car/small/" + c.id + ".jpg";
     text.appendChild(make("small", "", c.years));
     el.appendChild(img); el.appendChild(text);
-    el.addEventListener("click", function () { state.car = c.id; save(); renderCar(); renderPaint(); renderRims(); renderLights(); });
+    el.addEventListener("click", function () { state.car = c.id; save(); renderCar(); renderPaint(); renderRims(); renderLights(); tellCar(); });
     document.getElementById("car-list").appendChild(el);
     g.items.push({ c: c, el: el });
   });
@@ -1148,7 +1185,7 @@
     ["Yellow", "#e8b40a"], ["Lime", "#86b81a"], ["Racing green", "#0f4a2a"], ["Turquoise", "#0f9c9a"], ["Sky blue", "#5a9ccc"], ["Blue", "#1648b8"], ["Navy", "#0c1c4a"], ["Purple", "#5a2a9a"], ["Pink", "#d84a86"]];
   var paintBox = document.getElementById("paints"), ownPaint = make("input");
   function usePaint(hex) {
-    state.paint = hex; save(); renderPaint();
+    state.paint = hex; save(); renderPaint(); tellCar();
   }
   PAINTS.forEach(function (p) {
     var el = make("button", "paint"), ball = make("i");
@@ -1186,7 +1223,7 @@
     ["hex", "Hex", "LagzDesign", "Concept car Rim", "e36860f9f8de4d8e8429cb07007142f2"], ["steel", "Steelies", "abbasrameez12", "Rim 3D models", "ee376006aa21464fb21025edb7c9b703"]];
   var RIM_COLORS = [["As they come", ""], ["Silver", "#c4c6ca"], ["Gunmetal", "#4a4d54"], ["Black", "#101013"], ["White", "#f0f1f2"], ["Gold", "#c08a2c"], ["Bronze", "#80522a"], ["Red", "#b8101a"], ["Blue", "#1648b8"]];
   var rimStyles = document.getElementById("rim-styles"), rimColors = document.getElementById("rim-colors"), ownRim = make("input");
-  function useRims(style, hex) { state.rims = style; state.rimColor = hex; save(); renderRims(); }
+  function useRims(style, hex) { state.rims = style; state.rimColor = hex; save(); renderRims(); tellCar(); }
   function choice(box, name, look, use) {
     var el = make("button", "paint"); el.appendChild(look); el.appendChild(make("span", "", name)); el.addEventListener("click", use); box.appendChild(el); return el;
   }
@@ -1225,7 +1262,7 @@
     var el = make("button", "light-item"), img = make("img"), text = make("span", "", l[1]);
     el.dataset.lights = l[0]; img.alt = ""; img.width = 104; img.height = 56; text.appendChild(make("small"));
     el.appendChild(img); el.appendChild(text); lightsList.appendChild(el);
-    el.addEventListener("click", function () { state.lightsAt = l[0]; save(); renderLights(); });
+    el.addEventListener("click", function () { state.lightsAt = l[0]; save(); renderLights(); tellCar(); });
   });
   function renderLights() {
     var c = myCar(), at = c.face ? state.lightsAt : "under";
