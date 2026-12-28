@@ -80,12 +80,12 @@ controller {"f":1}
 | Command | Fields |
 |---|---|
 | `hello` | |
-| `set` | `power`, `brightness` 0-100, `speed` 1-10 |
+| `set` | `power`, `brightness` 0-100, `speed` 1-10, `show` (every light plays along, see below) |
 | `look` | with `out` 0-7 only on that output, with its own `speed`. A ready-made scene: `name`, `fx`, `colors`, `size`, `cycle`, `flags` (see `looks.js`) |
 | `stop` | with `out`, that output plays along with the rest again |
 | `driving` | `startup`, `drl`, `blinker`, `brake` |
 | `out.list` | the 8 outputs. Ask again when `outRev` in the state changes |
-| `out.set` | `n` 0-7 and any of `leds`, `type` "rgb" "rgbw" "rgb12", `order`, `side` "none" "front" "right" "rear" "left", `flip`, `jobs` (1 left blinker, 2 right blinker, 4 brake, 8 daytime light, 16 reverse), `name`, `spot` 0-255 (where along its side, in lap order; 128 = middle) |
+| `out.set` | `n` 0-7 and any of `leds`, `type` "rgb" "rgbw" "rgb12", `order`, `side` "none" "front" "right" "rear" "left", `flip`, `jobs` (1 left blinker, 2 right blinker, 4 brake, 8 daytime light, 16 reverse, 32 underglow or another light for looks), `name`, `spot` 0-255 (where along its side, in lap order; 128 = middle) |
 | `out.find` | `n`: blinks that output for 3 seconds |
 | `config` | `leds` 1-300, `maxMa`, `rgbw`, `volts` 5 or 12, `order` "GRB" |
 | `up.begin` / `up.data` / `up.end` | `size`, `crc`, `signal` / `off`, `d` (base64) / `play` |
@@ -97,10 +97,18 @@ Bluetooth uses one service with two characteristics (ids in `src/config.h`):
 write to one, get notifications from the other. There is no pairing PIN yet, so
 anyone in range with the app can connect.
 
+Brake, blinkers and reverse are always at 100% and the taillight at its own level,
+whatever `brightness` is. Over the power limit, the other lights are dimmed first.
+
+With `sync` on, only outputs for looks play what the group plays: those with job 32, or
+with job 8 alone, and no signal job. `set` with `show` true lets every light take part,
+until it is switched off or the controller restarts. `sync.joins` in the state is the
+number of LEDs that take part.
+
 What shows, highest first: turn signals, brake, live preview, startup animation,
 an output's own scene or daytime light, custom animation or scene. Switched off in the
 app, only the turn signals and brake show. Signals use the outputs with that job; until
-any output has one, every LED brakes and each half blinks its way.
+any output has a job, every LED brakes and each half blinks its way.
 
 ## Signals of your own
 
@@ -111,7 +119,7 @@ animation as that signal instead of in the list. `driving` then chooses it: `bli
 - Colors are fixed: amber in front, red for brake and taillight, `blinker.rear` "amber"
   or "red" at the rear. Only the brightness of the design counts. A startup keeps its colors.
 - `back` is how the daytime light, or whatever plays in front, returns after a blinker.
-- The taillight is on the outputs with the brake job, at about a third of the brake.
+- The taillight is on the outputs with the brake job, at `tail.level` 10-80 percent (50).
 - Refused: a blinker outside 0.5-1 s, or that never lights half its LEDs or never goes
   dark; a brake that isn't lit at once or takes over 0.4 s; a taillight that goes dark.
 - When LEDs, jobs or places of the outputs change, a design may light the wrong LEDs. Then

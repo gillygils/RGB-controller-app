@@ -234,6 +234,8 @@ function fakePorts(ids) {
       const h = await board(), ph = await open(await browser.newContext(devices["Pixel 7"]), "phone out", "/", h, [2]);
       await ph.click("[data-tab=settings]"); await ph.click("[data-connect=BLE]"); await until("connected", async () => (await ph.textContent("#conn-device")) === "OCC-RGB-TEST");
       assert.strictEqual(await ph.locator("[data-output]").count(), 8);
+      h.rx(0, JSON.stringify({ id: 1, cmd: "set", brightness: 100 }) + "\n");      // signals are always at 100: easier to compare
+      h.rx(0, JSON.stringify({ id: 1, cmd: "config", maxMa: 60000 }) + "\n");       // or the rest makes room for the brake
       const setup = async (n, leds, name, side, jobs, flip) => {
         await ph.click(`[data-output="${n}"]`); await ph.fill("#led-count", String(leds)); await ph.press("#led-count", "Enter");
         await ph.fill("#out-name", name); await ph.press("#out-name", "Enter"); await ph.selectOption("#out-side", side);
@@ -292,6 +294,8 @@ function fakePorts(ids) {
       await ph[0].click("[data-mode='1']"); await ph[0].click('[data-group="Knight Rider"]');
       await until("friend's phone follows", async () => await ph[1].locator('[data-group="Knight Rider"].active').count() && await ph[1].locator(".mode-item.active[data-mode='1']").count());
       if (shots) { await ph[0].screenshot({ path: shots + "/phone-friends.png" }); await ph[0].locator("#mode-list").scrollIntoViewIfNeeded(); await ph[0].evaluate(() => document.getElementById("mode-list").scrollIntoView()); await sleep(300); await ph[0].screenshot({ path: shots + "/phone-friends2.png" }); }
+      // With friends only lights for looks play along: these are underglow.
+      for (const h of hs) for (let n = 0; n < 4; n++) h.rx(0, JSON.stringify({ id: 1, cmd: "out.set", n, jobs: 32 }) + "\n");
       // The light leaves one bike and enters the other, back and forth.
       let hand = 0, was = null; const lit = l => l.some(x => parseInt(x.slice(0, 2), 16) > 200);
       await until("bounces between them", async () => { const [a, b] = await Promise.all(hs.map(h => h.dump())); const now = lit(a.leds) && !lit(b.leds) ? 0 : lit(b.leds) && !lit(a.leds) ? 1 : was; if (was !== null && now !== was) hand++; was = now; return hand >= 4; }, 9000);
@@ -560,7 +564,9 @@ function fakePorts(ids) {
       const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 } }); let st = await open(ctx, "studio picture", "/editor/");
       // 400 x 200: red left half, blue right half.
       const photo = Buffer.from(await st.evaluate(() => { const c = document.createElement("canvas"); c.width = 400; c.height = 200; const x = c.getContext("2d"); x.fillStyle = "#f00"; x.fillRect(0, 0, 200, 200); x.fillStyle = "#00f"; x.fillRect(200, 0, 200, 200); return c.toDataURL("image/png").split(",")[1]; }), "base64");
-      const add = (sel = "#pic-file") => st.setInputFiles(sel, { name: "board.png", mimeType: "image/png", buffer: photo }), key = () => st.evaluate(() => Picture.key()), pos = async () => JSON.parse(await key()).slice(1);
+      const add = (sel = "#pic-file") => st.setInputFiles(sel, { name: "board.png", mimeType: "image/png", buffer: photo }), key = () => st.evaluate(() => Picture.key()), pos = async () => { await step(); return JSON.parse(await key()).slice(1); };
+      // The Studio notes an undo step just after the click that made it. Let that happen before the next change.
+      const step = () => st.evaluate(() => new Promise(done => setTimeout(done, 0)));
       const at = (x, y) => st.evaluate(([x, y]) => { const s = Studio.worldToScreen(x, y), c = document.getElementById("main-canvas"), r = c.width / c.getBoundingClientRect().width; return [...c.getContext("2d").getImageData(Math.round(s.x * r), Math.round(s.y * r), 1, 1).data.slice(0, 3)]; }, [x, y]);
       const where = (x, y) => st.evaluate(([x, y]) => { const s = Studio.worldToScreen(x, y), r = document.getElementById("main-canvas").getBoundingClientRect(); return [s.x + r.x, s.y + r.y]; }, [x, y]);
       const drag = async (a, b) => { await st.mouse.move(...a); await st.mouse.down(); await st.mouse.move((a[0] + b[0]) / 2, (a[1] + b[1]) / 2); await st.mouse.move(...b); await st.mouse.up(); };

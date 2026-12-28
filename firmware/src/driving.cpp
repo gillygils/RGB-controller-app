@@ -138,10 +138,10 @@ static bool sweepsForward(uint8_t side, bool left) {
     }
 }
 
-// Have any outputs been given a job? Until then every LED brakes, and each half
+// Has any output been given a job? Until then every LED brakes, and each half
 // of them blinks its way.
 static bool jobsGiven(const Settings& s) {
-    for (const Output& p : s.out) if (p.leds && (p.jobs & (JOB_LEFT | JOB_RIGHT | JOB_BRAKE))) return true;
+    for (const Output& p : s.out) if (p.leds && p.jobs) return true;
     return false;
 }
 static bool atRear(const Output& p) { return p.side == SIDE_REAR || (p.jobs & JOB_BRAKE); }
@@ -176,14 +176,16 @@ static bool blinkerPart(const Settings& s, bool given, uint8_t o, int w, Part& p
 
 static CRGB dimmed(CRGB c, uint8_t level) { return c.nscale8(level); }
 
-void drivingTail(uint32_t now, CRGB* leds, uint16_t n, const Settings& s) {
+void drivingTail(uint32_t now, CRGB* leds, uint8_t* level, uint16_t n, const Settings& s) {
     if (s.tailStyle == TAIL_OFF) return;
     uint32_t ms = s.tailStyle == TAIL_CUSTOM ? signalLength(SIGNAL_TAIL) : 0;
     const CRGB* own = ms ? signalFrame(SIGNAL_TAIL, now % ms, n) : nullptr;
     for (uint8_t o = 0; o < OUTPUTS; o++) {
         if (!outputHasTail(s, o)) continue;
-        for (uint16_t i = outputsFirst(o), to = i + s.out[o].leds; i < to; i++)
-            leds[i] = dimmed(RED, own ? signalLevel(own[i]) * TAIL_LEVEL / 255 : TAIL_LEVEL);
+        for (uint16_t i = outputsFirst(o), to = i + s.out[o].leds; i < to; i++) {
+            leds[i] = own ? dimmed(RED, signalLevel(own[i])) : RED;
+            level[i] = s.tailLevel | 128;
+        }
     }
 }
 
@@ -210,13 +212,15 @@ void drivingBack(uint32_t now, CRGB* leds, uint16_t n, const Settings& s) {
     }
 }
 
-void drivingSignals(uint32_t now, CRGB* leds, uint16_t n, const Settings& s) {
+void drivingSignals(uint32_t now, CRGB* leds, uint8_t* level, uint16_t n, const Settings& s) {
     const DrivingConfig& cfg = s.driving;
     bool given = jobsGiven(s);
 
     // Reverse is the lowest of the signals; brake and blinkers go over it.
     if (reverse.stable) for (uint8_t o = 0; o < OUTPUTS; o++) {
-        if (s.out[o].jobs & JOB_REVERSE) fill_solid(leds + outputsFirst(o), s.out[o].leds, CRGB(255, 255, 255));
+        if (!(s.out[o].jobs & JOB_REVERSE)) continue;
+        fill_solid(leds + outputsFirst(o), s.out[o].leds, CRGB(255, 255, 255));
+        memset(level + outputsFirst(o), SIGNAL_LEVEL, s.out[o].leds);
     }
 
     if (brake.stable) {
@@ -227,6 +231,7 @@ void drivingSignals(uint32_t now, CRGB* leds, uint16_t n, const Settings& s) {
         for (uint8_t o = 0; o < OUTPUTS; o++) {
             if (given && !(s.out[o].jobs & JOB_BRAKE)) continue;
             for (uint16_t i = outputsFirst(o), to = i + s.out[o].leds; i < to; i++) leds[i] = own ? dimmed(RED, signalLevel(own[i])) : stop;
+            memset(level + outputsFirst(o), SIGNAL_LEVEL, s.out[o].leds);
         }
     }
 
@@ -241,6 +246,7 @@ void drivingSignals(uint32_t now, CRGB* leds, uint16_t n, const Settings& s) {
             for (uint16_t i = 0; i < p.count; i++) {
                 uint16_t a = p.led(s, i);
                 leds[a] = own ? dimmed(color, signalLevel(own[a])) : blinkerAt(i, p.count, e, color, cfg);
+                level[a] = SIGNAL_LEVEL;
             }
         }
     }

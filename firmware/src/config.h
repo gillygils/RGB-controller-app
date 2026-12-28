@@ -96,7 +96,7 @@ enum TailStyle : uint8_t { TAIL_OFF, TAIL_ON, TAIL_CUSTOM, TAIL_COUNT };
 enum Signal : uint8_t { SIGNAL_BLINKER, SIGNAL_BRAKE, SIGNAL_TAIL, SIGNAL_STARTUP, SIGNAL_BACK, SIGNAL_COUNT };
 #define AMBER CRGB(255, 136, 0)    // the colors signals are allowed to have
 #define RED   CRGB(255, 0, 0)
-#define TAIL_LEVEL 90              // of 255, so that the brake stands out
+#define SIGNAL_LEVEL (100 | 128)   // per LED: percent, and 128 for a light the car needs
 
 struct DrivingConfig {
     StartupAnim startupAnim = STARTUP_SEQUENTIAL;
@@ -134,7 +134,9 @@ enum Side : uint8_t { SIDE_NONE, SIDE_FRONT, SIDE_RIGHT, SIDE_REAR, SIDE_LEFT, S
 #define JOB_BRAKE  4
 #define JOB_DRL    8      // keeps the daytime light while a scene plays on the rest
 #define JOB_REVERSE 16    // white in reverse
-#define JOB_ALL    31
+#define JOB_GLOW   32     // underglow or another light just for looks
+#define JOB_ALL    63
+#define JOB_SIGNALS (JOB_LEFT | JOB_RIGHT | JOB_BRAKE | JOB_REVERSE)      // never a friend's to change
 struct Output {
     uint16_t leds = 0;             // 0 = not used
     uint8_t type = LED_RGB;
@@ -181,6 +183,9 @@ struct Settings {
     uint8_t tailStyle = TAIL_OFF;  // on the outputs with the brake job
     bool rearRed = false;          // blinkers at the rear: red instead of amber
     bool back = false;             // our own way for the daytime light to return after a blinker
+    uint8_t tailLevel = 50;        // percent, whatever the brightness is; the brake is 100
+    uint8_t home = 80;             // our own brightness, for lights that friends can't change
+    bool show = false;             // every light plays along, also with friends. Off after a restart
     uint8_t spot[OUTPUTS] = { 128, 128, 128, 128, 128, 128, 128, 128 };   // where on its side, 0-255 in lap order
 };
 #define SETTINGS_1_1_SIZE 68       // what firmware 1.1 and 1.2 saved

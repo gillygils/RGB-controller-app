@@ -45,7 +45,7 @@ const L = RGB.LOOKS, play = (c, name, colors) => c("look", L.pack(L.find(name), 
 const base = { drl: { style: "off" }, startup: "none" };
 async function fresh(dir = tmp(), id) {
   const h = new Host(bin, dir, id), c = client(h);
-  await c("driving", base); h.tick(100);
+  await c("driving", base); await c("set", { brightness: 100 }); h.tick(100);
   return { h, c, dir };
 }
 async function finish(h) { const code = await h.stop(); assert.strictEqual(code, 0, h.err); }
@@ -298,7 +298,7 @@ const tests = {
     const step = async n => { for (let i = 0; i < n * 5; i++) { cars.forEach(c => c.h.tick(4)); await Promise.all(cars.map(c => c.h.dump())); } };
     for (const [i, c] of cars.entries()) {
       await c.c("config", { leds: N[i] });
-      await c.c("sync", { on: true, code: 123456, pos: i + 1, flip: i === 1 });
+      await c.c("sync", { on: true, code: 123456, pos: i + 1, flip: i === 1 }); await c.c("out.set", { n: 0, jobs: 32 });
     }
     await step(30);
     assert.deepStrictEqual((await cars[0].c("hello")).state.sync.mates.map(m => [m.name, m.pos, m.leds]).sort(), [["OCC-RGB-0010", 2, 50], ["OCC-RGB-0020", 3, 20]]);
@@ -408,7 +408,7 @@ const tests = {
 
   async "our own blinker, brake, taillight, startup and switchback"() {
     let { h, c, dir } = await fresh(); const A = "ff8800", R = "ff0000", W = "ffffff", all = (l, x) => l.every(v => v === x), drv = async () => (await c("hello")).state.driving;
-    const hi = await c("hello"); assert(hi.signals && hi.spots && hi.maxSignal === 8192);
+    const hi = await c("hello"); assert(hi.signals && hi.spots && hi.maxSignal === 8192); await c("config", { maxMa: 60000 });
     // [from ms, to ms, first address, last address, color]
     const blob = (ms, parts, name = "Mine", n = 40) => RGB.animToBlob({ version: 4, name, loop: true, duration: ms, layout: { leds: [...Array(n).keys()].map(i => ({ id: i, x: i, y: 0, address: i })) },
       blocks: parts.map(([s, e, a, b, col = "#ffffff"]) => ({ name: "b", start: s, length: e - s, inType: "hold", inDur: 0, outType: "hold", outDur: 0, colors: Object.fromEntries([...Array(b - a + 1).keys()].map(i => [a + i, col])) })) }).bytes;
@@ -444,7 +444,7 @@ const tests = {
     h.car(0, 0, 1); h.tick(50); s = await shot(); assert.deepStrictEqual(s.tail.map(x => x === R), [0, 0, 0, 1, 1, 0, 0, 0].map(Boolean)); assert(all(s.l, OFF)); h.tick(100); assert.strictEqual((await shot()).tail.filter(x => x === R).length, 4); h.tick(100); assert(all((await shot()).tail, R));
     h.tick(3000); assert(all((await shot()).tail, R), "stays on"); h.car(1, 0, 1); h.tick(300); s = await shot(); assert(s.tail.filter(x => x === R).length === 4 && all(s.l, A)); h.car(0, 0, 0); h.tick(3000);
     // The taillight stays while a scene plays on the rest, dimmer than the brake; its own scene replaces it.
-    await play(c, "Solid Blue"); h.tick(60); s = await shot(); assert(all(s.glow, "0000ff") && all(s.l, "0000ff") && s.tail.filter(x => x === OFF).length === 4 && s.tail.filter(x => parseInt(x, 16) >> 16 > 70 && parseInt(x, 16) >> 16 < 100).length === 4, s.tail.join());
+    await play(c, "Solid Blue"); h.tick(60); s = await shot(); assert(all(s.glow, "0000ff") && all(s.l, "0000ff") && s.tail.filter(x => x === OFF).length === 4 && s.tail.filter(x => x === "800000").length === 4, s.tail.join());
     await c("look", { ...L.pack(L.find("Solid Green")), out: 0 }); h.tick(20); assert(all((await shot()).tail, "00ff00")); h.car(0, 0, 1); h.tick(400); assert(all((await shot()).tail, R)); h.car(0, 0, 0); await c("stop", { out: 0 });
     await c("driving", { tail: { style: "off" } }); h.tick(60); assert(all((await shot()).tail, "0000ff"), "off: joins the scene"); await c("driving", { tail: { style: "custom" } }); await c("stop");
     // Switchback: the daytime light comes back our way, in front only.
@@ -474,6 +474,47 @@ const tests = {
     // Which output the comet's head is on, one after the other.
     const run = async () => { const way = []; await play(c, "Comet"); for (let t = 0; t < 1000; t += 20) { h.tick(20); const l = (await h.dump()).leds.map(x => parseInt(x.slice(0, 2), 16) + parseInt(x.slice(2, 4), 16) + parseInt(x.slice(4), 16)), o = Math.floor(l.indexOf(Math.max(...l)) / 10); if (way.at(-1) !== o) way.push(o); } await c("stop"); return way.slice(0, 3); };
     assert.deepStrictEqual(await run(), [1, 2, 0]); await c("out.set", { n: 0, spot: 0 }); assert.deepStrictEqual(await run(), [0, 1, 2], "by number where the place is the same"); await finish(h);
+  },
+  async "signals keep their brightness, whatever the slider or the power limit says"() {
+    const { h, c } = await fresh(); for (const [n, leds, jobs] of [[0, 10, 7], [1, 10, 9], [2, 100, 32], [3, 4, 16]]) await c("out.set", { n, leds, jobs });
+    // What an LED really gets, 0-255.
+    const eff = async () => { const d = await h.dump(), v = d.leds.map(x => Math.round(Math.max(...x.match(/../g).map(y => parseInt(y, 16))) * d.brightness / 100)); return { tail: v[0], front: v[10], glow: v[20], back: v[120] }; };
+    const near = (a, b) => Math.abs(a - b) <= 2, is = async (o, why) => { const e = await eff(); for (const k in o) assert(near(e[k], o[k]), why + " " + JSON.stringify(e)); };
+    await c("config", { maxMa: 60000 }); await c("driving", { tail: { style: "on" }, brake: { style: "solid" }, blinker: { style: "standard" } }); await play(c, "Solid Blue");
+    for (const b of [100, 40, 10, 0]) {
+      await c("set", { brightness: b }); h.tick(60); await is({ tail: 128, glow: 255 * b / 100, front: 255 * b / 100 }, "tail at " + b);
+      h.car(0, 0, 1, 1); h.tick(60); await is({ tail: 255, glow: 255 * b / 100, back: 255 }, "brake and reverse at " + b); h.car(1, 0, 0); h.tick(100); await is({ front: 255, tail: 255 }, "blinker at " + b); h.car(0, 0, 0); h.tick(2500);
+    }
+    for (const [set, get] of [[20, 20], [80, 80], [95, 80], [0, 10]]) { await c("driving", { tail: { level: set } }); h.tick(20); assert.strictEqual((await c("hello")).state.driving.tail.level, get); await is({ tail: 255 * get / 100 }, "adjusted"); }
+    await c("set", { power: false }); h.car(0, 0, 1); h.tick(60); await is({ tail: 255, glow: 0 }, "lights off"); await c("set", { power: true, brightness: 100 });
+    // Not enough power for everything: the scene gives way, not the brake.
+    await c("config", { maxMa: 700 }); await play(c, "Solid Blue", ["#ffffff"]); h.tick(60); await is({ tail: 255 }, "low power"); const e = await eff(), k = await h.limits(); assert(e.glow > 5 && e.glow < 60, "glow " + e.glow); assert(k[0] >= 250, "brake dimmed to " + k[0]);
+    h.car(0, 0, 0); await c("driving", { tail: { style: "off" } }); h.tick(60); assert.strictEqual((await eff()).glow, 255, "without a signal the strips do it"); assert((await h.limits())[2] < 60);
+    await finish(h);
+  },
+  async "friends only reach the lights for looks, unless in show mode"() {
+    let a = await fresh(tmp(), 0x10); const b = await fresh(tmp(), 0x20); const link = () => { a.h.onSync = p => b.h.cmd("Y " + p); b.h.onSync = p => a.h.cmd("Y " + p); }; link();
+    const step = async ms => { for (let t = 0; t < ms; t += 20) { a.h.tick(20); b.h.tick(20); await a.h.dump(); await b.h.dump(); } }, st = async () => (await a.c("hello")).state;
+    // Tail, a headlight that also blinks, a light that is only a daytime light, underglow, and one without a label.
+    for (const [n, jobs] of [[0, 7], [1, 9], [2, 8], [3, 32], [4, 0]]) await a.c("out.set", { n, leds: 10, jobs }); await a.c("config", { maxMa: 60000 }); assert.strictEqual((await a.c("out.list")).items[3].jobs, 32);
+    const seen = async () => { const d = await a.h.dump(); return [0, 10, 20, 30, 40].map(i => d.leds[i].match(/../g).map(x => Math.round(parseInt(x, 16) * d.brightness / 100)).join()); };
+    const BLUE = "0,0,255", NO = "0,0,0", WHITE = "255,255,255", DIM = "0,0,51";
+    await play(a.c, "Solid Blue"); a.h.tick(60); assert.deepStrictEqual(await seen(), [BLUE, BLUE, BLUE, BLUE, BLUE], "alone everything plays"); assert.strictEqual((await st()).sync.joins, 0);
+    await a.c("sync", { on: true, code: 7 }); await b.c("sync", { on: true, code: 7 }); await b.c("out.set", { n: 0, jobs: 32 }); await step(600); assert.strictEqual((await st()).sync.joins, 20);
+    await play(b.c, "Solid Blue"); await b.c("set", { brightness: 20 }); await step(300); assert.deepStrictEqual(await seen(), [NO, NO, DIM, DIM, NO]);
+    // Their brightness doesn't reach our daytime light either.
+    await a.c("driving", { drl: { style: "solid", color: "#ffffff" }, tail: { style: "on" } }); await step(60); assert.deepStrictEqual(await seen(), ["128,0,0", WHITE, DIM, DIM, NO]);
+    a.h.car(0, 0, 1); await step(400); assert.deepStrictEqual(await seen(), ["255,0,0", WHITE, DIM, DIM, NO], "the brake lights only where it should"); a.h.car(0, 0, 0); await step(100);
+    // Show mode: all of them, but the car's signals still win.
+    assert((await a.c("set", { show: true })).ok); await step(100); assert.deepStrictEqual(await seen(), [DIM, DIM, DIM, DIM, DIM]); assert.deepStrictEqual([(await st()).show, (await st()).sync.joins, (await st()).look.name], [true, 50, "Solid Blue"]);
+    a.h.car(0, 0, 1); await step(400); assert.deepStrictEqual(await seen(), ["255,0,0", DIM, DIM, DIM, DIM]); a.h.car(0, 0, 0); await b.c("stop"); await step(300); assert.deepStrictEqual((await seen()).slice(0, 2), ["128,0,0", WHITE], "nothing playing: back to work"); await a.c("sync", { on: false }); assert.strictEqual((await st()).brightness, 100, "our own again"); await a.c("sync", { on: true });
+    // Never still on after a restart.
+    await play(b.c, "Solid Blue"); await step(2500); await finish(a.h); a = await fresh(a.dir, 0x10); link(); assert.strictEqual((await st()).show, false); await step(600); assert.deepStrictEqual((await seen()).slice(0, 4), ["128,0,0", NO, DIM, DIM]); assert.strictEqual((await st()).sync.joins, 20);
+    await finish(a.h);
+    // One strip without a label is the brake light too, so it stays out; as a mere daytime light it takes part and doesn't brake.
+    a = await fresh(tmp(), 0x30); link(); await a.c("sync", { on: true, code: 7 }); await step(600); assert.strictEqual((await st()).look.name, "Solid Blue"); assert((await a.h.dump()).leds.every(x => x === OFF)); a.h.car(0, 0, 1); await step(400); assert((await a.h.dump()).leds.every(x => x === "ff0000")); a.h.car(0, 0, 0);
+    await a.c("out.set", { n: 0, jobs: 8 }); await step(100); assert((await a.h.dump()).leds.every(x => x === "0000ff")); a.h.car(1, 0, 1); await step(400); assert((await a.h.dump()).leds.every(x => x === "0000ff"), "no signals on it"); 
+    await finish(a.h); await finish(b.h);
   },
   async "power limits for 5V and 12V"() {
     const { h, c } = await fresh();
@@ -505,7 +546,7 @@ const tests = {
     const step = async n => { for (let i = 0; i < n; i++) { cars.forEach(c => c.h.tick(4)); await Promise.all(cars.map(c => c.h.dump())); } };
     for (const [i, c] of cars.entries()) {
       for (const [n, side] of Object.keys(N).entries()) await c.c("out.set", { n, leds: N[side], side });
-      await c.c("sync", { on: true, code: 123456, pos: i + 1 });
+      await c.c("sync", { on: true, code: 123456, pos: i + 1 }); for (let n = 0; n < 4; n++) await c.c("out.set", { n, jobs: 32 });
     }
     await step(150); await cars[0].c("sync", { mode: 5, convoy: true }); await step(10); await play(cars[0].c, "Pink Loop"); await step(100);
     assert((await cars[2].c("hello")).state.sync.convoy && (await cars[2].c("hello")).state.sync.placed);
