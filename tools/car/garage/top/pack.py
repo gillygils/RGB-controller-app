@@ -6,5 +6,7 @@ slug=lambda d:re.sub(r"[^a-z0-9]+","-",((d["make"]+" " if d["make"]!="Bikes" els
 for d in json.load(open(S+"garage/data.json")):
     k=d["k"];id="front" if k=="golf" else d.get("id") or slug(d);f=f"{S}top/out/{k}.npz"
     if not os.path.exists(f): print("missing",k,end=" "); continue
-    p=f"{A}car/top/{id}.webp";Image.fromarray(np.load(f)["rgba"],"RGBA").save(p,quality=82,alpha_quality=90,method=6);T+=os.path.getsize(p);n+=1
+    p=f"{A}car/top/{id}.webp";z=np.load(f)["rgba"].copy();m=np.median(z[z[...,3]>200][:,:3].max(1))/255        # white cars would outshine the lights: as dark as the rest
+    if m>.30: z[...,:3]=(z[...,:3]*(.30/m)**.85).astype("uint8")
+    Image.fromarray(z,"RGBA").save(p,quality=82,alpha_quality=90,method=6);T+=os.path.getsize(p);n+=1
 print();print(n,"pictures",T//1000,"kB")
