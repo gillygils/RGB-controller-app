@@ -505,6 +505,8 @@ function fakePorts(ids) {
       await st.tap("[data-open=effects]"); assert.strictEqual(await st.textContent("#p-note"), "On 1 LED"); await st.tap("#p-close"); await st.touchscreen.tap(30, cy + 60); assert.strictEqual(await picked(), 0);
       await st.tap("[data-open=effects]"); assert.strictEqual(await st.textContent("#p-note"), "On all 84 LEDs"); await st.tap("[data-effect=comet]"); await shut();
       assert(await s(() => Studio.S.playing && Studio.S.blocks[0].effect.type === "comet" && Studio.S.blocks[0].start === 0)); await st.tap("#btn-play");
+      // Blocks snap to the playhead, so it can't stay where playing happened to stop.
+      await s(() => { Studio.S.playhead = 0; });
       // Timeline: drag the end handle, drag the block, tap the other one, tap again for its settings.
       const t = await st.locator("#timeline-canvas").boundingBox(), X = ms => st.evaluate(ms => Studio.TL.labelW + ms * Studio.TL.pxPerMs - Studio.TL.scrollPx, ms), at = async (ms, row, off = 0) => [t.x + await X(ms) + off, t.y + 28 + 54 * row + 27];
       await swipe(await at(3000, 0, -6), await at(2000, 0, -6)); let b0 = await s(() => Studio.S.blocks[0]); assert(Math.abs(b0.length - 2000) < 60 && b0.start === 0, JSON.stringify([b0.start, b0.length]));
