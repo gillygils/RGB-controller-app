@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>RGB Controller</title>
-<link rel="stylesheet" href="style.css?v=2f69c166">
+<link rel="stylesheet" href="style.css?v=e0eceb89">
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -121,21 +121,22 @@
       </div>
     </section>
 
-    <!-- ===== MAKE YOUR OWN blinker, brake or taillight, opened from Driving ===== -->
-    <section class="tab-content" id="tab-maker">
-      <div class="maker-stage" id="maker-stage"><div class="maker-live" id="maker-live" aria-hidden="true"></div></div>
+    <!-- ===== PICK the design of a custom blinker, brake or taillight, opened from Driving ===== -->
+    <section class="tab-content" id="tab-pick">
+      <div class="pick-stage" id="pick-stage"><canvas class="light" id="pick-light" role="img" aria-label="The light, LED by LED"></canvas></div>
       <div class="page">
-        <button class="back" id="maker-back"><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Driving</button>
-        <div class="chips" id="maker-starts" role="group" aria-label="Start from"></div>
-        <div class="maker-ends"><span>Middle of the car</span><span>Outside</span></div>
-        <div class="maker-grid" id="maker-grid"></div>
-        <p class="hint" id="maker-note" aria-live="polite"></p>
-        <div class="row">Brush<div class="maker-brush" id="maker-brush" role="group" aria-label="Brush"><button data-brush="3" aria-label="Full"></button><button data-brush="2" aria-label="Half"></button><button data-brush="1" aria-label="Low"></button></div></div>
-        <div class="row">Rows<div class="stepper"><button id="maker-less" aria-label="One row less">&minus;</button><span id="maker-rows"></span><button id="maker-more" aria-label="One row more">+</button></div></div>
-        <div class="row maker-speed"><label for="maker-speed">Speed<span class="value" id="maker-speed-text"></span></label><input type="range" id="maker-speed" min="0" max="100"></div>
-        <div class="row"><div>Smooth<small>Each row melts into the next</small></div><label class="toggle"><input type="checkbox" id="maker-smooth" aria-label="Smooth"><span class="toggle-track"></span></label></div>
-        <div class="row"><label for="maker-name">Name</label><input type="text" id="maker-name" maxlength="16" autocomplete="off"></div>
-        <div class="setup-foot"><button class="btn" id="maker-delete">Delete</button><button class="btn btn-primary" id="maker-save">Save</button></div>
+        <button class="back" id="pick-back"><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Driving</button>
+        <h1 id="pick-title"></h1>
+        <p class="hint" id="pick-note" aria-live="polite"></p>
+        <div id="pick-list"></div>
+        <div class="btn-row"><label class="btn" for="pick-file">Open a Studio file</label><input type="file" id="pick-file" class="sr" accept=".json,application/json"></div>
+        <div id="pick-options">
+          <h2>How it plays</h2>
+          <div class="row">This design shows<div class="tabs" data-option="both"><button data-v="">One light</button><button data-v="1">Both</button></div></div>
+          <div class="row one-light">Outside of the car is on its<div class="tabs" data-option="flip"><button data-v="1">Left</button><button data-v="">Right</button></div></div>
+          <div class="row one-light">Your two boards are<div class="tabs" data-option="same"><button data-v="">Mirrored</button><button data-v="1">Identical</button></div></div>
+          <div class="row pick-speed-row"><label for="pick-speed">Speed<span class="value" id="pick-speed-text"></span></label><input type="range" id="pick-speed" min="0" max="100"></div>
+        </div>
       </div>
     </section>
 
@@ -222,7 +223,7 @@
         </div>
 
         <h2>About</h2>
-        <div class="row">App version<span class="value" id="app-build">a6a011</span></div>
+        <div class="row">App version<span class="value" id="app-build">af418c</span></div>
         <div class="row">Firmware<span class="value" id="firmware-ver">--</span></div>
         <div class="row">Controller<span class="value" id="hw-name">--</span></div>
         <button class="row" id="credits-btn">Credits<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -382,9 +383,10 @@
 
 <script src="effects.js?v=5d7e1040"></script>
 <script src="looks.js?v=4eb38445"></script>
+<script src="signals.js?v=dc6a98d4"></script>
 <script src="controller.js?v=1d495ae2"></script>
 <script src="garage.js?v=27fad69b"></script>
 <script src="car.js?v=be65bfea"></script>
-<script src="app.js?v=129749eb"></script>
+<script src="app.js?v=e2315d80"></script>
 </body>
 </html>

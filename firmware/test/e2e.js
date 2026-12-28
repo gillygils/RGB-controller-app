@@ -66,7 +66,8 @@ function fakePorts(ids) {
     h.onState = d => { for (const l of d.toString().split("\n")) if (l.startsWith("{")) try { const m = JSON.parse(l); if (m.ev) h.last = m; } catch (e) {} };
     h.onSend = (link, d) => { if (link === 0) h.onState(d); return pages.forEach(p => p.links.includes(link) && p.page.evaluate(([l, x]) => window.__rx && window.__rx(l, x), [link, d.toString("hex")]).catch(() => {})); };
     h.attach = async (page, links) => { pages.push({ page, links }); await page.exposeFunction("__tx", (l, x) => { h.rx(l, Buffer.from(x, "hex")); }); await page.addInitScript(fakePorts, ids); };
-    h.end = async () => { clearInterval(h.timer); await h.stop(); };
+    // Its pages go too: they would keep drawing cars, and slow down the tests that are still running.
+    h.end = async () => { clearInterval(h.timer); await h.stop(); await Promise.all(pages.map(p => p.page.close().catch(() => {}))); };
     return h;
   }
   async function open(ctx, name, where, h, links) {
@@ -311,6 +312,34 @@ function fakePorts(ids) {
       // With the wheel on the other side, driver and passenger swap.
       await ph.click("#setup-no"); await ph.click("[data-wheel=right]"); await ph.click("#setup-back"); await until("renamed", async () => /Passenger taillight/.test(await row(0)));
       await until("the scene is back again", async () => { const l = await leds(); return l.length === 42 && all(l, "0000ff"); });
+      await h.end();
+    },
+
+    async "custom signals become an animation that lights the right LEDs"() {
+      const h = await board(), ph = await open(await browser.newContext(devices["Pixel 7"]), "phone signals", "/", h, [2]);
+      await ph.click("[data-tab=settings]"); await ph.click("[data-connect=BLE]"); await until("connected", async () => (await ph.textContent("#conn-device")) === "OCC-RGB-TEST");
+      await until("startup is over", async () => (await h.dump()).leds.every(x => x === "000000"));
+      // Left and right taillight, one of them turned around; a bar across the front; an underglow without a job.
+      const outs = [{ leds: 8, side: "rear", jobs: 5 }, { leds: 8, side: "rear", jobs: 6, flip: true }, { leds: 16, side: "front", jobs: 3 }, { leds: 10, side: "left", jobs: 0 }];
+      const plays = async (kind, use) => {
+        await ph.evaluate(async ([outs, kind, use]) => {
+          const c = await StudioHost.connect(); outs.forEach((o, n) => c.setOutput(n, o));
+          for (const k in use) if (use[k].project) use[k] = Object.assign({ d: SIGNALS.studio(use[k].project) }, use[k]);
+          const blob = SIGNALS.compile(outs, kind, use, 800, "Test light"); if (blob.name.indexOf("Test light#") || blob.bytes.length > 8000) throw new Error(blob.name + " " + blob.bytes.length);
+          await c.upload(blob);
+        }, [outs, kind, use]);
+        let l; await until("it plays", async () => { l = (await h.dump()).leds; return l.length === 42 && l.some(x => x !== "000000") && l.every(x => x === "000000" || x === "ffffff"); });
+        return l.map((x, i) => x === "ffffff" ? i : -1).filter(i => i >= 0).join();
+      };
+      // A Studio light in the order it is wired. The same board on both sides needs its left one mirrored.
+      const project = lit => ({ name: "x", layout: { leds: [...Array(8).keys()].map(i => ({ id: i, x: i * 10, y: 0, address: i })) }, duration: 800, blocks: [{ start: 0, length: 800, inType: "hold", outType: "hold", colors: Object.fromEntries(lit.map(i => [i, "#00aaff"])) }] });
+      const got = await ph.evaluate(([p]) => { const d = SIGNALS.studio(p); return [d.n, d.both, d.most.toFixed(2), SIGNALS.between({ d }, "tail", 1, 0, .3, .5) > .5, SIGNALS.between({ d }, "tail", 0, .7, 1, .5)]; }, [project([0, 1])]); assert.deepStrictEqual(got, [8, false, "0.25", true, 0]);
+      const both = xs => ph.evaluate(xs => SIGNALS.studio({ layout: { leds: xs.map((x, i) => ({ id: i, x, y: 0, address: i })) }, duration: 500, blocks: [{ start: 0, length: 500, colors: { 0: "#ffffff" } }] }).both, xs);
+      assert.deepStrictEqual([await both([0, 30, 60, 90]), await both([0, 10, 20, 100, 110, 120]), await both([0, 10])], [false, true, false], "one light or two");
+      const white = lit => { const p = project(lit); for (const k in p.blocks[0].colors) p.blocks[0].colors[k] = "#ffffff"; return p; };
+      assert.strictEqual(await plays("brake", { back: { project: white([0]) } }), "0,8"); assert.strictEqual(await plays("brake", { back: { project: white([0]), same: true } }), "7,8");
+      // On a bar across, the end of the light that is outside is outside on both halves. The front can have its own.
+      assert.strictEqual(await plays("blinker", { back: { project: white([0]) } }), "0,8,23,24"); assert.strictEqual(await plays("blinker", { back: { project: white([0]) }, front: { project: white([7]) } }), "0,8,16,31"); assert.strictEqual(await plays("blinker", { back: { project: white([0]) }, front: { project: white([0]), flip: true } }), "0,8,16,31");
       await h.end();
     },
 
@@ -744,19 +773,25 @@ function fakePorts(ids) {
       await until("listed", async () => /Night Drive/.test(await ph.textContent("#anim-list"))); assert(!(await ph.isVisible("#welcome"))); assert.strictEqual(await ph.textContent("#now-name"), "Night Drive", "connecting shows what the controller plays, and doesn't change it");
       await ph.click("[data-scene=Fire]"); await until("scene active", () => ph.locator("[data-scene=Fire].active").count());
       await ph.click("[data-cat=Mine]"); await ph.click(".anim-main"); await until("playing", async () => /Playing/.test(await ph.textContent("#anim-list")));
-      // My own blinker: from one of the starts, painted, refused while nobody could read it, then saved and remembered.
-      await ph.click("[data-tab=driving]"); await ph.click("[data-blinker=custom]"); await ph.click("#blinker-mine [data-what=new]"); await ph.click("#maker-starts >> text=Close in");
-      const cell = (y, x) => ph.locator("#maker-grid .maker-row").nth(y).locator("i").nth(x), rows = () => ph.evaluate(() => [...document.querySelectorAll("#maker-grid .maker-row")].map(r => [...r.children].map(c => c.dataset.v).join("")));
-      assert.strictEqual((await rows())[0], "30000003"); await cell(0, 3).click(); assert.strictEqual((await rows())[0], "30030003"); await ph.click("[data-brush='1']"); await cell(0, 4).click(); assert.strictEqual((await rows())[0], "30031003");
-      const [a, z] = [await cell(0, 0).boundingBox(), await cell(0, 7).boundingBox()]; await ph.mouse.move(a.x + 8, a.y + 8); await ph.mouse.down(); await ph.mouse.move(z.x + 8, z.y + 8, { steps: 9 }); await ph.mouse.up(); assert.strictEqual((await rows())[0], "11111111");
-      while ((await rows()).length > 6) await ph.click("#maker-less"); assert(/dark/.test(await ph.textContent("#maker-note")) && await ph.isDisabled("#maker-save"));
-      await ph.click("#maker-more"); for (let x = 0; x < 8; x++) { await ph.click("[data-brush='3']"); await cell(6, x).click(); } assert.strictEqual((await rows())[6], "00000000"); assert(/100 blinks a minute/.test(await ph.textContent("#maker-speed-text")));
-      await ph.fill("#maker-name", "Galaxie"); if (shots) await ph.screenshot({ path: shots + "/phone-maker.png" }); await ph.click("#maker-save"); assert.strictEqual(await ph.textContent("#blinker-mine .chip.active"), "Galaxie");
-      assert(await ph.evaluate(() => document.getElementById("car-rear").parentNode.id === "tab-driving"), "the car is back on Driving");
-      await ph.click("[data-brake=custom]"); await ph.click("[data-tail=custom]"); await ph.click("[data-rear=red]"); await ph.reload(); await ph.click("[data-tab=driving]");
-      assert.strictEqual(await ph.textContent("#blinker-mine .chip.active"), "Galaxie"); assert(await ph.isVisible("#brake-mine") && await ph.isVisible("#tail-mine")); assert.strictEqual(await ph.locator("[data-rear=red].active").count(), 1);
-      await ph.click("#blinker-mine [data-what=edit]"); await ph.click("#maker-delete"); assert(!(await ph.isVisible("#blinker-mine"))); await ph.click("[data-brake=flash]"); await ph.click("[data-tail=off]");
-      await ph.click("[data-tab=settings]"); await ph.click("[data-connect=Demo]"); await until("demo again", async () => /Demo controller/.test(await ph.textContent("#conn-device")));
+      // Custom signals: pick an animation that was built in the Studio.
+      await ph.click("[data-tab=driving]"); await ph.click("[data-blinker=custom]"); assert(await ph.isVisible("#tab-pick") && /None on this phone|Night Drive/.test(await ph.textContent("#pick-list"))); await ph.click("#pick-back"); assert.strictEqual(await ph.locator("[data-blinker=sequential].active").count(), 1, "nothing picked, nothing changed"); await ph.click("[data-blinker=custom]");
+      // A design from the Studio: its own LEDs in their place, and only how bright they are counts.
+      const light = (name, color, over) => Object.assign({ version: 5, name, layout: { nodeRadius: 8, leds: [0, 1, 2, 3].map(i => ({ id: i, x: i * 30, y: 10, address: i, zone: 0 })) }, zones: [], duration: 800, loop: true, blocks: [{ name: "a", start: 0, length: 400, inType: "hold", inDur: 0, outType: "hold", outDur: 0, colors: { 0: color, 1: color, 2: color, 3: color } }] }, over);
+      const json = p => ({ name: "light.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(p)) });
+      await ph.setInputFiles("#pick-file", json(light("Round light", "#00aaff"))); await until("in use", async () => /Round light/.test(await ph.textContent("#pick-list .design.active")) && /4 LEDs/.test(await ph.textContent("#pick-list .design.active")));
+      assert(/75 blinks a minute/.test(await ph.textContent("#pick-speed-text"))); await ph.click("[data-option=same] [data-v='1']"); assert.strictEqual(await ph.locator("[data-option=same] [data-v='1'].active").count(), 1);
+      await ph.setInputFiles("#pick-file", json(light("Too dim", "#000a14"))); await until("refused", async () => /too dim/.test(await ph.textContent("#toast"))); assert(/Round light/.test(await ph.textContent("#pick-list .design.active")));
+      await ph.setInputFiles("#pick-file", json(light("Always on", "#ffffff", { blocks: [Object.assign(light("x", "#ffffff").blocks[0], { length: 800 })] }))); await until("gets a pause", async () => /short pause/.test(await ph.textContent("#pick-note")));
+      await ph.setInputFiles("#pick-file", json({ hello: 1 })); await until("not one of ours", async () => /not an animation/.test(await ph.textContent("#toast")));
+      // What is open in the Studio is offered by itself.
+      await ph.evaluate(p => localStorage.setItem("rgb-studio-project", JSON.stringify(p)), light("Fresh from Studio", "#ff00ff")); await ph.click("#pick-back"); await ph.click("[data-design=front]"); await ph.click("[data-pick='Fresh from Studio']");
+      await until("in front", async () => /Fresh from Studio/.test(await ph.textContent("#pick-list .design.active"))); await ph.click("#pick-back"); assert(/Front.*Fresh from Studio, 4 LEDs/.test(await ph.textContent("[data-design=front]")) && /Back.*Always on/.test(await ph.textContent("[data-design=blinker]")));
+      await ph.click("[data-design=front]"); await ph.click("[data-pick='Same as the back']"); await ph.click("#pick-back"); assert(/Same as the back/.test(await ph.textContent("[data-design=front]")));
+      await ph.click("[data-brake=custom]"); await ph.click("[data-pick='Round light']"); assert(/fully lit after 0.40 s/.test(await ph.textContent("#pick-speed-text"))); await ph.click("#pick-back"); await ph.click("[data-tail=custom]"); await ph.click("[data-pick='Always on']"); await ph.click("#pick-back"); await ph.click("[data-rear=red]");
+      if (shots) await ph.screenshot({ path: shots + "/phone-signals.png", fullPage: true });
+      await ph.reload(); await ph.click("[data-tab=driving]"); assert(/Always on, 4 LEDs/.test(await ph.textContent("[data-design=blinker]")) && /Round light/.test(await ph.textContent("[data-design=brake]")) && /Always on/.test(await ph.textContent("[data-design=tail]"))); assert.strictEqual(await ph.locator("[data-rear=red].active").count(), 1);
+      await ph.click("[data-tab=settings]"); await ph.click("[data-connect=Demo]"); await until("demo again", async () => /Demo controller/.test(await ph.textContent("#conn-device"))); await ph.click("[data-tab=driving]");
+      await ph.evaluate(() => localStorage.removeItem("rgb-studio-project")); await ph.click("[data-blinker=sequential]"); assert(!(await ph.isVisible("#blinker-mine"))); await ph.click("[data-brake=flash]"); await ph.click("[data-tail=off]");
       // Friends: just my car until someone is there, then everyone's car in the showroom.
       await ph.click("[data-tab=scenes]"); await ph.click("[data-cat=All]"); await ph.click("[data-scene=Fire]"); await ph.click("[data-tab=friends]"); assert(await ph.isVisible("#car-row") && !(await ph.isVisible("#car-room")));
       await ph.click(".toggle:has(#friend-sync)"); await ph.click("#share-code-btn");
