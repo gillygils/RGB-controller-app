@@ -560,7 +560,9 @@ function fakePorts(ids) {
       const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 } }); let st = await open(ctx, "studio picture", "/editor/");
       // 400 x 200: red left half, blue right half.
       const photo = Buffer.from(await st.evaluate(() => { const c = document.createElement("canvas"); c.width = 400; c.height = 200; const x = c.getContext("2d"); x.fillStyle = "#f00"; x.fillRect(0, 0, 200, 200); x.fillStyle = "#00f"; x.fillRect(200, 0, 200, 200); return c.toDataURL("image/png").split(",")[1]; }), "base64");
-      const add = (sel = "#pic-file") => st.setInputFiles(sel, { name: "board.png", mimeType: "image/png", buffer: photo }), key = () => st.evaluate(() => Picture.key()), pos = async () => JSON.parse(await key()).slice(1);
+      const add = (sel = "#pic-file") => st.setInputFiles(sel, { name: "board.png", mimeType: "image/png", buffer: photo }), key = () => st.evaluate(() => Picture.key()), pos = async () => { await step(); return JSON.parse(await key()).slice(1); };
+      // The Studio notes an undo step just after the click that made it. Let that happen before the next change.
+      const step = () => st.evaluate(() => new Promise(done => setTimeout(done, 0)));
       const at = (x, y) => st.evaluate(([x, y]) => { const s = Studio.worldToScreen(x, y), c = document.getElementById("main-canvas"), r = c.width / c.getBoundingClientRect().width; return [...c.getContext("2d").getImageData(Math.round(s.x * r), Math.round(s.y * r), 1, 1).data.slice(0, 3)]; }, [x, y]);
       const where = (x, y) => st.evaluate(([x, y]) => { const s = Studio.worldToScreen(x, y), r = document.getElementById("main-canvas").getBoundingClientRect(); return [s.x + r.x, s.y + r.y]; }, [x, y]);
       const drag = async (a, b) => { await st.mouse.move(...a); await st.mouse.down(); await st.mouse.move((a[0] + b[0]) / 2, (a[1] + b[1]) / 2); await st.mouse.move(...b); await st.mouse.up(); };
