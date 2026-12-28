@@ -351,7 +351,7 @@ var RGB = (function () {
       for (var i = 0; i < 8; i++) outs.push({ leds: i ? 0 : 120, type: "rgb", order: "GRB", side: "none", flip: false, jobs: 0, name: "" });
       return { anims: {}, outs: outs, state: {
         power: true, brightness: 80, speed: 5, look: null, anim: "", live: false, leds: 120, maxMa: 500, maxMa12: 500, outRev: 1,
-        sync: { on: false, code: 0, pos: 1, mode: 0, flip: false, convoy: false, placed: false, mates: [] },
+        sync: { on: false, code: 0, pos: 1, mode: 0, flip: false, convoy: false, placed: false, car: "", lead: false, leader: "", mates: [] },
         driving: { startup: "sequential", drl: { style: "off", color: "#ffffff" },
           blinker: { style: "sequential", oneTouch: true, cycles: 3, color: "#ff8800" },
           brake: { flash: true, color: "#ff0000" } } } };
@@ -377,7 +377,7 @@ var RGB = (function () {
       function fail(e) { out.ok = false; out.err = e; dirty = false; }
       switch (m.cmd) {
         case "hello":
-          Object.assign(out, { name: "Demo controller", fw: "demo", proto: 2, anim: 3, looks: LOOKS.COUNT, outputs: 8, jobs: 31, maxLeds: 800, maxAnim: 49152, packet: 512, state: s });
+          Object.assign(out, { name: "Demo controller", fw: "demo", proto: 2, anim: 3, looks: LOOKS.COUNT, outputs: 8, jobs: 31, cars: true, maxLeds: 800, maxAnim: 49152, packet: 512, state: s });
           dirty = false; break;
         case "set":
           ["brightness", "speed", "power"].forEach(function (k) { if (k in m) s[k] = m[k]; });
@@ -401,8 +401,8 @@ var RGB = (function () {
           ["startup", "drl", "blinker", "brake"].forEach(function (k) { if (k in m) s.driving[k] = m[k]; }); break;
         case "config": ["maxMa", "maxMa12"].forEach(function (k) { if (k in m) s[k] = m[k]; }); break;
         case "sync":
-          ["on", "code", "pos", "mode", "flip", "convoy"].forEach(function (k) { if (k in m) s.sync[k] = m[k]; });
-          s.sync.mates = s.sync.on && s.sync.code ? [{ name: "Demo friend", pos: 2, leds: 120 }] : [];
+          ["on", "code", "pos", "mode", "flip", "convoy", "car", "lead"].forEach(function (k) { if (k in m) s.sync[k] = m[k]; });
+          s.sync.mates = s.sync.on && s.sync.code ? [{ name: "Demo friend", pos: 2, leds: 120, car: "nissan-skyline-gt-r-r34,1648b8,six,80522a," }] : [];
           break;
         case "up.begin": up = []; dirty = false; break;
         case "up.data": fromB64(m.d).forEach(function (b) { up.push(b); }); dirty = false; break;

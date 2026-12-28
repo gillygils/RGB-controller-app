@@ -295,6 +295,14 @@ function fakePorts(ids) {
       // The light leaves one bike and enters the other, back and forth.
       let hand = 0, was = null; const lit = l => l.some(x => parseInt(x.slice(0, 2), 16) > 200);
       await until("bounces between them", async () => { const [a, b] = await Promise.all(hs.map(h => h.dump())); const now = lit(a.leds) && !lit(b.leds) ? 0 : lit(b.leds) && !lit(a.leds) ? 1 : was; if (was !== null && now !== was) hand++; was = now; return hand >= 4; }, 9000);
+      // One of them runs the lights: the friend's phone says who, and puts back what it tried.
+      assert(/anyone in the group/.test(await ph[1].textContent("#lead-text"))); await ph[0].click(".toggle:has(#group-lead)");
+      await until("friend is told", async () => /OCC-RGB-00A1 is running the lights/.test(await ph[1].textContent("#lead-text")) && await ph[1].isDisabled("#group-lead"));
+      if (shots) { await ph[0].locator("#lead-row").scrollIntoViewIfNeeded(); await ph[0].screenshot({ path: shots + "/lead-0.png" }); await ph[1].locator("#lead-row").scrollIntoViewIfNeeded(); await ph[1].screenshot({ path: shots + "/lead-1.png" }); }
+      await ph[1].click('[data-group="Comet"]'); await until("says why", async () => /OCC-RGB-00A1 is running/.test(await ph[1].textContent("#toast")));
+      await until("put back", async () => await ph[1].locator('[data-group="Knight Rider"].active').count() && !(await ph[1].locator('[data-group="Comet"].active').count())); assert(await ph[0].locator('[data-group="Knight Rider"].active').count());
+      await ph[0].click(".toggle:has(#group-lead)"); await until("open to all again", async () => !(await ph[1].isDisabled("#group-lead")));
+      await ph[1].click('[data-group="Comet"]'); await until("friend can again", () => ph[0].locator('[data-group="Comet"].active').count());
       // Front to back, and one big lap: only outputs with a place can join in.
       await ph[0].click("[data-convoy='1']"); await ph[0].click("[data-mode='5']"); await until("friend agrees", async () => (await ph[1].textContent("#spot-label")) === "My spot from the front" && await ph[1].locator(".mode-item.active[data-mode='5']").count());
       assert(/set where each of your outputs is/.test(await ph[0].textContent("#mode-text")));

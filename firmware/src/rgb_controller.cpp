@@ -49,12 +49,16 @@ static int8_t findOut = -1;                      // blinking so that someone can
 static uint32_t findAt = 0;
 static uint32_t lookClock = 0, lookRest = 0, lookAt = 0;       // runs faster or slower with the speed setting
 
-struct Mate { uint32_t id, seen; uint16_t leds; uint8_t pos; };
+struct Mate { uint32_t id, seen; uint16_t leds; uint8_t pos; bool lead; char car[CAR_TEXT]; };
 static Mate mates[GROUP_MAX - 1];                // friends heard lately; id 0 = free
 static uint32_t myId = 0;
+// "Only I can change the lights". Not saved: it ends when this vehicle is off.
+static bool lead = false;
+static bool cardDue = false;                     // the friends should hear about us now
 
 static_assert(offsetof(Settings, power) == SETTINGS_1_1_SIZE, "older saved settings would be misread");
 static_assert(offsetof(Settings, out) == SETTINGS_1_5_SIZE, "older saved settings would be misread");
+static_assert(offsetof(Settings, car) == SETTINGS_1_7_SIZE, "older saved settings would be misread");
 
 // ------------------------------------------------------------- helpers
 static void toHex(CRGB c, char* out) { snprintf(out, 8, "#%02x%02x%02x", c.r, c.g, c.b); }
@@ -127,6 +131,17 @@ static void advanceClock(uint32_t now) {
 // A friend counts only while we take part ourselves.
 static bool inGroup() { return S.syncOn && S.syncCode && S.power && !S.anim[0]; }
 
+// The friend who has the lights to themselves, or nullptr. Only while we hear
+// them, so the lock ends by itself when they leave.
+static const Mate* leader() {
+    const Mate* first = nullptr;
+    if (!lead && S.syncOn && S.syncCode) {
+        for (const Mate& m : mates) if (m.id && m.lead && (!first || m.id < first->id)) first = &m;
+    }
+    return first;
+}
+static void mateName(uint32_t id, char* out, size_t size) { snprintf(out, size, "OCC-RGB-%04X", (unsigned)(id & 0xFFFF)); }
+
 // Our place in the line-up, from the left or the front.
 struct Place { uint8_t index, count; };
 static Place myPlace() {
@@ -143,6 +158,18 @@ static Place myPlace() {
 static void changed(uint32_t now, bool save = true) {
     stateDue = true;
     if (save) { saveDue = true; changedAt = now; }
+}
+
+// For everything the group shares. Says who to ask when it isn't ours to change.
+static const char* locked() {
+    const Mate* m = leader();
+    if (!m) return nullptr;
+    static char text[80];
+    char name[16];
+    mateName(m->id, name, sizeof(name));
+    snprintf(text, sizeof(text), "%s is running the lights for everyone", name);
+    stateDue = true;         // the app may already show the change: put it right
+    return text;
 }
 
 static void dropUpload() { free(up); up = nullptr; upLink = -1; }
@@ -178,6 +205,14 @@ static bool orderValid(const char* o) {
     return strlen(o) == 3 && strchr(o, 'R') && strchr(o, 'G') && strchr(o, 'B');
 }
 
+static bool carValid(const char* t) {
+    for (size_t i = 0; i < CAR_TEXT; i++) {
+        if (!t[i]) return true;
+        if ((uint8_t)t[i] < 32 || (uint8_t)t[i] > 126) return false;
+    }
+    return false;            // no end
+}
+
 static void sanitize() {
     S.brightness = constrain(S.brightness, 0, 100);
     S.speed = constrain(S.speed, 1, 10);
@@ -204,6 +239,7 @@ static void sanitize() {
     S.maxMa12 = constrain(S.maxMa12, 100, 60000);
     S.maxMa = constrain(S.maxMa, 100, 60000);
     S.anim[MAX_NAME] = 0;
+    if (!carValid(S.car)) S.car[0] = 0;
     S.groupPos = constrain(S.groupPos, 1, GROUP_MAX);
     if (S.groupMode >= GROUP_COUNT) S.groupMode = GROUP_SAME;
     DrivingConfig& d = S.driving;
@@ -264,13 +300,18 @@ static void writeState(JsonObject o) {
     y["flip"] = S.groupFlip;
     y["convoy"] = S.convoy;
     y["placed"] = outputsPlaced();
+    y["car"] = (const char*)S.car;
+    y["lead"] = lead;
+    char name[16];
+    const Mate* boss = leader();
+    if (boss) mateName(boss->id, name, sizeof(name));
+    y["leader"] = boss ? name : "";        // copied, a friend's name
     JsonArray ms = y["mates"].to<JsonArray>();
     for (const Mate& m : mates) {
         if (!m.id) continue;
         JsonObject f = ms.add<JsonObject>();
-        char name[16];
-        snprintf(name, sizeof(name), "OCC-RGB-%04X", (unsigned)(m.id & 0xFFFF));
-        f["name"] = name; f["pos"] = m.pos; f["leds"] = m.leds;
+        mateName(m.id, name, sizeof(name));
+        f["name"] = name; f["pos"] = m.pos; f["leds"] = m.leds; f["car"] = (char*)m.car;
     }
     const DrivingConfig& c = S.driving;
     JsonObject d = o["driving"].to<JsonObject>();
@@ -291,13 +332,16 @@ static void writeState(JsonObject o) {
 // ------------------------------------------------------------- commands
 // Each returns nullptr on success or a message a person can act on.
 static const char* cmdSet(JsonDocument& in, uint32_t now) {
+    bool theirs = leader() != nullptr;
+    if (theirs && (in["brightness"].is<int>() || in["speed"].is<int>())) return locked();
     if (in["brightness"].is<int>()) S.brightness = constrain(in["brightness"].as<int>(), 0, 100);
     if (in["speed"].is<int>()) S.speed = constrain(in["speed"].as<int>(), 1, 10);
     if (in["power"].is<bool>()) {
         S.power = in["power"];
         if (!S.power) live = false;
     }
-    syncRev++;
+    // Our own lights can always go off. Back on, we join what the leader plays.
+    if (theirs) syncRev = 0; else syncRev++;
     changed(now);
     return nullptr;
 }
@@ -331,6 +375,7 @@ static const char* cmdLook(JsonDocument& in, uint32_t now) {
         outputsChanged(now);
         return nullptr;
     }
+    if (const char* no = locked()) return no;
     // A new color on the scene that is already playing should not restart it.
     if (strcmp(l.name, S.look.name) != 0) { lookClock = lookRest = 0; lookAt = now; stopOwn(now); }
     stopAnim();
@@ -350,9 +395,12 @@ static const char* cmdStop(JsonDocument& in, uint32_t now) {
         outputsChanged(now);
         return nullptr;
     }
+    bool theirs = leader() != nullptr;
+    if (theirs && !S.anim[0]) return locked();
     stopAnim(); stopLook(); stopOwn(now);
     live = false;
-    syncRev++;
+    if (theirs) syncRev = 0;     // from our own animation back to the group's scene
+    else syncRev++;
     changed(now);
     return nullptr;
 }
@@ -470,13 +518,16 @@ static const char* cmdUpEnd(JsonDocument& in, int link, uint32_t now) {
     if (!storeAnimSave(info.name, up, upSize)) { dropUpload(); return "Could not save on the controller"; }
     uint8_t* data = up; size_t len = upSize;
     up = nullptr; dropUpload();
-    if (in["play"] | true) { live = false; stopOwn(now); startAnim(data, len, now); syncRev++; }
+    bool play = in["play"] | true;
+    if (play && leader()) { free(data); changed(now); locked(); return "Saved, but a friend is running the lights for everyone. Turn off sync to play it"; }
+    if (play) { live = false; stopOwn(now); startAnim(data, len, now); syncRev++; }
     else free(data);
     changed(now);
     return nullptr;
 }
 
 static const char* cmdAnimPlay(JsonDocument& in, uint32_t now) {
+    if (const char* no = locked()) return no;
     const char* name = in["name"] | "";
     size_t len = 0;
     uint8_t* data = storeAnimLoad(name, len);
@@ -514,8 +565,23 @@ static const char* cmdSync(JsonDocument& in, uint32_t now) {
         S.syncOn = on; S.syncCode = code;
         syncRev = 0;     // join whatever the group is already doing
         memset((void*)mates, 0, sizeof(mates));
+        lead = false;
         syncEnable(S.syncOn);
     }
+    if (in["car"].is<const char*>()) {
+        const char* car = in["car"];
+        if (strlen(car) >= CAR_TEXT || !carValid(car)) return "Bad car";
+        if (strcmp(car, S.car) != 0) { memset(S.car, 0, sizeof(S.car)); strcpy(S.car, car); cardDue = true; }
+    }
+    if (in["lead"].is<bool>() && in["lead"].as<bool>() != lead) {
+        if (in["lead"].as<bool>()) {
+            if (!S.syncOn || !S.syncCode) return "Turn on sync with friends first";
+            if (const char* no = locked()) return no;
+        }
+        lead = in["lead"];
+        cardDue = true;
+    }
+    if ((in["mode"].is<int>() || in["convoy"].is<bool>()) && leader()) return locked();
     if (in["mode"].is<int>()) {
         int m = in["mode"];
         if (m < 0 || m >= GROUP_COUNT) return "Unknown behavior";
@@ -545,6 +611,7 @@ static void handleJson(int link, const char* line, size_t len, uint32_t now) {
         out["maxLeds"] = MAX_LEDS;
         out["outputs"] = OUTPUTS;
         out["jobs"] = JOB_ALL;
+        out["cars"] = true;  // passes on which car everyone drives
         out["maxAnim"] = MAX_ANIM_BYTES;
         out["packet"] = halPacketSize(link);
         writeState(out["state"].to<JsonObject>());
@@ -658,12 +725,30 @@ static void heard(const SyncPacket& p, uint32_t now) {
         if (!m.id && !slot) slot = &m;
     }
     if (!slot) return;                      // the line-up is full
+    if (slot->id != p.id) { slot->lead = false; slot->car[0] = 0; cardDue = true; }     // new here: introduce ourselves
     if (slot->id != p.id || slot->pos != p.pos || slot->leds != p.leds) stateDue = true;
     slot->id = p.id; slot->seen = now; slot->pos = p.pos; slot->leds = p.leds;
 }
 
+static void heardCard(CardPacket& p) {
+    if (p.magic != 0x44524143 || p.code != S.syncCode || !p.id || p.id == myId) return;
+    if (!carValid(p.car)) p.car[0] = 0;
+    for (Mate& m : mates) {
+        if (m.id != p.id) continue;
+        if (m.lead == (p.lead != 0) && strcmp(m.car, p.car) == 0) return;
+        m.lead = p.lead != 0;
+        strcpy(m.car, p.car);
+        // Two at once, say after being out of reach: the lowest id keeps it.
+        if (m.lead && lead && m.id < myId) { lead = false; cardDue = true; }
+        stateDue = true;
+        return;
+    }
+}
+
 static void syncTick(uint32_t now) {
     if (!S.syncOn || !S.syncCode) return;
+    CardPacket card;
+    while (syncReceiveCard(card)) heardCard(card);
     advanceClock(now);
     SyncPacket mine, p;
     memset((void*)&mine, 0, sizeof(mine));
@@ -678,7 +763,15 @@ static void syncTick(uint32_t now) {
         // The latest change wins everywhere; ties settle the same way on every vehicle.
         int newer = p.rev != mine.rev ? (p.rev > mine.rev ? 1 : -1)
             : memcmp(&p.look, &mine.look, offsetof(SyncPacket, speed) + 1 - offsetof(SyncPacket, look));
-        if (newer > 0) {
+        const Mate* boss = leader();
+        if (newer > 0 && lead) {
+            // Ours to decide: outbid it, which also brings back a friend whose
+            // older firmware doesn't know about the lock.
+            bool same = memcmp(&p.look, &mine.look, offsetof(SyncPacket, speed) + 1 - offsetof(SyncPacket, look)) == 0;
+            syncRev = mine.rev = p.rev + (same ? 0 : 1);
+        } else if (newer > 0 && boss && boss->id != p.id) {
+            // Not theirs to change. The leader will say what it should be.
+        } else if (newer > 0) {
             stopAnim();
             S.look = p.look; S.groupMode = p.mode; S.convoy = p.convoy != 0; S.brightness = p.brightness; S.speed = p.speed;
             lookClock = p.clock; lookRest = 0;
@@ -700,6 +793,14 @@ static void syncTick(uint32_t now) {
         syncAt = now; sentRev = syncRev;
         mine.id = myId; mine.pos = S.groupPos; mine.leds = S.leds; mine.clock = lookClock;
         syncSend(mine);
+    }
+    static uint32_t cardAt = 0;
+    if (inGroup() && (now - cardAt >= 1000 || cardDue)) {
+        cardAt = now; cardDue = false;
+        memset((void*)&card, 0, sizeof(card));
+        card.magic = 0x44524143; card.code = S.syncCode; card.id = myId;
+        card.lead = lead; strcpy(card.car, S.car);
+        syncSendCard(card);
     }
 }
 

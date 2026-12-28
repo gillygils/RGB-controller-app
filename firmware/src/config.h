@@ -2,7 +2,7 @@
 #include <Arduino.h>
 #include <FastLED.h>
 
-#define FW_VERSION         "1.7.0"
+#define FW_VERSION         "1.8.0"
 #define PROTO_VERSION      2
 
 // ---------------------------------------------------------------- pins
@@ -112,6 +112,7 @@ enum GroupMode : uint8_t {
     GROUP_COUNT
 };
 #define GROUP_MAX 8
+#define CAR_TEXT 64         // which car a friend drives, as text from the app
 
 // One LED connector.
 enum LedType : uint8_t { LED_RGB, LED_RGBW, LED_RGB12, LED_TYPE_COUNT };      // 5V, 5V with white, 12V
@@ -166,6 +167,8 @@ struct Settings {
     uint16_t maxMa12 = DEFAULT_MAX_MA;   // the 12V supply; maxMa is the 5V one
     bool convoy = false;           // the line-up is front to back, not side by side
     uint8_t pad2 = 0;
+    char car[CAR_TEXT] = "";       // shown to friends; only the app knows what it means
 };
 #define SETTINGS_1_1_SIZE 68       // what firmware 1.1 and 1.2 saved
 #define SETTINGS_1_5_SIZE 132
+#define SETTINGS_1_7_SIZE 760

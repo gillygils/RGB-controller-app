@@ -30,7 +30,18 @@ struct SyncPacket {
     uint16_t leds;
     uint32_t id, clock;
 };
+// Who is who, since 1.8. A packet of its own, with a different length: older
+// firmware drops it and stays in sync, which a longer SyncPacket would end.
+struct CardPacket {
+    uint32_t magic, code, id;
+    uint8_t lead;                         // "only I can change the lights"
+    char car[CAR_TEXT];
+    uint8_t pad[7];
+};
+static_assert(sizeof(CardPacket) != sizeof(SyncPacket), "they are told apart by length");
 uint32_t halId();                     // different on every board
 void syncEnable(bool on);
 void syncSend(const SyncPacket& p);
 bool syncReceive(SyncPacket& p);
+void syncSendCard(const CardPacket& p);
+bool syncReceiveCard(CardPacket& p);

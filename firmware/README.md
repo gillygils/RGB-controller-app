@@ -91,7 +91,7 @@ controller {"f":1}
 | `up.begin` / `up.data` / `up.end` | `size`, `crc` / `off`, `d` (base64) / `play` |
 | `anim.list`, `anim.play`, `anim.delete` | `name` |
 | `live.stop` | |
-| `sync` | `on`, `code`, `pos` 1-8 from the left, `flip`, `convoy`, `mode` 0-5 (`GroupMode` in `src/config.h`) |
+| `sync` | `on`, `code`, `pos` 1-8 from the left, `flip`, `convoy`, `mode` 0-5 (`GroupMode` in `src/config.h`), `car` (up to 63 plain characters friends get as they are; only the app knows what they mean), `lead` true = only this one can change the shared lights |
 
 Bluetooth uses one service with two characteristics (ids in `src/config.h`):
 write to one, get notifications from the other. There is no pairing PIN yet, so
