@@ -418,6 +418,27 @@ function fakePorts(ids) {
       await h.end();
     },
 
+    async "a phone that turns the lamps picture into HDR still shows a dark car, not a white one"() {
+      // What iPhones did after the showroom had copied that picture on a 2D canvas: every value went through the PQ curve.
+      const bright = async hdr => {
+        const ctx = await browser.newContext({ viewport: { width: 390, height: 700 } });
+        if (hdr) await ctx.addInitScript(() => {
+          const G = WebGLRenderingContext.prototype, real = G.texImage2D, pq = [...Array(256).keys()].map(v => { const l = Math.pow(v / 255, .1593017578); return v ? Math.round(255 * Math.pow((.8359375 + 18.8515625 * l) / (1 + 18.6875 * l), 78.84375)) : 0; });
+          G.texImage2D = function (...a) {
+            const p = a[5];
+            if (a.length === 6 && p && p.width === 2280) { const c = Object.assign(document.createElement("canvas"), { width: p.width, height: p.height }), g = c.getContext("2d"); g.drawImage(p, 0, 0); const d = g.getImageData(0, 0, c.width, c.height); d.data.forEach((v, i) => { if (i % 4 < 3) d.data[i] = pq[v]; }); a[5] = d; }
+            return real.apply(this, a);
+          };
+        });
+        const ph = await open(ctx, "phone hdr" + hdr, "/"), png = async sel => (await ph.locator(sel).screenshot()).toString("base64");
+        const mean = src => ph.evaluate(async b => { const i = new Image(); i.src = "data:image/png;base64," + b; await i.decode(); const c = document.createElement("canvas"); c.width = 40; c.height = 24; const g = c.getContext("2d"); g.drawImage(i, 0, 0, 40, 24); return g.getImageData(0, 0, 40, 24).data.reduce((n, v, k) => k % 4 < 3 ? n + v : n, 0) / 2880; }, src);
+        let m; await until("the car is drawn", async () => (m = await mean(await png("#car-front"))) > 4); const one = m;
+        await ph.click("[data-tab=friends]"); await ph.click(".toggle:has(#pretend-on)"); await ph.click("#car-back"); await until("the showroom too", async () => await ph.isVisible("#car-room") && (m = await mean(await png("#car-room"))) > 8);
+        await ctx.close(); return [one, m];
+      };
+      const [good, bad] = await Promise.all([bright(0), bright(1)]); good.forEach((v, i) => assert(bad[i] < v * 1.6 + 6 && v < 90, JSON.stringify([good, bad])));
+    },
+
     async "two bikes side by side, each with its own phone"() {
       const hs = [await board(0xA1), await board(0xB2)], ph = [];
       hs[0].onSync = p => hs[1].cmd("Y " + p); hs[1].onSync = p => hs[0].cmd("Y " + p);

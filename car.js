@@ -15,13 +15,15 @@ var CAR = (function () {
   // up close, where each light is one LED in it, and both: the whole bike with those LEDs two by two,
   // then the underglow in five parts.
   var VERT = "attribute vec2 a;varying vec2 v;uniform vec2 crop;void main(){v=vec2(a.x*.5+.5,mix(crop.x,crop.y,.5-a.y*.5));gl_Position=vec4(a,0.,1.);}";
-  var BODY = "precision highp float;varying vec2 v;uniform sampler2D base,lamps,coat;uniform vec3 light[9],paint,paint0;uniform float painted;" +
+  var BODY = "precision highp float;varying vec2 v;uniform sampler2D base,lamps,coat;uniform vec3 light[9],paint,paint0;uniform float painted,hdr;" +
     "uniform sampler2D wheel;uniform vec4 box[2];uniform vec2 cell;uniform vec3 rim;uniform float rimmed;" +
     // Square of a spot in the rim picture: cell q across and r down, of size z, at place w (0-1) in it.
     "float spot(float q,float r,vec2 z,vec2 w){float s=texture2D(wheel,(vec2(q,r)*z+clamp(w*z,vec2(.5),z-.5))/(cell*vec2(3.,2.5))).r;return s*s*2.;}" +
     // Light number i (0 is the light that is always there) in the paint picture.
     "float gain(float i,vec2 w){float k=i<4.?i:i+4.,r=i<4.?floor(k/2.+.01):floor(k/4.+.01),q=i<4.?k-r*2.+2.:k-r*4.;float s=texture2D(coat,(vec2(q*384.,r*328.)+clamp(w*vec2(380.,323.),vec2(.5),vec2(379.5,322.5)))/vec2(1536.,1312.)).r;return s*s*2.;}" +
-    "float lamp(int i,vec2 w){float k=float(i),r=floor(k/3.+.01);float s=texture2D(lamps,(w+vec2(k-r*3.,r))/3.).r;return s*s*1.6;}" +
+    "float lamp(int i,vec2 w){float k=float(i),r=floor(k/3.+.01);float s=texture2D(lamps,(w+vec2(k-r*3.,r))/3.).r;" +
+    // Some iPhones hand over this picture as HDR (PQ), see brightened(): undo that.
+    "if(hdr>.5){float q=pow(s,1./78.84375);s=pow(max(q-.8359375,0.)/(18.8515625-18.6875*q),1./.1593017578);}return s*s*1.6;}" +
     // The car as it stands in its own picture, before the film.
     "vec3 car(){vec3 c=pow(texture2D(base,v).rgb,vec3(2.2))*.62;vec2 w=clamp(v,vec2(.0014),vec2(.9986));" +
     "float m=painted>.5?clamp((texture2D(coat,v*vec2(760.,646.)/vec2(1536.,1312.)).r-.03)/.94,0.,1.):0.;vec3 p=paint*m;if(m>0.)c+=paint0*m*gain(0.,w)*vec3(1.09,1.2,1.364);" +
@@ -36,10 +38,11 @@ var CAR = (function () {
     "float y=(v.y-crop.x)/(crop.y-crop.x);float e=smoothstep(0.,dim,y)*smoothstep(1.,.8,y)*mix(.55,1.,smoothstep(0.,.14,v.x)*smoothstep(1.,.86,v.x));" +
     "gl_FragColor=vec4(film(c)*pow(e,1./2.2),1.);}";
   // The showroom: the same cars, cut out of their own pictures and set on one floor. Drawn in layers, one part at a time:
-  // 0 the empty room, 1 the shadow under a car, 2 its light on the floor, 3 the car, 4 the edges.
+  // 0 the empty room, 1 the shadow under a car, 2 its light on the floor, 3 the car, 4 the edges, 5 just a copy of base.
   // cut (car/crew) holds the outline in red, the shadow in green, and where its light may fall in blue.
   var ROOM_VERT = "attribute vec2 a;varying vec2 v;uniform vec4 at;void main(){v=a*.5+.5;gl_Position=vec4(mix(at.xy,at.zw,v),0.,1.);}";
   var ROOM_FRAG = BODY + "uniform sampler2D cut;uniform float part;uniform vec2 crop;void main(){" +
+    "if(part>4.5){gl_FragColor=texture2D(base,v);return;}" +
     "if(part<.5){gl_FragColor=vec4(film(pow(texture2D(base,vec2(v.x,mix(crop.x,crop.y,v.y))).rgb,vec3(2.2))*2.5),1.);return;}" +
     "if(part>3.5){float e=mix(.35,1.,smoothstep(0.,.3,v.y))*smoothstep(1.,.80,v.y);gl_FragColor=vec4(vec3(pow(e,1./2.2)),1.);return;}" +
     "vec3 k=texture2D(cut,v).rgb;k.b=clamp((k.b-.06)/.92,0.,1.);if(part<1.5){gl_FragColor=vec4(vec3(pow(mix(1.,k.g,k.b),1./2.2)),1.);return;}" +
@@ -99,9 +102,23 @@ var CAR = (function () {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(shape), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    ["light", "crop", "dim", "paint", "paint0", "painted", "rim", "rimmed", "box", "cell", "at", "part"].forEach(function (n) { at[n] = gl.getUniformLocation(p, n); });
+    ["light", "crop", "dim", "paint", "paint0", "painted", "rim", "rimmed", "box", "cell", "at", "part", "hdr"].forEach(function (n) { at[n] = gl.getUniformLocation(p, n); });
     PICS.forEach(function (n, i) { gl.uniform1i(gl.getUniformLocation(p, n), i); });
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);        // most pictures are measurements, not photos: take them as they are
     return { gl: gl, at: at };
+  }
+  // Did the browser brighten the picture of the lamps in this texture? iPhones can turn it into HDR once it was also drawn on
+  // a 2D canvas: 1 becomes 106, and the whole car goes white. A good one is mostly dark, so almost nothing below 60 gives it away.
+  function brightened(gl, tex, wide, high) {
+    var f = gl.createFramebuffer(), dark = 0, lit = 0, px = new Uint8Array(wide * 4 * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) [.12, .22, .5, .8].forEach(function (y) {
+      gl.readPixels(0, Math.floor(high * y), wide, 4, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      for (var i = 0; i < px.length; i += 4) if (px[i] > 60) lit++; else if (px[i]) dark++;
+    });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f);
+    return lit > 200 && dark < lit * .02;
   }
   function texture(gl, picture) {
     var t = gl.createTexture();
@@ -129,12 +146,12 @@ var CAR = (function () {
   // One canvas. show(view) picks the car, draw(colors) lights it: one [r, g, b]
   // of 0-255 per light, and how bright the lights are, 0-1.
   function Car(canvas) {
-    var gl = null, at = {}, want = "", have = "", smooth = new Float32Array(27), crop = [0, 1], ratio = 1, color = "", coated = false, rims = "", rimColor = "", rimmed = false;
+    var gl = null, at = {}, want = "", have = "", smooth = new Float32Array(27), crop = [0, 1], ratio = 1, color = "", coated = false, rims = "", rimColor = "", rimmed = false, tex = [];
 
     function setup() {
       var on = start(canvas, VERT, FRAG, [-1, -1, 3, -1, -1, 3]);
       gl = on && on.gl; at = on && on.at;
-      if (gl) PICS.slice(0, 4).forEach(function (n, i) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, texture(gl)); });
+      tex = gl ? PICS.slice(0, 4).map(function (n, i) { gl.activeTexture(gl.TEXTURE0 + i); return texture(gl); }) : [];
     }
     // Phones take the graphics memory back from pages in the background.
     canvas.addEventListener("webglcontextlost", function (e) { e.preventDefault(); have = ""; gl = null; });
@@ -161,6 +178,7 @@ var CAR = (function () {
           return;
         }
         pics.forEach(function (p, i) { if (!p) return; gl.activeTexture(gl.TEXTURE0 + i); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, p); });
+        gl.uniform1f(at.hdr, brightened(gl, tex[1], pics[1].width, pics[1].height) ? 1 : 0);
         coated = !!pics[2]; rimmed = !!pics[3];
         if (rimmed) { gl.uniform4fv(at.box, spot); gl.uniform2f(at.cell, pics[3].width / 3, pics[3].height / 2.5); }
         have = view;
@@ -193,6 +211,21 @@ var CAR = (function () {
     var gl = null, at = null, want = "", cars = [], room = null, turn = 0;
     canvas.addEventListener("webglcontextlost", function (e) { e.preventDefault(); want = ""; gl = null; room = null; cars = []; });
 
+    // The same texture at half the size. Never by way of a 2D canvas: that is what made iPhones brighten it.
+    function halved(big, w, h) {
+      var small = texture(gl), f = gl.createFramebuffer();
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, small, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); gl.deleteTexture(small); return big; }
+      gl.disable(gl.BLEND); gl.viewport(0, 0, w, h);
+      gl.uniform1f(at.part, 5); gl.uniform4fv(at.at, [-1, -1, 1, 1]);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, big);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(f); gl.deleteTexture(big);
+      return small;
+    }
+
     // Everyone's car, from left to right: { view, paint, rims, rimColor }, colors as in Car. Two to four of them.
     function show(list) {
       var key = JSON.stringify(list);
@@ -215,9 +248,14 @@ var CAR = (function () {
         gl.activeTexture(gl.TEXTURE0);
         room = { tex: [texture(gl, got[0])] };
         cars = got.slice(1).map(function (c, i) {
-          var half = document.createElement("canvas"); half.width = c.pics[1].width / 2; half.height = c.pics[1].height / 2;
-          half.getContext("2d").drawImage(c.pics[1], 0, 0, half.width, half.height); c.pics[1] = half;
-          return { tex: c.pics.map(function (p) { return p && texture(gl, p); }), wheel: c.pics[3], spot: c.spot, view: c.view, paint: c.paint, rimColor: c.rimColor, place: PLACES[n][i], light: new Float32Array(27) };
+          var hdr = false, tex = c.pics.map(function (p, k) {
+            if (!p) return null;
+            var t = texture(gl, p);
+            if (k !== 1) return t;
+            hdr = brightened(gl, t, p.width, p.height);
+            return halved(t, p.width / 2, p.height / 2);
+          });
+          return { tex: tex, hdr: hdr, wheel: c.pics[3], spot: c.spot, view: c.view, paint: c.paint, rimColor: c.rimColor, place: PLACES[n][i], light: new Float32Array(27) };
         });
       }).catch(function () { setTimeout(function () { if (want === key) want = ""; }, 5000); });
     }
@@ -243,11 +281,11 @@ var CAR = (function () {
         c.at = [x0 * 2 - 1, y(y0), (x0 + w) * 2 - 1, y(y0 + h)];
       });
       gl.blendFunc(gl.ZERO, gl.SRC_COLOR); cars.forEach(function (c) { part(1, c.tex, c.at); });
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR); cars.forEach(function (c) { gl.uniform3fv(at.light, c.light); part(2, c.tex, c.at); });
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_COLOR); cars.forEach(function (c) { gl.uniform3fv(at.light, c.light); gl.uniform1f(at.hdr, c.hdr ? 1 : 0); part(2, c.tex, c.at); });
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       for (var i = cars.length - 1; i >= 0; i--) {                   // the ones at the back first
         var c = cars[i], coat = !!(c.paint && c.tex[2]), rims = !!c.tex[3];
-        gl.uniform3fv(at.light, c.light); gl.uniform1f(at.painted, coat ? 1 : 0); gl.uniform1f(at.rimmed, rims ? 1 : 0);
+        gl.uniform3fv(at.light, c.light); gl.uniform1f(at.hdr, c.hdr ? 1 : 0); gl.uniform1f(at.painted, coat ? 1 : 0); gl.uniform1f(at.rimmed, rims ? 1 : 0);
         if (coat) [[at.paint0, 0], [at.paint, 1]].forEach(function (u) { gl.uniform3fv(u[0], tint(c.paint, coatOf(c.view), u[1])); });
         if (rims) { gl.uniform4fv(at.box, c.spot.wheels); gl.uniform2f(at.cell, c.wheel.width / 3, c.wheel.height / 2.5); gl.uniform3fv(at.rim, solid(c.rimColor)); }
         part(3, c.tex, c.at);
