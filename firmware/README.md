@@ -85,7 +85,7 @@ controller {"f":1}
 | `stop` | with `out`, that output plays along with the rest again |
 | `driving` | `startup`, `drl`, `blinker`, `brake` |
 | `out.list` | the 8 outputs. Ask again when `outRev` in the state changes |
-| `out.set` | `n` 0-7 and any of `leds`, `type` "rgb" "rgbw" "rgb12", `order`, `side` "none" "front" "right" "rear" "left", `flip`, `jobs` (1 left blinker, 2 right blinker, 4 brake, 8 daytime light, 16 reverse, 32 underglow or another light for looks), `name`, `spot` 0-255 (where along its side, in lap order; 128 = middle) |
+| `out.set` | `n` 0-7 and any of `leds`, `type` "rgb" "rgbw" "rgb12", `order`, `side` "none" "front" "right" "rear" "left", `flip`, `jobs` (1 left blinker, 2 right blinker, 4 brake, 8 daytime light, 16 reverse, 32 underglow or another light for looks), `name`, `spot` 0-255 (where along its side, in lap order; 128 = middle), `boost` (behind a red lens) |
 | `out.find` | `n`: blinks that output for 3 seconds |
 | `config` | `leds` 1-300, `maxMa`, `rgbw`, `volts` 5 or 12, `order` "GRB" |
 | `up.begin` / `up.data` / `up.end` | `size`, `crc`, `signal` / `off`, `d` (base64) / `play` |
@@ -99,6 +99,10 @@ anyone in range with the app can connect.
 
 Brake, blinkers and reverse are always at 100% and the taillight at its own level,
 whatever `brightness` is. Over the power limit, the other lights are dimmed first.
+
+`boost` on an RGBW output: brake and red blinkers light red and white together, about
+twice the current of red alone. Only behind a red lens, which turns the white red; without
+one it looks pink, and a brake light has to be red. The taillight stays red only.
 
 With `sync` on, only outputs for looks play what the group plays: those with job 32, or
 with job 8 alone, and no signal job. `set` with `show` true lets every light take part,

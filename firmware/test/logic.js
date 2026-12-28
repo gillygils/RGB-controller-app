@@ -349,7 +349,7 @@ const tests = {
     assert((await set(0, { leds: 20, side: "rear", name: "Tail" })).ok); await set(1, { leds: 30, side: "front", flip: true, type: "rgbw" });
     await set(2, { leds: 40, side: "left" }); await set(3, { leds: 40, side: "right", type: "rgb12", order: "RGB" }); await set(5, { leds: 10 });
     const items = await list(); assert.strictEqual(items.length, 8);
-    assert.deepStrictEqual(items[3], { leds: 40, type: "rgb12", order: "RGB", side: "right", flip: false, jobs: 0, name: "", spot: 128 });
+    assert.deepStrictEqual(items[3], { leds: 40, type: "rgb12", order: "RGB", side: "right", flip: false, jobs: 0, name: "", spot: 128, boost: false });
     assert.strictEqual((await c("hello")).state.leds, 140);
     const at = { 0: 0, 1: 20, 2: 50, 3: 90, 5: 130 }, part = (f, n) => f.slice(at[n], at[n] + items[n].leds);
     const lap = f => [...part(f, 1).slice().reverse(), ...part(f, 3), ...part(f, 0), ...part(f, 2), ...part(f, 5)];       // front, right, rear, left, spare
@@ -491,6 +491,26 @@ const tests = {
     await c("config", { maxMa: 700 }); await play(c, "Solid Blue", ["#ffffff"]); h.tick(60); await is({ tail: 255 }, "low power"); const e = await eff(), k = await h.limits(); assert(e.glow > 5 && e.glow < 60, "glow " + e.glow); assert(k[0] >= 250, "brake dimmed to " + k[0]);
     h.car(0, 0, 0); await c("driving", { tail: { style: "off" } }); h.tick(60); assert.strictEqual((await eff()).glow, 255, "without a signal the strips do it"); assert((await h.limits())[2] < 60);
     await finish(h);
+  },
+  async "red lens: brake and red blinkers add the white chip"() {
+    let { h, c, dir } = await fresh(); assert((await c("hello")).boost); await c("config", { maxMa: 60000 }); await c("driving", { brake: { style: "solid" }, tail: { style: "on" }, blinker: { style: "standard" } });
+    await c("out.set", { n: 0, leds: 10, type: "rgbw", jobs: 7 }); await c("out.set", { n: 1, leds: 5, type: "rgb", jobs: 4, boost: true }); await c("out.set", { n: 2, leds: 7, type: "rgbw", order: "RGB", jobs: 32 });
+    const leds = async n => { const w = await h.wire(n), l = []; for (let i = 0; i < w.length; i += 4) l.push(w.slice(i, i + 4).join()); return l; }, all = (l, x) => l.every(v => v === x);     // as sent: G R B W
+    h.car(0, 0, 1); h.tick(100); assert(all(await leds(0), "0,255,0,0"), "off until chosen");
+    assert((await c("out.set", { n: 0, boost: true })).ok); assert.deepStrictEqual((await c("out.list")).items.slice(0, 3).map(x => x.boost), [true, true, false]);
+    h.tick(20); assert(all(await leds(0), "0,255,0,255"), "red and white"); assert((await h.dump()).leds.slice(0, 15).every(x => x === "ff0000")); assert(all(await leds(1), "0,255,0,0"), "an RGB strip has no white chip");
+    h.car(0, 0, 0); h.tick(100); assert(all(await leds(0), "0,128,0,0"), "the taillight stays red");
+    // Amber blinkers never, red ones do; over the brake too.
+    h.car(1, 0, 1); h.tick(100); let l = await leds(0); assert.deepStrictEqual([l.filter(x => x === "136,255,0,0").length, l.filter(x => x === "0,255,0,255").length], [5, 5]);
+    await c("driving", { blinker: { rear: "red" } }); h.tick(20); assert(all(await leds(0), "0,255,0,255")); h.tick(330); l = await leds(0); assert.deepStrictEqual([l.filter(x => x === "0,0,0,0").length, l.filter(x => x === "0,255,0,255").length], [5, 5], "and off in between"); h.car(0, 0, 0); h.tick(3000);
+    // Everything else on that output is as before, white by the white chip alone.
+    await c("driving", { tail: { style: "off" } }); for (const [col, g, rgb] of [["#ffffff", "0,0,0,255", "0,0,0,255"], ["#ff8040", "64,191,0,64", "191,64,0,64"], ["#0000ff", "0,0,255,0", "0,0,255,0"]]) { await play(c, "Solid Blue", [col]); h.tick(40); assert(all(await leds(0), g), (await leds(0))[0]); assert(all(await leds(2), rgb), (await leds(2))[0]); }
+    // Our own brake keeps its shape in both, and flashes go fully dark.
+    await c("stop"); await c("driving", { brake: { style: "flash" } }); h.car(0, 0, 1); const seen = new Set(); for (let t = 0; t < 400; t += 4) { h.tick(4); (await leds(0)).forEach(x => seen.add(x)); } assert.deepStrictEqual([...seen].sort(), ["0,0,0,0", "0,255,0,255"]);
+    // It counts for the power limit: 10 LEDs at 90 + 100 mW, and the limiter knows.
+    await c("out.set", { n: 1, leds: 0 }); await c("config", { maxMa: 300 }); h.tick(400); const both = (await h.limits())[0]; await c("out.set", { n: 0, boost: false }); h.tick(20); const red = (await h.limits())[0]; assert(both > 180 && both < 200 && red === 255, both + " " + red);
+    // Kept over a restart.
+    await c("out.set", { n: 0, boost: true }); h.tick(2500); await finish(h); h = new Host(bin, dir); c = client(h); assert.strictEqual((await c("out.list")).items[0].boost, true); await finish(h);
   },
   async "friends only reach the lights for looks, unless in show mode"() {
     let a = await fresh(tmp(), 0x10); const b = await fresh(tmp(), 0x20); const link = () => { a.h.onSync = p => b.h.cmd("Y " + p); b.h.onSync = p => a.h.cmd("Y " + p); }; link();

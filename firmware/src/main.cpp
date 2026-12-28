@@ -6,7 +6,8 @@
 
 static char deviceName[20];
 static CLEDController* strips[OUTPUTS];
-static CRGB wire[MAX_LEDS];              // the frame with each output's color order applied
+static CRGB wire[MAX_LEDS * 4 / 3 + OUTPUTS];     // the frame with each output's color order applied
+static uint16_t wireFirst[OUTPUTS];      // where each output starts in it
 
 // Strips are set up as GRB, FastLED's order for WS2812B. For LEDs wired
 // differently, swap the colors so each one leaves in the right place.
@@ -36,11 +37,16 @@ static void setupStrips(const Settings& s) {
     }
     FastLED.show();
     first = false;
+    uint16_t used = 0;
     for (uint8_t o = 0; o < OUTPUTS; o++) {
         const Output& p = s.out[o];
-        if (p.type == LED_RGBW) strips[o]->setRgbw(RgbwDefault::value());
+        bool packed = outputBoosts(s, o);
+        if (p.type == LED_RGBW && !packed) strips[o]->setRgbw(RgbwDefault::value());
         else strips[o]->clearWhiteChannel();
-        strips[o]->setLeds(wire + outputsFirst(o), p.leds);
+        uint16_t count = packed ? packedCount(p.leds) : p.leds;
+        wireFirst[o] = o ? wireFirst[o - 1] + used : 0;
+        used = count;
+        strips[o]->setLeds(wire + wireFirst[o], count);
         strips[o]->setEnabled(p.leds > 0);
         // A strip that was RGBW needs more RGB LEDs to cover the same length.
         had[o] = min(MAX_LEDS, p.leds * 4 / 3 + 1);
@@ -58,22 +64,24 @@ static void showStatus() {
 #endif
 
 static void showFrame(const Settings& s) {
-    // Only for a new LED count or type: it blanks the strips for a moment.
+    // Only for a new LED count, type or boost: it blanks the strips for a moment.
     static uint32_t now[OUTPUTS];
     bool changed = false;
     for (uint8_t o = 0; o < OUTPUTS; o++) {
-        uint32_t is = 1 + s.out[o].leds * 8 + s.out[o].type;
+        uint32_t is = 1 + s.out[o].leds * 16 + s.out[o].type * 2 + outputBoosts(s, o);
         changed |= is != now[o];
         now[o] = is;
     }
     if (changed) setupStrips(s);
     const CRGB* leds = controllerLeds();
     uint8_t scale[OUTPUTS], bright = controllerBrightness();
-    outputsLimit(s, leds, bright, scale);
+    outputsLimit(s, leds, controllerWhite(), bright, scale);
     for (uint8_t o = 0; o < OUTPUTS; o++) {
         const Output& p = s.out[o];
         uint16_t from = outputsFirst(o);
-        for (uint16_t i = from; i < from + p.leds; i++) wire[i] = wireOrder(leds[i], p.order);
+        CRGB* to = wire + wireFirst[o];
+        if (outputBoosts(s, o)) outputsPack(leds + from, controllerWhite() + from, p.leds, p.order, to);
+        else for (uint16_t i = 0; i < p.leds; i++) to[i] = wireOrder(leds[from + i], p.order);
         CRGB c = wireOrder(outputCorrection(p.type), p.order);
         strips[o]->setCorrection(c.nscale8(scale[o]));
     }

@@ -40,6 +40,7 @@ exports.Host = class {
   tick(ms) { this.cmd(`T ${ms}`); }
   car(left, right, brake, reverse = 0) { this.cmd(`I ${+left}${+right}${+brake}${+reverse}`); }
   limits() { return new Promise(r => { this.dumps.push(r); this.cmd("P"); }); }
+  wire(n) { return new Promise(r => { this.dumps.push(r); this.cmd("W " + n); }); }
   dump() { return new Promise(r => { this.dumps.push(r); this.cmd("D"); }); }
   async stop() { this.stopping = true; this.p.stdin.end(); return this.done; }
 };

@@ -68,6 +68,22 @@ void outputsBuild(const Settings& s) {
     }
 }
 
+bool outputBoosts(const Settings& s, uint8_t o) { return (s.boost >> o & 1) && s.out[o].type == LED_RGBW; }
+
+void outputsPack(const CRGB* leds, const uint8_t* extra, uint16_t n, const char* order, CRGB* out) {
+    memset((void*)out, 0, packedCount(n) * sizeof(CRGB));
+    for (uint16_t i = 0; i < n; i++) {
+        CRGB c = leds[i];
+        uint8_t white = min(c.r, min(c.g, c.b));
+        for (uint8_t k = 0; k < 4; k++) {
+            uint8_t v = k == 3 ? min(255, white + extra[i]) : (order[k] == 'R' ? c.r : order[k] == 'G' ? c.g : c.b) - white;
+            uint16_t at = i * 4 + k;
+            CRGB& to = out[at / 3];
+            (at % 3 == 0 ? to.g : at % 3 == 1 ? to.r : to.b) = v;      // the order they leave in
+        }
+    }
+}
+
 // ---- power
 struct Draw { uint8_t r, g, b, w, dark; };       // milliwatts per LED at full
 static const Draw DRAW[LED_TYPE_COUNT] = {
@@ -83,7 +99,7 @@ CRGB outputCorrection(uint8_t type) {
 
 // What the LEDs take at full brightness, in mW for the 5V and the 12V supply.
 // With `level`: only those the car needs, or only the others.
-static void power(const Settings& s, const CRGB* leds, float lit[2], float dark[2], const uint8_t* level = nullptr, bool needed = false) {
+static void power(const Settings& s, const CRGB* leds, const uint8_t* extra, float lit[2], float dark[2], const uint8_t* level = nullptr, bool needed = false) {
     lit[0] = lit[1] = dark[0] = dark[1] = 0;
     for (uint8_t o = 0; o < OUTPUTS; o++) {
         const Output& p = s.out[o];
@@ -94,7 +110,7 @@ static void power(const Settings& s, const CRGB* leds, float lit[2], float dark[
             if (level && (level[first[o] + i] >= 128) != needed) continue;
             CRGB x = leds[first[o] + i];
             uint8_t white = p.type == LED_RGBW ? min(x.r, min(x.g, x.b)) : 0;
-            r += x.r - white; g += x.g - white; b += x.b - white; w += white;
+            r += x.r - white; g += x.g - white; b += x.b - white; w += min(255, white + extra[first[o] + i]);
         }
         uint8_t supply = p.type == LED_RGB12;
         lit[supply] += ((float)r * d.r * c.r + (float)g * d.g * c.g + (float)b * d.b * c.b) / (255.0f * 255.0f) + (float)w * d.w / 255.0f;
@@ -102,10 +118,10 @@ static void power(const Settings& s, const CRGB* leds, float lit[2], float dark[
     }
 }
 
-void outputsShare(const Settings& s, CRGB* leds, const uint8_t* level, uint8_t brightness) {
+void outputsShare(const Settings& s, CRGB* leds, const uint8_t* white, const uint8_t* level, uint8_t brightness) {
     float need[2], rest[2], dark[2], allow[2] = { s.maxMa * 5.0f, s.maxMa12 * 12.0f };
-    power(s, leds, need, dark, level, true);
-    power(s, leds, rest, dark, level, false);
+    power(s, leds, white, need, dark, level, true);
+    power(s, leds, white, rest, dark, level, false);
     for (uint8_t o = 0; o < OUTPUTS; o++) {
         bool v = s.out[o].type == LED_RGB12;
         float room = (allow[v] - dark[v]) * 100 / max(brightness, (uint8_t)1) - need[v];
@@ -115,9 +131,9 @@ void outputsShare(const Settings& s, CRGB* leds, const uint8_t* level, uint8_t b
     }
 }
 
-void outputsLimit(const Settings& s, const CRGB* leds, uint8_t brightness, uint8_t scale[OUTPUTS]) {
+void outputsLimit(const Settings& s, const CRGB* leds, const uint8_t* white, uint8_t brightness, uint8_t scale[OUTPUTS]) {
     float lit[2], dark[2];
-    power(s, leds, lit, dark);
+    power(s, leds, white, lit, dark);
     float allow[2] = { s.maxMa * 5.0f, s.maxMa12 * 12.0f }, k[2];
     for (int v = 0; v < 2; v++) {
         float want = lit[v] * brightness / 100, room = allow[v] - dark[v];

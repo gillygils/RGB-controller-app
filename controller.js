@@ -353,7 +353,7 @@ var RGB = (function () {
     var KEY = "rgb-demo-5";
     function fresh() {
       var outs = [];
-      for (var i = 0; i < 8; i++) outs.push({ leds: i ? 0 : 120, type: "rgb", order: "GRB", side: "none", flip: false, jobs: 0, name: "", spot: 128 });
+      for (var i = 0; i < 8; i++) outs.push({ leds: i ? 0 : 120, type: "rgb", order: "GRB", side: "none", flip: false, jobs: 0, name: "", spot: 128, boost: false });
       return { anims: {}, outs: outs, state: {
         power: true, show: false, brightness: 80, speed: 5, look: null, anim: "", live: false, leds: 120, maxMa: 500, maxMa12: 500, outRev: 1,
         sync: { on: false, code: 0, pos: 1, mode: 0, flip: false, convoy: false, placed: false, joins: 0, car: "", lead: false, leader: "", mates: [] },
@@ -382,7 +382,7 @@ var RGB = (function () {
       function fail(e) { out.ok = false; out.err = e; dirty = false; }
       switch (m.cmd) {
         case "hello":
-          Object.assign(out, { name: "Demo controller", fw: "demo", proto: 2, anim: 3, looks: LOOKS.COUNT, outputs: 8, jobs: 63, cars: true, signals: true, spots: true, maxSignal: 8192, maxLeds: 800, maxAnim: 49152, packet: 512, state: s });
+          Object.assign(out, { name: "Demo controller", fw: "demo", proto: 2, anim: 3, looks: LOOKS.COUNT, outputs: 8, jobs: 63, cars: true, signals: true, spots: true, boost: true, maxSignal: 8192, maxLeds: 800, maxAnim: 49152, packet: 512, state: s });
           dirty = false; break;
         case "set":
           ["brightness", "speed", "power", "show"].forEach(function (k) { if (k in m) s[k] = m[k]; });
@@ -398,7 +398,7 @@ var RGB = (function () {
         case "out.list": out.items = db.outs; out.rev = s.outRev; dirty = false; break;
         case "out.find": dirty = false; break;
         case "out.set":
-          ["leds", "type", "order", "side", "flip", "jobs", "name", "spot"].forEach(function (k) { if (k in m) db.outs[m.n][k] = m[k]; });
+          ["leds", "type", "order", "side", "flip", "jobs", "name", "spot", "boost"].forEach(function (k) { if (k in m) db.outs[m.n][k] = m[k]; });
           s.leds = db.outs.reduce(function (n, o) { return n + o.leds; }, 0);
           s.sync.placed = db.outs.some(function (o) { return o.leds && o.side !== "none"; });
           s.outRev++; break;

@@ -136,9 +136,20 @@ int main(int argc, char** argv) {
             case 'P': {                     // how far each output is dimmed, 0-255
                 uint8_t k[OUTPUTS];
                 controllerDraw(hostNow);
-                outputsLimit(controllerSettings(), controllerLeds(), controllerBrightness(), k);
+                outputsLimit(controllerSettings(), controllerLeds(), controllerWhite(), controllerBrightness(), k);
                 printf("P");
                 for (uint8_t v : k) printf(" %d", v);
+                printf("\n");
+                break;
+            }
+            case 'W': {                     // the bytes that leave output <n>, four per LED
+                const Settings& s = controllerSettings();
+                uint8_t o = line[2] - '0';
+                static CRGB out[MAX_LEDS * 4 / 3 + 1];
+                controllerDraw(hostNow);
+                outputsPack(controllerLeds() + outputsFirst(o), controllerWhite() + outputsFirst(o), s.out[o].leds, s.out[o].order, out);
+                printf("P");
+                for (int i = 0; i < s.out[o].leds * 4; i++) printf(" %d", i % 3 == 0 ? out[i / 3].g : i % 3 == 1 ? out[i / 3].r : out[i / 3].b);
                 printf("\n");
                 break;
             }

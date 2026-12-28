@@ -16,4 +16,5 @@ void drivingBack(uint32_t now, CRGB* leds, uint16_t n, const Settings& s);
 // Is this animation fit to be that signal? nullptr, or what is wrong with it.
 const char* drivingCheck(Signal which, const uint8_t* data, size_t len, uint32_t ms, const Settings& s);
 // Brake, then blinkers on top, on the outputs that have those jobs.
-void drivingSignals(uint32_t now, CRGB* leds, uint8_t* level, uint16_t n, const Settings& s);
+// `white` is for the white chips, see outputBoosts.
+void drivingSignals(uint32_t now, CRGB* leds, uint8_t* white, uint8_t* level, uint16_t n, const Settings& s);

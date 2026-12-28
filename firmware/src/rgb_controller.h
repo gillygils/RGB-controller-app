@@ -10,4 +10,5 @@ void controllerDraw(uint32_t now);                                           // 
 
 CRGB* controllerLeds();
 const Settings& controllerSettings();
+const uint8_t* controllerWhite();      // on top of the color, for the white chips
 uint8_t controllerBrightness();   // 0-100, what to show this frame at

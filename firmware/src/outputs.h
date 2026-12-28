@@ -25,9 +25,17 @@ uint32_t outputsLayout();                    // changes whenever LEDs, jobs or p
 // Order of an output's LEDs in lap direction.
 uint16_t outputLed(const Settings& s, uint8_t out, uint16_t i);
 
+// Red and white at once for the brake: only RGBW LEDs can, and only a red lens makes it red.
+bool outputBoosts(const Settings& s, uint8_t out);
+// The library can't light red and white separately. This writes the four bytes of each
+// LED one after the other, as if they were a strip of (4n+2)/3 RGB LEDs wired GRB.
+inline uint16_t packedCount(uint16_t n) { return (n * 4 + 2) / 3; }
+void outputsPack(const CRGB* leds, const uint8_t* white, uint16_t n, const char* order, CRGB* out);
+
+// `white` below: what the white chips do on top of the color, see outputBoosts.
 // Too much for the power limit while the car needs some of the lights: dims the
 // others first. `level` has 128 for the ones it needs.
-void outputsShare(const Settings& s, CRGB* leds, const uint8_t* level, uint8_t brightness);
+void outputsShare(const Settings& s, CRGB* leds, const uint8_t* white, const uint8_t* level, uint8_t brightness);
 // How far to dim each output (0-255) to stay within the 5V and 12V limits.
-void outputsLimit(const Settings& s, const CRGB* leds, uint8_t brightness, uint8_t scale[OUTPUTS]);
+void outputsLimit(const Settings& s, const CRGB* leds, const uint8_t* white, uint8_t brightness, uint8_t scale[OUTPUTS]);
 CRGB outputCorrection(uint8_t type);

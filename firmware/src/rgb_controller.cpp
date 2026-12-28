@@ -26,6 +26,7 @@ static Settings S;
 static const char* devName = "";
 static CRGB leds[MAX_LEDS];
 static uint8_t level[MAX_LEDS];      // brightness of each, see SIGNAL_LEVEL
+static uint8_t white[MAX_LEDS];      // extra for the white chips, see outputBoosts
 static uint8_t frameLevel = 0;       // the highest of them: the brightness of the whole frame
 
 struct LineBuf { char data[RX_LINE_MAX]; size_t len; bool skip; };
@@ -275,6 +276,7 @@ static void writeOutputs(JsonArray items) {
         o["jobs"] = p.jobs;
         o["name"] = (const char*)p.name;
         o["spot"] = S.spot[n];
+        o["boost"] = (S.boost >> n & 1) != 0;
         if (!p.look.name[0]) continue;
         o["speed"] = p.speed;
         JsonObject l = o["look"].to<JsonObject>();
@@ -489,6 +491,7 @@ static const char* cmdOutSet(JsonDocument& in, uint32_t now) {
         strcpy(p.name, name);
     }
     S.out[n] = p;
+    if (in["boost"].is<bool>()) S.boost = in["boost"].as<bool>() ? S.boost | 1 << n : S.boost & ~(1 << n);
     if (in["spot"].is<int>()) S.spot[n] = constrain(in["spot"].as<int>(), 0, 255);
     sanitize();
     outputsChanged(now);
@@ -668,6 +671,7 @@ static void handleJson(int link, const char* line, size_t len, uint32_t now) {
         out["jobs"] = JOB_ALL;
         out["signals"] = true;       // our own blinker, brake, taillight, startup and switchback
         out["maxSignal"] = MAX_SIGNAL_BYTES;
+        out["boost"] = true;         // red and white together for the brake, behind a red lens
         out["spots"] = true;         // the place of an output along its side
         out["cars"] = true;  // passes on which car everyone drives
         out["maxAnim"] = MAX_ANIM_BYTES;
@@ -1001,7 +1005,8 @@ void controllerDraw(uint32_t now) {
         if (now - findAt > 3000) findOut = -1;
         else fill_solid(leds + outputsFirst(findOut), S.out[findOut].leds, (now - findAt) / 200 % 2 ? CRGB(0, 0, 0) : CRGB(255, 255, 255));
     }
-    drivingSignals(now, leds, level, n, S);   // the car's signals always win
+    memset(white, 0, n);
+    drivingSignals(now, leds, white, level, n, S);   // the car's signals always win
 
     // The strips have one brightness, so the LEDs that need less are dimmed here.
     bool needed = false;
@@ -1012,9 +1017,10 @@ void controllerDraw(uint32_t now) {
         if (k == frameLevel) continue;
         for (uint8_t c = 0; c < 3; c++) leds[i][c] = ((uint16_t)leds[i][c] * k + frameLevel / 2) / frameLevel;
     }
-    if (needed) outputsShare(S, leds, level, frameLevel);
+    if (needed) outputsShare(S, leds, white, level, frameLevel);
 }
 
 CRGB* controllerLeds() { return leds; }
+const uint8_t* controllerWhite() { return white; }
 const Settings& controllerSettings() { return S; }
 uint8_t controllerBrightness() { return frameLevel; }
