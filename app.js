@@ -1435,13 +1435,17 @@
   function synced() { return !!conn && state.friendSync && state.syncCode > 0; }
   function realFriends() { return synced() && conn.info.fw !== "demo" && !!group && !!group.mates && group.mates.length > 0; }
   function pretending() { return state.pretend.on && !realFriends(); }
+  var bandNow = null, bandAt = -1;
   function band() {
     if (!pretending()) return group;
+    if (bandNow && bandAt === clockAt) return bandNow;
+    bandAt = clockAt;
     var p = state.pretend, me = Math.min(p.pos, p.friends.length + 1);
-    return { pos: me, mode: p.mode, convoy: p.convoy, placed: true, mates: p.friends.map(function (f, i) { return { name: f.name, pos: i + 1 < me ? i + 1 : i + 2, car: carText(f), pretend: f }; }) };
+    return bandNow = { pos: me, mode: p.mode, convoy: p.convoy, placed: true, mates: p.friends.map(function (f, i) { return { name: f.name, pos: i + 1 < me ? i + 1 : i + 2, car: carText(f), pretend: f }; }) };
   }
   function setBand(key, value) {
     var x = {}; x[key] = value;
+    bandNow = null;
     if (pretending()) { state.pretend[key] = value; save(); } else if (group) { group[key] = value; send("sync", x); }
     renderGroup();
   }
@@ -1457,9 +1461,13 @@
     return draw(i, CAR_LEDS, c, 30000);
   }
   var groupViews = [];       // {ctx, el, mode or null for the chosen one, look()}
+  // Which of them are on screen, and how wide: told by the browser, so that no frame has to ask.
+  var groupWatch = new IntersectionObserver(function (list) { list.forEach(function (e) { var g = e.target.view; g.seen = e.isIntersecting; g.w = Math.round(e.boundingClientRect.width * 2) || g.w; }); });
+  window.addEventListener("resize", function () { groupViews.forEach(function (g) { groupWatch.unobserve(g.cv); groupWatch.observe(g.cv); }); });
   function groupCanvas(mode, look) {
     var cv = document.createElement("canvas");
-    groupViews.push({ cv: cv, ctx: cv.getContext("2d"), mode: mode, look: look });
+    var g = { cv: cv, ctx: cv.getContext("2d"), mode: mode, look: look, seen: false, w: 0 };
+    cv.view = g; groupViews.push(g); groupWatch.observe(cv);
     return cv;
   }
   function groupCount() { return Math.max(2, Math.min(4, 1 + (band() && band().mates ? band().mates.length : 0))); }
@@ -1467,9 +1475,8 @@
     if (document.hidden || lent || !document.getElementById("tab-friends").classList.contains("active")) return;
     var now = Math.floor(performance.now()), n = groupCount();
     groupViews.forEach(function (g) {
-      var box = g.cv.getBoundingClientRect();
-      if (!box.width || box.bottom < 0 || box.top > window.innerHeight) return;
-      var w = Math.round(box.width * 2), gap = 14, each = (w - gap * (n - 1)) / n;
+      if (!g.seen || !g.w) return;
+      var w = g.w, gap = 14, each = (w - gap * (n - 1)) / n;
       if (g.cv.width !== w) { g.cv.width = w; g.cv.height = 16; }
       g.ctx.clearRect(0, 0, w, 16);
       var look = g.look(), mode = g.mode == null ? band() ? band().mode : 0 : g.mode, draw = LOOKS.sampler(look);
@@ -1518,6 +1525,7 @@
   document.getElementById("group-flip").addEventListener("change", function () { group.flip = this.checked; send("sync", { flip: this.checked }); });
 
   function renderGroup() {
+    bandNow = null;
     var demo = pretending(), group = band(), on = demo || synced(), able = !!group && group.pos !== undefined;
     document.getElementById("group-old").classList.toggle("hidden", !conn || able);
     renderPretend();
@@ -1570,6 +1578,9 @@
     document.getElementById("pretend-on").checked = p.on;
     document.getElementById("pretend-more").classList.toggle("hidden", !on);
     document.getElementById("pretend-add").parentNode.classList.toggle("hidden", p.friends.length >= 3);       // the picture has room for four
+    var key = JSON.stringify(p.friends);
+    if (key === pretendList.dataset.key) return;
+    pretendList.dataset.key = key;
     pretendList.innerHTML = "";
     p.friends.forEach(function (f, i) {
       var c = carById(f.car) || carById("front"), el = make("button", "car-item"), img = make("img"), text = make("span", "", f.name);

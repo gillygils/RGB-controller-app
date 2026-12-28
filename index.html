@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>RGB Controller</title>
-<link rel="stylesheet" href="style.css?v=3bd847ce">
+<link rel="stylesheet" href="style.css?v=818adb1b">
 <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -28,7 +28,7 @@
       <h1 class="sr">Scenes</h1>
       <!-- Stays at the top. Scrolling trims the car to a strip and tucks the colors away, see fold(). -->
       <div class="deck" id="deck">
-        <div class="stage" id="stage"><canvas class="car" id="car-front" role="img" aria-label="Your car, lit by what is playing"></canvas></div>
+        <div class="stage" id="stage"><div class="car" id="car-front" role="img" aria-label="Your car, lit by what is playing"></div></div>
         <div class="deck-body" id="deck-body">
           <button class="off-note hidden" id="off-note">The lights are off. Tap to turn them on.</button>
           <div class="welcome" id="welcome">
@@ -70,7 +70,7 @@
 
     <!-- ===== DRIVING TAB ===== -->
     <section class="tab-content" id="tab-driving">
-      <canvas class="car" id="car-rear" role="img" aria-label="The back of your car, showing how the blinkers and brake light will look"></canvas>
+      <div class="car" id="car-rear" role="img" aria-label="The back of your car, showing how the blinkers and brake light will look"></div>
       <div class="page">
         <h1>Blinkers</h1>
         <p class="hint hidden" id="jobs-note"></p>
@@ -151,8 +151,8 @@
     <!-- ===== FRIENDS TAB ===== -->
     <section class="tab-content" id="tab-friends">
       <div class="row-car">
-        <canvas class="car wide" id="car-row" role="img" aria-label="Your car, lit by what is playing"></canvas>
-        <canvas class="car hidden" id="car-room" role="img" aria-label="Your line-up in a showroom, lit by the show you share"></canvas>
+        <div class="car wide" id="car-row" role="img" aria-label="Your car, lit by what is playing"></div>
+        <div class="car hidden" id="car-room" role="img" aria-label="Your line-up in a showroom, lit by the show you share"></div>
         <div id="lineup" class="lineup"></div>
       </div>
       <div class="page">
@@ -246,7 +246,7 @@
         </div>
 
         <h2>About</h2>
-        <div class="row">App version<span class="value" id="app-build">0f77f5</span></div>
+        <div class="row">App version<span class="value" id="app-build">9808df</span></div>
         <div class="row">Firmware<span class="value" id="firmware-ver">--</span></div>
         <div class="row">Controller<span class="value" id="hw-name">--</span></div>
         <button class="row" id="credits-btn">Credits<svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -259,7 +259,7 @@
         <button class="back" id="car-back"><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span id="car-from">Settings</span></button>
         <h1 id="car-title">Your car</h1>
         <div class="row friend-row hidden" id="friend-row"><label for="friend-name">Name</label><input type="text" id="friend-name" maxlength="16" autocomplete="off"><button class="btn btn-sm btn-danger" id="friend-remove">Remove</button></div>
-        <div class="car-stage"><canvas class="car" id="car-preview" role="img" aria-label="The car you chose, lit by what is playing"></canvas>
+        <div class="car-stage"><div class="car" id="car-preview" role="img" aria-label="The car you chose, lit by what is playing"></div>
           <div class="tabs" id="car-parts" role="group" aria-label="What to change"><button class="active" aria-pressed="true" data-part="car">Car</button><button aria-pressed="false" data-part="paint">Paint</button><button aria-pressed="false" data-part="rims">Rims</button><button class="hidden" aria-pressed="false" data-part="lights">Lights</button></div></div>
         <div id="part-car">
         <input type="search" id="car-search" class="car-search" placeholder="Search make or model" aria-label="Search cars" autocomplete="off">
@@ -412,8 +412,8 @@
 <script src="looks.js?v=4eb38445"></script>
 <script src="signals.js?v=b6afb69d"></script>
 <script src="controller.js?v=bd93b52b"></script>
-<script src="garage.js?v=27fad69b"></script>
-<script src="car.js?v=6b2d1f64"></script>
-<script src="app.js?v=cbd10629"></script>
+<script src="garage.js?v=946fc19a"></script>
+<script src="car.js?v=0c97e8c3"></script>
+<script src="app.js?v=dfe2214b"></script>
 </body>
 </html>
