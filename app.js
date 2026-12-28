@@ -563,7 +563,7 @@
       ["Blocks", 320, 0, ["33000000", "00330000", "00003300", "00000033", "33333333"]]] },
     tail: { title: "taillight", least: 400, most: 3200, rows: [2, 16], starts: [
       ["Breathe", 2400, 1, ["11111111", "22222222", Z, Z, "22222222", "11111111"]],
-      ["Wave", 1600, 1, ["32111123", "23211112", "12321111", "11232111", "11123211", "11112321", "21111232", "32111123"]],
+      ["Wave", 1600, 1, ["32111123", "23211112", "12321111", "11232111", "11123211", "11112321", "21111232"]],
       ["Scanner", 1800, 1, ["31111111", "13111111", "11311111", "11131111", "11113111", "11111311", "11111131", "11111113", "11111131", "11111311", "11113111", "11131111", "11311111", "13111111"]],
       ["Two halves", 1200, 0, ["33331111", "33331111", "11113333", "11113333"]]] }
   };
@@ -595,7 +595,7 @@
 
   function styleOf(kind) { return kind === "blinker" ? state.blinkerStyle : kind === "brake" ? brakeStyle() : state.tailStyle; }
   function setStyle(kind, v) {
-    if (v === "custom" && !signals()) { toast("Update the controller's firmware to use your own."); return; }
+    if (v === "custom" && !signals()) { toast("This controller can't play your own yet. That needs newer firmware."); return; }
     if (v === "custom" && !state.using[kind]) state.using[kind] = state.mine.find(function (m) { return m.kind === kind; }) || start(kind, KINDS[kind].starts[kind === "blinker" ? 1 : 0]);
     if (kind === "blinker") state.blinkerStyle = v;
     else if (kind === "tail") state.tailStyle = v;
